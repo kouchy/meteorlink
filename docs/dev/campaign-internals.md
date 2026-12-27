@@ -376,7 +376,7 @@ The blocks, in the order of the page:
 | Pre-flight checks | the checks Start runs, for the camera and the folder of the current tab of Start: folders, clock, GPS, camera, FMDT, night runner |
 | Disks and folders | where the nights are recorded and read, and the external disks; see below |
 | Processor | its mode (**Automatic**, **Performance**, **Performance during nights**) and its **Highest frequency**; **Cores of the cameras**: the cores kept for the acquisitions. The modes need the install step `cpu` |
-| Chrony | the one time source the clock follows: **GPS** (in the field) or **Internet** servers (those of Ubuntu, or up to 8 of your own); a change restarts chrony and is refused during a night. It needs the install step `timesource`. What a night keeps of the clock: [the time log](../users/night-layout.md#the-time-log) |
+| Time | the one time source the clock follows: **GPS** (in the field) or **Internet** servers (those of Ubuntu, or up to 8 of your own), or **Manual** (no source is followed: the clock is set by hand in the same section); a change restarts chrony and is refused during a night. It needs the install step `timesource`. What a night keeps of the clock: [the time log](../users/night-layout.md#the-time-log) |
 | Audio output of the machine, Bluetooth | the speaker of the machine; search and pair a Bluetooth device (speaker, keyboard, mouse). Each is shown when its programs are there (`pw-dump`; `bluetoothctl`): on a machine without a graphical interface, after the installer steps `audio` and `bluetooth` |
 | Sounds (mixer) | one sound per event (meteor, error, warning, reminder), played by the machine and/or by this browser |
 | File indexer (GNOME localsearch) | costly, keep it off during a night |

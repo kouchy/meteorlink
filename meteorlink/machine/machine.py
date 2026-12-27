@@ -601,7 +601,7 @@ def checks():
     on_gps = "(GPS)" in (ref or "")
     ok = on_gps if chosen == "gps" else (rc == 0 and not on_gps and "0.0.0.0" not in (ref or "")) if chosen == "internet" else False
     add("Clock on the chosen source", ok, "chosen: %s; chrony reference: %s" % ({"gps": "GPS", "internet": "Internet"}.get(chosen, chosen), ref),
-        install_step("timesource"), before="choose the source in the section Chrony of this tab; if its buttons are refused:")
+        install_step("timesource"), before="choose the source in the section Time of this tab; if its buttons are refused:")
     if os.access("/etc/polkit-1/rules.d", os.R_OK):
         rules = [r for r in glob.glob("/etc/polkit-1/rules.d/*meteor-disks*")]
         ok, det = bool(rules), ", ".join(rules) or "no polkit rule"

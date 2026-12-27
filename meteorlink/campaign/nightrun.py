@@ -553,7 +553,7 @@ class Runner:
         return txt, "Leap status     : Normal" in txt or ("Leap status" in txt and ": Normal" in txt.split("Leap status", 1)[1].split("\n", 1)[0])
 
     def by_hand(self, t, resume, act=True):
-        """Manual mode, chrony synchronizes nothing: the clock is the one set by hand (Machine tab, Chrony; t: what
+        """Manual mode, chrony synchronizes nothing: the clock is the one set by hand (Machine tab, Time; t: what
         timesource.trust() said of it). None when the night may record, else why not. Nothing is waited for: no source
         will ever set this clock, and it cannot be set while a night runner lives (the root program refuses). A night
         that resumes after the clock was lost (a power cut, and no battery for the clock of the machine) ends in

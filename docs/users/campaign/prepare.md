@@ -5,7 +5,7 @@ Before the night, in the light: where to record, what the clock follows, and a c
 | | Do | Where |
 |---|---|---|
 | 1 | plug the disk in, choose the folder of the nights | [Machine → Disks and folders](#disks-and-folders) |
-| 2 | choose what the clock follows: the GPS in the field | [Machine → Chrony](#the-clock) |
+| 2 | choose what the clock follows: the GPS in the field | [Machine → Time](#the-clock) |
 | 3 | focus and frame each camera | [Viewer → Camera preview](#focus-and-frame-the-camera-preview) |
 | 4 | read the checks: nothing in red | [Machine → Pre-flight checks](#check-the-machine) |
 
@@ -33,7 +33,7 @@ The sections of the tab, in the order of the bar at its top:
 | Pre-flight checks | see whether a night can start |
 | Disks and folders | choose where the nights go ([below](#disks-and-folders)) |
 | Processor | choose the speed of the processor, and keep cores for the cameras ([below](#the-processor)) |
-| Chrony | choose what the clock follows: **GPS** in the field, or **Internet**; with neither, **Manual**, and set the clock yourself ([below](#the-clock)) |
+| Time | choose what the clock follows: **GPS** in the field, or **Internet**; with neither, **Manual**, and set the clock yourself ([below](#the-clock)). The time zone of the site is in *Disks and folders* |
 | Audio output, Bluetooth | choose the speaker of the machine; pair a speaker, a keyboard or a mouse |
 | Sounds | choose a sound for each meteor, error or warning, played by the machine or by your browser |
 | File indexer | keep it off during a night: it is costly |
@@ -85,9 +85,9 @@ if it is not the one of the machine, then **Save** ([The name of a night](../tim
 
 Every frame is dated by the clock of the machine. The program *chrony* keeps it right, by following one source.
 
-![Machine, Chrony: the sources available with the one chosen, the buttons GPS and Internet, the Internet servers, then what chrony says of each source](../../assets/screens/campaign-chrony.webp){ width="100%" }
+![Machine, Time: the sources available with the one chosen, the buttons GPS and Internet, the Internet servers, then what chrony says of each source](../../assets/screens/campaign-chrony.webp){ width="100%" }
 
-1. In **Machine → Chrony**, beside **Follow**, click **GPS** in the field, or **Internet** where there is a connection,
+1. In **Machine → Time**, beside **Time source**, click **GPS** in the field, or **Internet** where there is a connection,
    and confirm. The choice cannot change during a night.
 2. Read **Available sources**: the source marked *chosen* must also be *followed now*. In the picture, Internet is; the
    GPS has no reception, which does not matter there.
@@ -95,7 +95,7 @@ Every frame is dated by the clock of the machine. The program *chrony* keeps it 
 
 A machine with neither GPS nor network: click **Manual**, then set the clock in the same section, to the time of your
 phone or of a watch ([The clock set by hand](../time.md#the-clock-set-by-hand)). The tile *Clock* then says *set by
-hand*. The picture was taken before this third button was added.
+hand*. The picture was taken before this third button was added, when the section was still named *Chrony*.
 
 More, such as the offset of a GPS receiver to measure once: [Time in MeteorLink](../time.md#the-clock-of-the-machine).
 

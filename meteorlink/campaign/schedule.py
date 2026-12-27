@@ -250,7 +250,7 @@ class Deps:
         return self.hand
 
     def clock_set(self):
-        """When the clock was last set by hand (Machine tab, Chrony: the note timesource keeps), None when it never
+        """When the clock was last set by hand (Machine tab, Time: the note timesource keeps), None when it never
         was (no note, or one that is damaged: no note), False when the note is there and cannot be read now (not
         known)."""
         from meteorlink.machine import timesource
@@ -261,7 +261,7 @@ class Deps:
         return next((e["at"] for e in reversed(note.get("history") or []) if e.get("by") in ("device", "typed")), None)
 
     def by_hand(self):
-        """The time source is manual: the clock is the one set by hand (Machine tab, Chrony)."""
+        """The time source is manual: the clock is the one set by hand (Machine tab, Time)."""
         from meteorlink.machine import timesource
         try:
             return timesource.config()["mode"] == "manual"
@@ -940,14 +940,14 @@ def problems(v, now=None):
         at = sane(ck.get("at"))                                 # error too: status.camera_alerts)
         out.append(("error", "%s: the clock of the machine is wrong: it is not synchronized, and said a time before %s (a machine "
                     "without a clock battery, after a power cut?). No night starts or resumes until it is synchronized (a GPS "
-                    "fix, Internet: Machine > Chrony). With no source of time: stop the night that waits, then choose Manual as "
-                    "the time source and set the time (Machine tab, Chrony): the night of this evening is started again"
+                    "fix, Internet: Machine > Time). With no source of time: stop the night that waits, then choose Manual as "
+                    "the time source and set the time (Machine tab, Time): the night of this evening is started again"
                     % (who, "%s, when it last was" % iso(at) if at is not None else "the last one its night wrote"),
                     "sched-clock|@%s" % v["runner"]))
     elif on_clock and long:
         out.append(("error", "%s: the clock of the machine is still not synchronized, long after the machine started (no GPS fix, no "
                     "Internet): no night starts until it is. With no source of time: choose Manual as the time source and set the "
-                    "time (Machine tab, Chrony). To record by a clock that is not checked, make the schedule again with 'Start "
+                    "time (Machine tab, Time). To record by a clock that is not checked, make the schedule again with 'Start "
                     "even if the clock is not synchronized' ticked" % who, "sched-clock|@%s" % v["runner"]))
     elif ck.get("synchronized") is False and long and not waits and not wrong and not v.get("night_waits"):
         out.append(("warn", "%s: the clock of the machine %s: its nights are recorded all the same, by a clock that may be wrong, "

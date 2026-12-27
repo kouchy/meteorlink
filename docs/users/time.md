@@ -94,7 +94,7 @@ From Python, `session.time_of(i)` gives the time of frame `i` in seconds since 1
 
 ## The clock of the machine
 
-The clock of the machine is kept right by *chrony*, which follows one source. Choose it in **Machine → Chrony**, with
+The clock of the machine is kept right by *chrony*, which follows one source. Choose it in **Machine → Time**, with
 the buttons **GPS**, **Internet** and **Manual**:
 
 | Source | When |
@@ -136,7 +136,7 @@ comparing it with Internet:
 
 ### The clock set by hand
 
-With neither a GPS nor a network, choose **Manual** in **Machine → Chrony** and confirm. chrony then follows nothing: a
+With neither a GPS nor a network, choose **Manual** in **Machine → Time** and confirm. chrony then follows nothing: a
 GPS or servers that still answer are only watched. Under **Clock set by hand**, the section shows the clock of the
 machine beside the clock of the device that shows the page, and how far apart they are. Set the clock in one of two
 ways:

@@ -1,6 +1,6 @@
 import {$, api, ask, ASK, busy, CUR_TAB, esc, notify, num, setDis} from './base/core.js';
 
-// ---------------- Machine tab, section Chrony: the time source of the machine ----------------
+// ---------------- Machine tab, section Time: the time source of the machine ----------------
 // Two sources, chosen here before the night and never switched by themselves: the GPS (in the field) or Internet
 // time servers (NTP), those of Ubuntu or addresses given here, which take their place. With neither, Manual: chrony
 // follows no source and the clock is set by hand, here. The server does the changes through a small root program
@@ -52,6 +52,7 @@ export async function tsLoad() {
     if (r.error) { TS.key = null; $('#tsSources').innerHTML = `<tr><td class="lvl error">${esc(r.error)}</td></tr>`; }   // (drawn again at the next answer)
     else {
       tsTake(r);
+      if (r.chrony && r.mode !== 'manual' && !r.followed) tsChronyText();   // nothing followed: the section sends the reader to what chrony says of each source, below, read again with it
       if (r.mode === 'manual') tsMeasured(await tsMeasure(3));   // the two clocks drift apart: measured again at every look
     }
   }
@@ -105,7 +106,7 @@ function tsRender() {
   else if (s.dhcp_selectable) warn = `Servers given by the network (DHCP) could be followed: ${esc(s.dhcp.filter(d => d.selectable).map(d => d.name).join(', '))}. Click ${s.mode === 'internet' ? 'Internet' : 'GPS'} again to keep them watched only (install step timesource up to date).`;
   else if (s.mode === 'gps' && !g.reachable) warn = 'The GPS gives no time: the clock is not corrected until it does (the Internet servers are only watched).';
   else if (s.mode === 'internet' && !n.reachable) warn = 'No Internet server answers: the clock is not corrected until one does (the GPS is only watched).';
-  else if (!fol) warn = 'chrony follows no source yet (it takes up to a minute after a change).';
+  else if (!fol) warn = `chrony follows no source now, although it hears the one chosen (${LBL[s.mode]}). After a change, or a start of the machine, it takes up to a minute; if it lasts, read below what chrony says of each source.`;
   else if ((fol.kind === 'gps') !== (s.mode === 'gps')) warn = `chrony follows ${esc(fol.name)}, not the chosen source.`;
   $('#tsWarn').innerHTML = warn ? `<ui-icon name="triangle-alert" size="sm"></ui-icon> ${warn}` : '';
   $('#tsWarn').hidden = !warn;

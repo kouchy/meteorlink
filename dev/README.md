@@ -43,7 +43,7 @@ Switch while it runs (then reload the page, or wait for its next refresh):
 A scenario switch resets the simulated night and the preview; the labels, the sound settings, the FMDT presets made in
 Start and the Machine tab settings are kept until the server stops.
 
-The clock set by hand (Machine > Chrony, **Manual**): the demo machine has a clock of its own for that section only,
+The clock set by hand (Machine > Time, **Manual**): the demo machine has a clock of its own for that section only,
 which the page measures and sets; everything else in the demo runs on the real time. A power cut of a machine without
 a battery for its clock, to see the clock found wrong and set it again:
 

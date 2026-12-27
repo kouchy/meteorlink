@@ -156,7 +156,7 @@ MeteorLink Campaign on a screen under 700 px wide (a phone):
 | date and time picker (Start: stop time; Monitor: end of the night) | ++esc++ or a click elsewhere | close it |
 | date and time picker | ++enter++ in a field | take the value typed |
 | date and time picker | wheel over a column | step the hours, minutes or seconds |
-| Machine → Chrony | ++enter++ in the server field | add the server |
+| Machine → Time | ++enter++ in the server field | add the server |
 | Machine | wheel over the bar of the sections | scrolls the bar sideways while it can, then the page |
 | Machine → Wi-Fi of the machine (its window) | ++esc++ | close it (a question asked over it is answered first) |
 | a field with its list (Machine: time zone; Start: a setting that names a file) | ++arrow-down++ / ++arrow-up++ | open the list, then move in it |

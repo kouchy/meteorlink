@@ -57,7 +57,7 @@ Mark 5 of the picture.
 | Tile | All is well when |
 |---|---|
 | **Disk free** | the hours left on the disk of the night go beyond the end of the night, and the internal disk has 10 GB or more. An octagon: less than 1 h left |
-| **Clock** | it says *sync*, on the source chosen in Machine → Chrony. With the manual source: *set by hand*, set less than 7 days ago, and no more than 1 s from a source that is only watched. *NOT SET*: [set the time](../time.md#the-clock-set-by-hand) |
+| **Clock** | it says *sync*, on the source chosen in Machine → Time. With the manual source: *set by hand*, set less than 7 days ago, and no more than 1 s from a source that is only watched. *NOT SET*: [set the time](../time.md#the-clock-set-by-hand) |
 | **GPS** | it has a 3D fix: it knows its position and the time. Without a fix, it is an error only when the clock follows the GPS. No receiver: no tile |
 | **CPU** | under 90 %, and not too hot |
 | **Power** | the supply is good, and the USB devices ask no more than the ports give |
@@ -173,7 +173,7 @@ camera, no disk), ✕ not recorded to its end. Point at a mark to read why.
 - It also says what would make the nights wrong or missing, as long as it lasts:
     - **the clock is not synchronized** (no GPS fix, no Internet). The schedule waits for it, and ten minutes after
       the machine started this is an error: no night starts until the clock is synchronized. With no source of
-      time, choose **Manual** in Machine → Chrony and set the time: the nights start again by themselves. To record
+      time, choose **Manual** in Machine → Time and set the time: the nights start again by themselves. To record
       by a clock that is not checked, make the schedule again with **Start even if the clock is not synchronized**
       ticked. A schedule made so records after these ten minutes, by a clock that may be wrong, and so are the
       times it writes: a warning says it;
@@ -184,7 +184,7 @@ camera, no disk), ✕ not recorded to its end. Point at a mark to read why.
       time before the last one it was synchronized at, or before the last one the night wrote, as a machine without
       a clock battery does after a power cut. No night starts, whatever the schedule, and a night that was
       interrupted is not resumed, until a GPS fix or Internet sets the clock. With no source of time, stop the
-      night that waits, choose **Manual** in Machine → Chrony and set the time: the schedule starts the night of
+      night that waits, choose **Manual** in Machine → Time and set the time: the schedule starts the night of
       this evening again;
     - **linger is off**: the scheduler would stop with your last session and not start with the machine
       (`loginctl enable-linger`, the `linger` step of `install.sh`).

@@ -490,7 +490,7 @@ def clock_manual_alert(clock):
             or str(clock.get("reference")).startswith("7F7F0101"):   # ('local' in chrony.conf: its own clock, no source)
         return []
     return [("warn", "manual time source chosen, yet chrony says the clock is synchronized (selected: %s): it has a source "
-             "MeteorLink does not manage, or was not restarted. Choose Manual again (Machine tab, Chrony)" % clock.get("selected_source"),
+             "MeteorLink does not manage, or was not restarted. Choose Manual again (Machine tab, Time)" % clock.get("selected_source"),
              "clock|manual-sync")]
 
 
@@ -516,7 +516,7 @@ def clock_alerts(clock, running=False, gps_here=False):
         elif clock.get("chosen") == "manual":   # (chrony says the clock is synchronized: it should follow nothing)
             out += clock_manual_alert(clock)
         elif clock.get("chosen") in ("both", "none"):
-            out.append(("warn", "no single time source is chosen for chrony: choose GPS or Internet (Machine tab, Chrony)", "clock|choice"))
+            out.append(("warn", "no single time source is chosen for chrony: choose GPS or Internet (Machine tab, Time)", "clock|choice"))
         elif clock.get("follows_choice") is False:
             out.append(("warn", "chrony does not follow the chosen time source, %s (selected: %s)"
                         % ("the GPS" if clock["chosen"] == "gps" else "Internet", clock["selected_source"]), "clock|src"))
@@ -825,8 +825,8 @@ def camera_alerts(now, b, many, alert0):
         if night.get("waiting") and night.get("clock_wrong"):   # (said here whatever became of its schedule)
             alert("error", "the night does not resume: the clock of the machine is not synchronized and said a time before the "
                   "last one this night wrote (a machine without a clock battery, after a power cut?). It waits until the clock "
-                  "is synchronized (a GPS fix, Internet: Machine > Chrony). With no source of time: stop the night, then choose "
-                  "Manual as the time source and set the time (Machine tab, Chrony)%s"
+                  "is synchronized (a GPS fix, Internet: Machine > Time). With no source of time: stop the night, then choose "
+                  "Manual as the time source and set the time (Machine tab, Time)%s"
                   % (": its schedule starts the night of this evening again" if night.get("scheduled") else ", and start the night again"),
                   key="night-clock")
         elif night.get("waiting"):

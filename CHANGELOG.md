@@ -8,7 +8,7 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
-- **Machine, Chrony**: a third time source, **Manual**, for a machine with neither GPS nor network. chrony follows
+- **Machine, Time**: a third time source, **Manual**, for a machine with neither GPS nor network. chrony follows
   no source (the GPS and the servers are only watched) and the clock is set by hand in the section: to the time of
   the device that shows the page (the page measures how far the two clocks are and moves the clock of the machine by
   that much), or to a time typed from a watch, with a click when the watch shows it. The section shows the two
@@ -34,8 +34,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
       machine has a GPS.
     - Monitor: the tile **Clock** says *set by hand*, since when, how far a watched source sees the clock, and
       whether the hardware clock has no battery; *NOT SET*, in red, when the clock cannot be trusted. The same
-      three cases are alerts, and so is a hardware clock that could not be set from the clock. The section Chrony
-      says when the hardware clock has no battery.
+      three cases are alerts, and so is a hardware clock that could not be set from the clock. The section
+      **Time** of the Machine tab says when the hardware clock has no battery.
     - `run.json` of a night says what made its clock good (`clock_by`: `chrony` or `manual`, and `clock_set`), and
       `time/chrony_start_<launch>.txt` says when and how the clock was set.
     - The time log (`time/chrony_<launch>.csv`) has three more columns, 19 in all: the best source that chrony only
@@ -113,7 +113,7 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 - *Refresh every* (⚙) is followed by the machine: processor, memory, temperature and power are measured as often as the
   pages open ask, 0.5 s at least (a new choice, for Monitor), and every 5 s when nobody asks. The curves and the alerts keep means over 5 s.
 - Monitor, tile CPU: the frequency now and the mode of the processor.
-- Machine tab, section Chrony: what the signs and the columns of the sources mean.
+- Machine tab, section Time: what the signs and the columns of the sources mean.
 - Machine tab: disks and folders of the nights, time source, time zone, the role of each network interface (client,
   access point, served network), Wi-Fi, the sound mixer.
 - Monitor: "Files & folders" tells the paths of the machine from those of one acquisition, running or past.
@@ -133,6 +133,12 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- **Machine**: the section *Chrony* is now named **Time**. It chooses what the clock follows and, with the manual
+  source, sets the clock; *chrony* is the program underneath. The messages that sent the reader to *Machine tab,
+  Chrony* now say *Machine tab, Time*.
+- **Machine, Time**: when chrony follows no source although it hears the chosen one, the section no longer says that
+  it is only a matter of a minute. It says that this is normal for up to a minute after a change or a start of the
+  machine, and where to look when it lasts.
 - **A clock that is wrong and no source of time**: the alerts of Monitor and of the schedules now say to stop the
   night that waits, choose **Manual** as the time source and set the time, instead of making the night or the
   schedule again with *Start even if the clock is not synchronized*. With the manual time source Monitor no longer

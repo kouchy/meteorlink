@@ -162,7 +162,7 @@ def test_manual_clock(tmp):
     check("... a GPS is set up on the machine: a warning, choose it", L[0] == "warn" and "a GPS is set up on this machine" in L[1], L)
     L = levels(tmp, clock_of(tmp, "manual", off), NO_GPSD, False, detail=True)["Clock (set by hand)"]
     check("pre-flight, a clock never set: an error, with what to do (the night runner refuses the night)", L[0] == "error" and "never set" in L[1]
-          and "Machine tab, Chrony" in L[1], L)
+          and "Machine tab, Time" in L[1], L)
     L = levels(tmp, clock_of(tmp, "manual", None, note=good), NO_GPSD, False, detail=True)
     check("pre-flight, chrony silent in manual mode: the clock set by hand is what counts", L["Clock (set by hand)"][0] == "ok" and "Clock (chrony)" not in L, L)
     L = levels(tmp, clock_of(tmp, "manual", ("C0000207 (192.0.2.7)", "Normal"), selected=True, note=good), NO_GPSD, False, detail=True)
@@ -177,7 +177,7 @@ def test_manual_clock(tmp):
           and keys(clock_of(tmp, "manual", installed=False, note=good), running=True) == [])
     a = status.clock_alerts(clock_of(tmp, "manual", off))
     check("Monitor, a clock never set: one error, with what to do", [(x[0], x[2]) for x in a] == [("error", "clock|manual")]
-          and "set by hand, cannot be trusted" in a[0][1] and "never set" in a[0][1] and "Machine tab, Chrony" in a[0][1] and "A night is running" not in a[0][1], a)
+          and "set by hand, cannot be trusted" in a[0][1] and "never set" in a[0][1] and "Machine tab, Time" in a[0][1] and "A night is running" not in a[0][1], a)
     a = status.clock_alerts(clock_of(tmp, "manual", off), running=True)
     check("... during a night: its times cannot be trusted, the clock is not set before it ends", [(x[0], x[2]) for x in a] == [("error", "clock|manual")]
           and "A night is running: its times cannot be trusted" in a[0][1], a)

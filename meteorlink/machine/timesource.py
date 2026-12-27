@@ -1,4 +1,4 @@
-"""Time source of the machine (Machine tab, section Chrony): what chrony can follow, what it is set to follow, and
+"""Time source of the machine (Machine tab, section Time): what chrony can follow, what it is set to follow, and
 the change of one for the other.
 
 The choice is between two sources and is never automatic: the GPS, or NTP servers (those that came with the system,
@@ -386,7 +386,7 @@ def stamp(t):
         return "%r" % t
 
 
-SET_IT = "set the time (Machine tab, Chrony)"
+SET_IT = "set the time (Machine tab, Time)"
 NEVER_SET = "the clock is in manual mode and was never set: " + SET_IT
 LEFT_MANUAL = "a time source was chosen since the clock was last set by hand, and chrony is not synchronized: " + SET_IT
 NO_RTC = "the machine restarted and has no hardware clock to keep the time while it is off: " + SET_IT
@@ -431,7 +431,7 @@ def manual_clock(mode, note, now=None, boot=None, uptime=None, rtc=None, followe
     return dict(out, valid=True)
 
 
-NOT_SYNCED = "the clock is not synchronized (no GPS fix, no server that answers?): see Machine tab, Chrony"
+NOT_SYNCED = "the clock is not synchronized (no GPS fix, no server that answers?): see Machine tab, Time"
 SILENT = "nothing says whether the clock is synchronized"
 
 
@@ -494,15 +494,15 @@ def hand_alerts(m, running=False):
             "clock|manual")]
     out, w = [], m.get("watched")
     if m.get("old"):
-        out.append(("warn", "the clock of the machine was set by hand %s ago: set it again (Machine tab, Chrony), a clock that "
+        out.append(("warn", "the clock of the machine was set by hand %s ago: set it again (Machine tab, Time), a clock that "
                     "follows no source drifts" % span(m.get("age_s") or 0), "clock|manual-old"))
     if far_off(w):
         out.append(("warn", "the clock of the machine, set by hand, is %.1f s %s %s, a source chrony only watches: set it again "
-                    "(Machine tab, Chrony)%s" % (abs(w["offset_s"]), "ahead of" if w["offset_s"] > 0 else "behind", w["name"],
+                    "(Machine tab, Time)%s" % (abs(w["offset_s"]), "ahead of" if w["offset_s"] > 0 else "behind", w["name"],
                                                  ", not during a night" if running else ""), "clock|manual-off"))
     if m.get("rtc_ok") is False:
         out.append(("warn", "the hardware clock of the machine could not be set from its clock, set by hand: after a restart of the "
-                    "machine the time is to be set again (Machine tab, Chrony, says why)", "clock|manual-rtc"))
+                    "machine the time is to be set again (the section Time of the Machine tab says why)", "clock|manual-rtc"))
     return out
 
 
@@ -517,7 +517,7 @@ def hand_check(m, gps_here=False, simulated=False):
     far, old = far_off(w), bool(m.get("old"))
     return "warn" if old or far or gps_here else "ok", "manual time source: set %s ago (%s)%s%s%s" % (
         span(m.get("age_s") or 0), how_set(m["set"]),
-        "; set it again (Machine tab, Chrony): a clock set by hand drifts" if old else "",
+        "; set it again (Machine tab, Time): a clock set by hand drifts" if old else "",
         "; %s, only watched, sees it %.1f s away: set it again" % (w["name"], abs(w["offset_s"])) if far else "",
         "; a GPS is set up on this machine: in the field choose it as the time source" if gps_here and not (old or far) else "")
 

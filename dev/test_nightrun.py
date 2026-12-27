@@ -1324,7 +1324,7 @@ def test_manual_clock(tmp):
         state, out, _ = manual_mode(os.path.join(tmp, sub), note)
         assert start(state, env).wait(30) == 0
         r = run_of(state)
-        assert r["status"] == "refused" and word in r["error"] and "et the time (Machine tab, Chrony), or start with the clock not checked" in r["error"], r
+        assert r["status"] == "refused" and word in r["error"] and "et the time (Machine tab, Time), or start with the clock not checked" in r["error"], r
         assert not os.path.exists(os.path.join(out, "args.txt")) and r.get("clock_by") is None and "clock_synced" not in r, r
         assert "The clock cannot be trusted" in open(os.path.join(out, "time", "chrony_start_%s.txt" % r["launch"])).read()
     # ... unless it is started with the clock not checked: recorded, and said
@@ -1482,7 +1482,7 @@ def test_manual_clock(tmp):
             assert start(state2, env).wait(30) == 0
             r = run_of(state2)
             assert r["status"] == "refused" and "the clock went back in time: a night that resumed found it before" in r["error"] \
-                and r["error"].endswith("Set the time (Machine tab, Chrony), or start with the clock not checked"), r
+                and r["error"].endswith("Set the time (Machine tab, Time), or start with the clock not checked"), r
     # ... but a clock that was set after the night last wrote is behind because it was set so (the clock of before
     # was ahead): it is the right one, the night goes on by it. The clock is never set while a runner lives: a setting
     # that is not the one the night noted was made since (also a small one, after a first one that stepped back); a

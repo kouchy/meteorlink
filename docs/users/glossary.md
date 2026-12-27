@@ -113,7 +113,7 @@ Black level
 :   The value of a pixel that saw no light. Subtracted before the frames are reduced to 8 bits for FMDT.
 
 Time source, time log
-:   The time source is what the clock of the machine follows, chosen in **Machine → Chrony**: the **GPS**,
+:   The time source is what the clock of the machine follows, chosen in **Machine → Time**: the **GPS**,
     **Internet** servers, or nothing (**Manual**: the clock is [set by hand](time.md#the-clock-set-by-hand)). The time
     log is what a night keeps of it in `time/`: the state of the clock every minute and what the GPS said. See
     [the time log](night-layout.md#the-time-log).

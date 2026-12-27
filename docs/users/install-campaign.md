@@ -304,13 +304,13 @@ the setting in place. The dashboard never runs them.
 A receiver without a pulse per second gives the time with a constant error of its own (its serial output comes late,
 and gpsd corrects some models). It is measured once per receiver, with Internet:
 
-1. In **Machine → Chrony**, choose **Internet** as the time source, confirm, and wait 10 minutes with a GPS
+1. In **Machine → Time**, choose **Internet** as the time source, confirm, and wait 10 minutes with a GPS
    fix.
 2. Read the line `GPS` of `chronyc sources`: the number before the brackets is the error left, for example `+142ms`.
 3. Add it, with its sign, to the present offset: here `0.0` + `0.142` = `0.142`.
 4. Run `install/install.sh --only chrony-gps`. Answer `y` to *Install it again?*, then the word `yes`; type the sum; then
    `y` to each *Replace it?*. With ++enter++ there, the old offset stays.
-5. In **Machine → Chrony**, check that **GPS** is the time source again; if not, choose it and confirm.
+5. In **Machine → Time**, check that **GPS** is the time source again; if not, choose it and confirm.
 
 ## 6. Open the dashboard
 

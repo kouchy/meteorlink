@@ -12,7 +12,7 @@ for the acquisitions) and the power it uses.
 | [`meteorlink.machine.cpu`](#meteorlink.machine.cpu) | Speed of the processor (Machine tab, section Processor): its mode and its highest frequency, read and changed. |
 | [`meteorlink.machine.cores`](#meteorlink.machine.cores) | Cores kept for the acquisitions: which ones, who is on them, and Campaign kept off them. |
 | [`meteorlink.machine.power`](#meteorlink.machine.power) | Power used by the machine, as Monitor shows it. |
-| [`meteorlink.machine.timesource`](#meteorlink.machine.timesource) | Time source of the machine (Machine tab, section Chrony): what chrony can follow, what it is set to follow, and the change of one for the other. |
+| [`meteorlink.machine.timesource`](#meteorlink.machine.timesource) | Time source of the machine (Machine tab, section Time): what chrony can follow, what it is set to follow, and the change of one for the other. |
 
 This package serves the **Machine tab** of Campaign and the sounds of the dashboard. It changes what a user may
 change without `sudo`, reads the rest, and shows as a command what needs root. It never touches the acquisition nor
@@ -482,7 +482,7 @@ which Start also checks.
 
 ### timesource: GPS or Internet, chosen by hand
 
-What chrony follows is chosen on the Machine tab (block **Chrony**), never automatically: the GPS, or NTP servers
+What chrony follows is chosen on the Machine tab (block **Time**), never automatically: the GPS, or NTP servers
 (those of the system, or addresses given by the operator). The picture shows the two sources and what a night keeps
 of them.
 

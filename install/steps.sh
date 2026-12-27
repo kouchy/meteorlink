@@ -772,7 +772,7 @@ check_chrony_gps() {
     if printf '%s\n' "$cur" | grep -qE '^refclock .* noselect( |$)'; then
         # the Machine tab chose the Internet servers (install step timesource): the GPS is set up, only watched now
         note="$(chrony_rtc_note)"; chrony_rtc_next "$note"
-        st installed "GPS offset $off set up; the Machine tab has chosen Internet as the time source (section Chrony); chrony reference now: ${ref:-unknown}$note"
+        st installed "GPS offset $off set up; the Machine tab has chosen Internet as the time source (section Time); chrony reference now: ${ref:-unknown}$note"
     elif [ "${sel:-0}" != 0 ]; then st differs "$sel NTP source(s) of $CHRONY_POOLS can still be selected instead of the GPS"
     elif [ -n "$want" ] && [ "$want" != "$off" ]; then st differs "GPS offset $off, the saved answer is $want"
     else note="$(chrony_rtc_note)"; chrony_rtc_next "$note"; st installed "GPS offset $off, NTP sources noselect; chrony reference now: ${ref:-unknown}$note"; fi
@@ -799,7 +799,7 @@ apply_chrony_gps() {
         fi
     fi
     if [ "$changed" = 1 ]; then run --root systemctl restart chrony || return 1; else info "nothing changed: chrony is not restarted"; return "$rc"; fi
-    next "GPS offset ($(answer_get GPS_OFFSET || true) s now): with Internet, choose Internet as the time source (Machine > Chrony), wait 10 minutes, and read\
+    next "GPS offset ($(answer_get GPS_OFFSET || true) s now): with Internet, choose Internet as the time source (Machine > Time), wait 10 minutes, and read\
  the line GPS of 'chronyc sources': add the number before the brackets, with its sign, to the offset (step chrony-gps again), then go back to GPS."
     next "Clock: 'chronyc sources' must show '#* GPS' once the GPS has a fix (a few minutes). A later update of the chrony\
  package may offer to replace ubuntu-ntp-pools.sources: keep the local version."
@@ -873,7 +873,7 @@ apply_timesource() {
     src="$(tmpf timesource_dhcp)"; cp "$HERE/system/20-chrony-dhcp" "$src"
     write_file --root timesource "$src" "$TS_DHCP" 755 || return $?
     info "NTP servers given by a network (DHCP) are now written 'noselect': only watched. Those written before stay"
-    info "selectable until the network comes back, or until a choice is made again in the Machine tab (section Chrony)."
+    info "selectable until the network comes back, or until a choice is made again in the Machine tab (section Time)."
     info "polkit reloads its rules by itself. Test, from SSH, changing nothing: pkexec $TS_PROG check"
     info "(answers {\"ok\": true, \"root\": true} without asking for a password)"
 }

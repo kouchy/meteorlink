@@ -859,8 +859,8 @@ def test_manual_clock():
     the clock (it needs the night stopped, and may move the clock by days) opens again the evenings the clock of
     before gave for done."""
     n13, n14 = twilight.night(dt.date(2026, 12, 13), 48.85, 2.35), twilight.night(dt.date(2026, 12, 14), 48.85, 2.35)
-    never = "the clock is in manual mode and was never set: set the time (Machine tab, Chrony)"
-    back = "the clock went back in time: it says 2025-03-01 and the clock said 2026-12-13 before: set the time (Machine tab, Chrony)"
+    never = "the clock is in manual mode and was never set: set the time (Machine tab, Time)"
+    back = "the clock went back in time: it says 2025-03-01 and the clock said 2026-12-13 before: set the time (Machine tab, Time)"
 
     def said(rid, t):
         nt = schedule.notes(rid)
@@ -877,7 +877,7 @@ def test_manual_clock():
           and nt["waiting"] == "the clock of the machine to be set by hand: " + never and nt["clock"] == {
               "synchronized": False, "at": None, "wrong": False, "long": True, "sid": "id-man-a", "why": never}, nt)
     check("... an error at once, with what to do, and that the nights come back by themselves", [(x[0], x[2]) for x in pr] == [("error", "sched-clock|@man-a")]
-          and "no night starts until the clock of the machine is set" in pr[0][1] and "Machine tab, Chrony" in pr[0][1]
+          and "no night starts until the clock of the machine is set" in pr[0][1] and "Machine tab, Time" in pr[0][1]
           and "start again by themselves" in pr[0][1] and "Start even if" not in pr[0][1], pr)
     asks = m.asks
     m.t += 30
@@ -1129,7 +1129,7 @@ def test_manual_clock():
     m.t = n13["start"] + 1
     sc.step()
     m.t += 600
-    late = "the clock, set by hand, says a time before the last one this night wrote: it went back in time. Set the time (Machine tab, Chrony)"
+    late = "the clock, set by hand, says a time before the last one this night wrote: it went back in time. Set the time (Machine tab, Time)"
     m.ends("failed", "the night could not resume: " + late)
     m.state["clock_behind"] = True
     m.sync, m.hand = False, late   # (what the runner said is what everybody reads of the clock from then on)

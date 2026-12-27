@@ -201,7 +201,7 @@ export function render(s) {
     hand.valid ? [`manual · set ${agoTxt(hand.age_s)} ago`,
                   hw ? `${num(Math.abs(hw.offset_s), Math.abs(hw.offset_s) < 9.9995 ? 3 : 1)} s ${hw.offset_s > 0 ? 'ahead of' : 'behind'} ${esc(hw.name)}` : '',
                   hand.rtc === false ? 'no hardware clock' : hand.battery === false ? 'no clock battery' : ''].filter(Boolean).join(' · ')
-      : `<span title="${esc(hand.why || '')}">manual · set the time (Machine tab, Chrony)</span>`,
+      : `<span title="${esc(hand.why || '')}">manual · set the time (Machine tab, Time)</span>`,
     !hand.valid ? 'error' : hand.old || hand.far || hand.rtc_ok === false ? 'warn' : 'ok'));
   else tM.push(tile('Clock', ck.available ? (ck.leap === 'Normal' ? 'sync' : 'NOT SYNC') : noChrony ? 'not checked' : '?',
     ck.available ? [chosenTxt ? `${chosenTxt}${ck.follows_choice === false ? ' chosen, not followed' : ''}` : 'no single source chosen',

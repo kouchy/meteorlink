@@ -11,7 +11,7 @@ Python 3 standard library only. Deterministic (seeded): the demo looks the same 
 
 Scenarios can be switched while it runs:  GET or POST /api/_demo/scenario?name=running   (list: /api/_demo/scenarios)
 A power cut of the demo machine, which has no battery for its clock:  GET /api/_demo/powercut   (its clock goes back:
-in manual mode, Machine > Chrony, it is to be set again)
+in manual mode, Machine > Time, it is to be set again)
 """
 
 import argparse
@@ -1988,7 +1988,7 @@ def preflight(w, now, q):
         add("Clock (set by hand)", *timesource.hand_check(c["manual"], True, sim))
     else:
         add("Clock (chrony)", "ok" if ok_clock else "warn", "%sleap=%s, selected source=%s, reference=%s, offset=%.1f ms"
-            % ("" if c["chosen"] == "gps" or c["follows_choice"] is False else "Internet chosen as the time source: in the field choose the GPS (Machine tab, Chrony); ",
+            % ("" if c["chosen"] == "gps" or c["follows_choice"] is False else "Internet chosen as the time source: in the field choose the GPS (Machine tab, Time); ",
                c["leap"], c["selected_source"], c["reference"], c["offset_s"] * 1000))
     add("GPS", "ok" if g["mode"] == 3 else ("warn" if sim else "error"), g["fix"] + (", lat %.5f lon %.5f alt %.0f m" % (g["lat"], g["lon"], g["alt"]) if g["lat"] else "")
         + ", %s/%s satellites used/seen" % (g["sats_used"], g["sats_seen"]) + (" (a simulated camera: not needed)" if sim and g["mode"] != 3 else ""))
@@ -2848,7 +2848,7 @@ def machine_checks(w):
     add("Dashboard service enabled", True, "meteorlink-campaign: enabled", step("service"))
     gps = not w.problems
     add("Clock on the chosen source", gps, "chosen: GPS; chrony reference: %s" % ("47505300 (GPS)" if gps else "0A2A0001 (10.42.0.1)"),
-        step("timesource"), before="choose the source in the section Chrony of this tab; if its buttons are refused:")
+        step("timesource"), before="choose the source in the section Time of this tab; if its buttons are refused:")
     add("Disk mounting without a desktop session", None, "rule not readable without sudo; mounted now: %s, %s" % (DISK, DISK2),
         step("polkit-disks"))
     add("Bluetooth panel in remote sessions (rfkill)", True, "/dev/rfkill group: plugdev",
