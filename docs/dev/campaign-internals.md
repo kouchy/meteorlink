@@ -376,6 +376,7 @@ The blocks, in the order of the page:
 | Pre-flight checks | the checks Start runs, for the camera and the folder of the current tab of Start: folders, clock, GPS, camera, FMDT, night runner |
 | Disks and folders | where the nights are recorded and read, and the external disks; see below |
 | Processor | its mode (**Automatic**, **Performance**, **Performance during nights**) and its **Highest frequency**; **Cores of the cameras**: the cores kept for the acquisitions. The modes need the install step `cpu` |
+| Site | the position of the machine, for the scheduled nights, and the time zone of the site, for the names of the nights (below, with the folders) |
 | Time | the one time source the clock follows: **GPS** (in the field) or **Internet** servers (those of Ubuntu, or up to 8 of your own), or **Manual** (no source is followed: the clock is set by hand in the same section); a change restarts chrony and is refused during a night. It needs the install step `timesource`. What a night keeps of the clock: [the time log](../users/night-layout.md#the-time-log) |
 | Audio output of the machine, Bluetooth | the speaker of the machine; search and pair a Bluetooth device (speaker, keyboard, mouse). Each is shown when its programs are there (`pw-dump`; `bluetoothctl`): on a machine without a graphical interface, after the installer steps `audio` and `bluetooth` |
 | Sounds (mixer) | one sound per event (meteor, error, warning, reminder), played by the machine and/or by this browser |
@@ -415,7 +416,7 @@ connected) is under **Details**, on the line of the Wi-Fi.
   the list deletes nothing; it is refused while the night records in it. A folder on the disk of the system is
   accepted as any other (the check says *internal disk, shared with the system*); a folder whose own disk is not
   mounted is refused, so that a night never fills the disk of the system by mistake.
-- **Time zone of the site.** The nights are named after the date of their evening, local time of the site: until
+- **Time zone of the site** (shown in the section **Site**, with the position). The nights are named after the date of their evening, local time of the site: until
   08:00 a night is still the one of the evening before. It is chosen in a list of the time zones, each with its
   offset, filtered by what is typed, then **Save**; the note says the zone used and the name tonight's night would
   take. Only the name of the folder follows the local time: every time recorded in it is in UTC, the names of the files

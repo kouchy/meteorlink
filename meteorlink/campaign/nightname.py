@@ -7,7 +7,7 @@ from meteorlink.core import utc_now
 
 
 def default_day():
-    """The evening of the night to propose, local time of the site (Machine > Disks and folders): before 08:00 it is
+    """The evening of the night to propose, local time of the site (Machine > Site): before 08:00 it is
     the night that started the evening before, after that the coming one (layout.night_name, the same rule)."""
     from meteorlink.campaign.disks import site_zone   # disks.py imports this module
     local = utc_now().astimezone(site_zone()[0])

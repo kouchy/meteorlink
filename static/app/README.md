@@ -64,8 +64,8 @@ without the campaign (this is what MeteorLink Catalog does: `../catalog/viewer.j
 | `machine.js` | Machine tab: audio, Bluetooth, indexer, checks, network and the roles of its interfaces, sound mixer |
 | `cpu.js` | Machine tab: the speed of the processor, the cores kept for the acquisitions |
 | `phone.js` | under 700 px: tables as cards, explanations on a long press, the gestures of the timeline (rules: `ui/phone.css`) |
-| `storage.js` | Machine tab: disks and folders of the nights |
-| `timesource.js` | Machine tab: the time source (GPS, Internet or Manual), the time zone of the site |
+| `storage.js` | Machine tab: disks and folders of the nights, the time zone of the site (shown in the section Site) |
+| `timesource.js` | Machine tab: the time source (GPS, Internet or Manual), the clock set by hand |
 | `availability.js` | what is possible now (buttons disabled with their reason), external disks |
 | `header.js` | full screen, clock |
 | `start/form.js`, `tabs.js`, `drivers.js`, `presets.js`, `kind.js`, `options.js`, `camera.js` | Start tab; `tabs.js`: a tab per camera; `drivers.js`: the cameras and the settings their drivers declare; `camera.js`: black level and compression measured on the camera |

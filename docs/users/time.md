@@ -45,7 +45,7 @@ are still in the night of the day before. A meteor seen on 14 December at 01:12 
 The name is the one proposed by Start when you start the night. A night that is still recording after 08:00 stays in
 its folder.
 
-The site may be in another time zone than the machine: choose it in **Machine → Disks and folders**. Nothing else
+The site may be in another time zone than the machine: choose it in **Machine → Site**. Nothing else
 depends on it.
 
 ## The time of a frame

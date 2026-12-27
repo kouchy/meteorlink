@@ -6,8 +6,9 @@ Before the night, in the light: where to record, what the clock follows, and a c
 |---|---|---|
 | 1 | plug the disk in, choose the folder of the nights | [Machine → Disks and folders](#disks-and-folders) |
 | 2 | choose what the clock follows: the GPS in the field | [Machine → Time](#the-clock) |
-| 3 | focus and frame each camera | [Viewer → Camera preview](#focus-and-frame-the-camera-preview) |
-| 4 | read the checks: nothing in red | [Machine → Pre-flight checks](#check-the-machine) |
+| 3 | choose the time zone of the site if it is not the one of the machine | [Machine → Site](#the-site) |
+| 4 | focus and frame each camera | [Viewer → Camera preview](#focus-and-frame-the-camera-preview) |
+| 5 | read the checks: nothing in red | [Machine → Pre-flight checks](#check-the-machine) |
 
 The **Machine** tab is the last one of the page. All this needs an operator: if the header reads *observer*, click it and
 log in first. An observer sees the state of the machine, without its settings
@@ -33,7 +34,8 @@ The sections of the tab, in the order of the bar at its top:
 | Pre-flight checks | see whether a night can start |
 | Disks and folders | choose where the nights go ([below](#disks-and-folders)) |
 | Processor | choose the speed of the processor, and keep cores for the cameras ([below](#the-processor)) |
-| Time | choose what the clock follows: **GPS** in the field, or **Internet**; with neither, **Manual**, and set the clock yourself ([below](#the-clock)). The time zone of the site is in *Disks and folders* |
+| Site | say where the machine is: its position, for the scheduled nights, and its time zone, for the names of the nights ([below](#the-site)) |
+| Time | choose what the clock follows: **GPS** in the field, or **Internet**; with neither, **Manual**, and set the clock yourself ([below](#the-clock)) |
 | Audio output, Bluetooth | choose the speaker of the machine; pair a speaker, a keyboard or a mouse |
 | Sounds | choose a sound for each meteor, error or warning, played by the machine or by your browser |
 | File indexer | keep it off during a night: it is costly |
@@ -48,7 +50,7 @@ A section is shown only where it makes sense: *Audio output* and *Bluetooth* aft
 
 A night is recorded in a **folder of the nights**, on an internal or an external disk.
 
-![Machine, Disks and folders: the folders of the nights with their star, the time zone of the site, the external disks](../../assets/screens/campaign-machine.webp){ width="100%" }
+![Machine, Disks and folders: the folders of the nights with their star, the external disks](../../assets/screens/campaign-machine.webp){ width="100%" }
 
 In **Machine → Disks and folders**:
 
@@ -78,9 +80,6 @@ system.
     again for writing. A disk already mounted for writing, by the desktop of the machine for example, gives the alert too:
     **Unmount**, then **Mount** protects it.
 
-**Time zone of the site.** A night is named after the date of its evening where you observe. Choose the time zone there
-if it is not the one of the machine, then **Save** ([The name of a night](../time.md#the-name-of-a-night)).
-
 ## The clock
 
 Every frame is dated by the clock of the machine. The program *chrony* keeps it right, by following one source.
@@ -101,8 +100,9 @@ More, such as the offset of a GPS receiver to measure once: [Time in MeteorLink]
 
 ## The site
 
-**Machine**, **Site** says where the machine is. Only the [scheduled nights](start.md#multiple-nights) use it: dusk and
-dawn are computed from it.
+**Machine**, **Site** says where the machine is: its position and its time zone.
+
+**Position.** Only the [scheduled nights](start.md#multiple-nights) use it: dusk and dawn are computed from it.
 
 - The **GPS** says it when it has a fix: nothing to do.
 - Without a GPS, or when it has no fix, type the latitude and the longitude in degrees (north and east positive), then
@@ -110,6 +110,9 @@ dawn are computed from it.
 - **Use it even when the GPS has a fix** forces the position typed: a GPS that is wrong, or nights planned for a site
   before going there.
 - With neither, the last fix the GPS gave is used, and the page says so.
+
+**Time zone.** A night is named after the date of its evening where you observe. Choose the time zone there if it is
+not the one of the machine, then **Save** ([The name of a night](../time.md#the-name-of-a-night)).
 
 ## Focus and frame: the camera preview
 

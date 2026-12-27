@@ -337,7 +337,9 @@ In the dashboard, logged in as operator, tab **Machine**:
 
 1. **[Disks and folders](campaign/prepare.md#disks-and-folders)**: choose the folder where the nights will be
    recorded, on an internal or an external disk (plug an external one in and mount it first).
-2. **Pre-flight checks**: everything green, or each line says what is missing (GPS fix under an open sky, camera
+2. **[Site](campaign/prepare.md#the-site)**: choose the time zone of where you observe if it is not the one of the
+   machine; the nights are named after it.
+3. **Pre-flight checks**: everything green, or each line says what is missing (GPS fix under an open sky, camera
    seen, free space for the night).
 
 Then tab **Start**: [the night itself](campaign/index.md). No camera yet? A first night with videos played as a camera:

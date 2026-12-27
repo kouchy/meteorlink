@@ -133,6 +133,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- **Machine, Site**: the time zone of the site is chosen there, under the position, and no longer in *Disks and
+  folders*. The setting is the same, kept in the same file. The section has two parts, *Position* and *Time zone*.
+- **Machine, Time**: *How to read the sources* is folded until it is clicked.
 - **Machine**: the section *Chrony* is now named **Time**. It chooses what the clock follows and, with the manual
   source, sets the clock; *chrony* is the program underneath. The messages that sent the reader to *Machine tab,
   Chrony* now say *Machine tab, Time*.

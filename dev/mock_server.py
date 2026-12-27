@@ -123,7 +123,7 @@ def fmt_left(h):
     return "%d h %02d min" % (m // 60, m % 60) if m >= 60 else "%d min" % m
 
 
-SITE_TZ = "Europe/Paris"   # the time zone of the site of the simulation (Machine > Disks and folders)
+SITE_TZ = "Europe/Paris"   # the time zone of the site of the simulation (Machine > Site)
 
 
 def default_day(now=None):

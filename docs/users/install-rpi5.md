@@ -333,13 +333,14 @@ Plug the SSD into a **blue** (USB 3) port of the Pi, or into the powered hub. In
    folder, **Make it here**, then **Use this folder**.
 3. Nothing more: the first folder added is the one Start records in. A **green star** at the start of its line says so.
    If you add others later, click the star button of the one you want (it needs *write* ticked).
-4. Under **Time zone of the site**, choose yours and click **Save**. A night is named after the date of its evening
-   there; without a choice the zone of the Pi counts (UTC in the picture).
+4. In the section **Site**, further down the tab, choose the **Time zone** of where you observe and click
+   **Save**. A night is named after the date of its evening there; without a choice the zone of the Pi counts (often
+   UTC): the note beside the field says which one is used.
 
 The picture shows a Pi with two folders. The second one has the green star; the first has no star, because *write* is
 not ticked: the Viewer reads it, Start never records in it. The disk is mounted, so its button is **Unmount**.
 
-![Machine, Disks and folders: two folders of the nights, the one Start uses with a green star; the time zone of the site; the external disk, mounted, with automatic ticked and the button Unmount](../assets/screens/campaign-machine.webp){ width="100%" }
+![Machine, Disks and folders: two folders of the nights, the one Start uses with a green star; the external disk, mounted, with automatic ticked and the button Unmount](../assets/screens/campaign-machine.webp){ width="100%" }
 
 Campaign mounts the disk under `/run/media/USER/<label of the disk>`. It knows the disk by its identity, not by the
 port: plug it in elsewhere, the folder is found again.

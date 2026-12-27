@@ -217,7 +217,7 @@ In the screenshot, section **1** holds **Night (folder)** and **Custom output fo
 camera; scroll down in it for the field **Name (its folder in the night)** and for **Folder of the nights**. The bar at
 the bottom says where the files will go: *data in …*.
 
-- **The time zone of the site** is chosen in **Machine → Disks and folders** (empty: the one of the machine); only
+- **The time zone of the site** is chosen in **Machine → Site** (empty: the one of the machine); only
   the names of the nights use it ([The name of a night](time.md#the-name-of-a-night)).
 - **A camera keeps its name**: give it before its first night. A new name is a new folder in the next night.
 - **Several cameras** started together record the same night, each in its folder. `night.json` is written by the

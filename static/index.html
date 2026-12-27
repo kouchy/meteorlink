@@ -190,7 +190,7 @@
     </div>
     <div class="fsec"><div class="fsk"><span class="n">2</span>Destination<span class="sub">the night and its campaign; each camera chooses its folder of the nights in its tab</span></div>
     <div class="row">
-      <label title="The date of its evening, local time of the site (Machine &gt; Disks and folders): a night stays the one of the evening before until 08:00">Night (folder)
+      <label title="The date of its evening, local time of the site (Machine &gt; Site): a night stays the one of the evening before until 08:00">Night (folder)
         <select name="night" id="f_night"></select></label>
       <label title="The folder of the camera itself, in place of &lt;folder of the nights&gt;/&lt;night&gt;/&lt;camera&gt;: a try, a folder of its own. A name inside the folder of the nights of the camera (section Camera), never a path: Campaign writes only in the folders chosen in Machine &gt; Disks and folders. One camera only">Custom output folder (optional, replaces the night; a name inside the folder of the nights; one camera)
         <input name="out" id="f_out" class="wide" placeholder="(default: folder/night/camera)"></label>
@@ -312,7 +312,7 @@
 
 <!-- ============================== MACHINE (pre-flight checks, audio, Bluetooth, indexer, configuration) ============================== -->
 <section class="tab" id="tab-pre">
-  <p class="intro">The machine: <b>pre-flight checks</b> to pass before a night (chosen folder of the nights writable with enough free space, clock synchronized on the GPS, GPS fix, camera on USB and free, binaries), the <b>disks and folders</b> where the nights are recorded and read (mounted from here, automatically if you wish), the <b>processor</b> (its speed, and the cores kept for the camera and for FMDT), the <b>site</b> (where the machine is, for the scheduled nights), the time source of the clock (<b>Time</b>: GPS, Internet, or the clock set by hand), then the <b>audio output</b>, the <b>Bluetooth</b> speakers and the <b>sounds</b>, the <b>file indexer</b>, the <b>network</b> interfaces (the <b>Wi-Fi</b> in detail under its Details button) and the source of Internet, the <b>remote desktop</b> (read-only), and the <b>configuration</b> of the machine.</p>
+  <p class="intro">The machine: <b>pre-flight checks</b> to pass before a night (chosen folder of the nights writable with enough free space, clock synchronized on the GPS, GPS fix, camera on USB and free, binaries), the <b>disks and folders</b> where the nights are recorded and read (mounted from here, automatically if you wish), the <b>processor</b> (its speed, and the cores kept for the camera and for FMDT), the <b>site</b> (its position, for the scheduled nights, and its time zone, for the names of the nights), the time source of the clock (<b>Time</b>: GPS, Internet, or the clock set by hand), then the <b>audio output</b>, the <b>Bluetooth</b> speakers and the <b>sounds</b>, the <b>file indexer</b>, the <b>network</b> interfaces (the <b>Wi-Fi</b> in detail under its Details button) and the source of Internet, the <b>remote desktop</b> (read-only), and the <b>configuration</b> of the machine.</p>
   <p class="note obsnote">You are an observer: this tab shows the state of the machine. Its settings are for the operators (log in with the button at the top right).</p>
   <div class="subnav" role="navigation" aria-label="Sections of this page"><button type="button" class="btn" data-goto="mc-checks"><ui-icon name="shield-check" size="sm"></ui-icon>Pre-flight checks</button><button type="button" class="btn" data-goto="mc-storage"><ui-icon name="hard-drive" size="sm"></ui-icon>Disks and folders</button><button type="button" class="btn" data-goto="mc-cpu"><ui-icon name="cpu" size="sm"></ui-icon>Processor</button><button type="button" class="btn" data-goto="mc-site"><ui-icon name="map-pin" size="sm"></ui-icon>Site</button><button type="button" class="btn" data-goto="mc-clock"><ui-icon name="clock" size="sm"></ui-icon>Time</button><button type="button" class="btn" data-goto="mc-audio"><ui-icon name="speaker" size="sm"></ui-icon>Audio output</button><button type="button" class="btn" data-goto="mc-bt"><ui-icon name="bluetooth" size="sm"></ui-icon>Bluetooth</button><button type="button" class="btn" data-goto="mc-mixer"><ui-icon name="volume-2" size="sm"></ui-icon>Sounds</button><button type="button" class="btn" data-goto="mc-indexer"><ui-icon name="search" size="sm"></ui-icon>File indexer</button><button type="button" class="btn" data-goto="mc-net"><ui-icon name="server" size="sm"></ui-icon>Network</button><button type="button" class="btn" data-goto="mc-rdp"><ui-icon name="monitor" size="sm"></ui-icon>Remote desktop</button><button type="button" class="btn" data-goto="mc-config"><ui-icon name="settings" size="sm"></ui-icon>Configuration</button></div>
   <div class="msec" id="mc-checks">
@@ -332,14 +332,6 @@
   <table id="stFolders"><tr><td class="muted">—</td></tr></table>
   <div class="row"><button type="button" class="btn" id="stAdd" data-op><ui-icon name="plus" size="sm"></ui-icon>Add a folder…</button>
     <span class="note">Start records <span class="mono">&lt;folder&gt;/&lt;night&gt;</span> in the folder marked ★ unless another one is chosen there.</span></div>
-  <h3>Time zone of the site</h3>
-  <div class="row fields"><label title="The time zone of the site, chosen in the list (type a part of its name to find it: paris, santiago, utc); the first line: the time zone of this machine. Only the names of the nights use it: the clock of the machine is not changed">Time zone
-    <span class="filepick" id="stTzPick"><input id="stTz" class="mono" size="26" placeholder="(this machine)" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false">
-      <button type="button" class="fpbtn" tabindex="-1" aria-label="The time zones"><ui-icon name="chevron-down" size="sm"></ui-icon></button>
-      <div class="pop fplist" id="stTzList" role="listbox" hidden></div></span></label>
-    <button type="button" class="btn" id="stTzSave" data-op>Save</button>
-    <span class="note" id="stTzNote"></span></div>
-  <p class="note">A night is named after the date of its evening, local time of the site (<span class="mono">2026-12-13</span>): until 08:00 it is still the night of the evening before.</p>
   <h3>External disks</h3>
   <table id="stDisks"><tr><td class="muted">—</td></tr></table>
   <div class="row"><button type="button" class="btn" id="mountBtn" data-op><ui-icon name="hard-drive" size="sm"></ui-icon>Mount the known disks</button>
@@ -371,7 +363,10 @@
   </div>
   <div class="msec" id="mc-site">
   <h2><ui-icon name="map-pin"></ui-icon>Site</h2>
-  <p class="note">Where the machine is: the scheduled nights (Start, <b>Multiple nights</b>) are computed from it, dusk and dawn. The <b>GPS</b> says it
+  <p class="note">Where the machine is: its <b>position</b>, from which the scheduled nights are computed, and its <b>time zone</b>,
+    after which the nights are named.</p>
+  <h3>Position</h3>
+  <p class="note">The scheduled nights (Start, <b>Multiple nights</b>) are computed from it, dusk and dawn. The <b>GPS</b> says it
     when it has a fix. A position <b>typed</b> here is used when the GPS has none, or always when it is forced (a GPS that is wrong, a site
     the nights are planned for before going there). With neither, the last fix the GPS gave is used, and said so.</p>
   <table class="chk" id="siteNow"><tr><td class="muted">—</td></tr></table>
@@ -384,6 +379,14 @@
     <button class="btn primary" id="siteSave" type="button" data-op>Save</button>
     <button class="btn" id="siteClear" type="button" data-op title="Removes the position typed: the GPS alone says where the machine is">Remove</button>
   </div>
+  <h3>Time zone</h3>
+  <div class="row fields"><label title="The time zone of the site, chosen in the list (type a part of its name to find it: paris, santiago, utc); the first line: the time zone of this machine. Only the names of the nights use it: the clock of the machine is not changed">Time zone
+    <span class="filepick" id="stTzPick"><input id="stTz" class="mono" size="26" placeholder="(this machine)" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false">
+      <button type="button" class="fpbtn" tabindex="-1" aria-label="The time zones"><ui-icon name="chevron-down" size="sm"></ui-icon></button>
+      <div class="pop fplist" id="stTzList" role="listbox" hidden></div></span></label>
+    <button type="button" class="btn" id="stTzSave" data-op>Save</button>
+    <span class="note" id="stTzNote"></span></div>
+  <p class="note">A night is named after the date of its evening, local time of the site (<span class="mono">2026-12-13</span>): until 08:00 it is still the night of the evening before.</p>
   </div>
   <div class="msec" id="mc-clock">
   <h2><ui-icon name="clock"></ui-icon>Time</h2>
@@ -424,7 +427,7 @@
     <button type="button" class="btn" id="tsReset" data-op><ui-icon name="rotate-ccw" size="sm"></ui-icon>Reset to the Ubuntu servers</button></div>
   <p class="note">Your servers take the place of those of Ubuntu (they are not added to them). A host name or an IP address, up to 8.</p>
   <h3>tracking / sources</h3>
-  <details class="note" open><summary>How to read the sources</summary>
+  <details class="note"><summary>How to read the sources</summary>
     <p>The first two signs of a line. What the source is: <b class="mono">#</b> a clock plugged into this machine (the GPS);
       <b class="mono">^</b> a server of the network; <b class="mono">=</b> a peer (two machines that correct each other). Then what chrony does with it:</p>
     <ul>
