@@ -490,7 +490,7 @@
   <div class="row"><button class="btn" id="netBtn">Refresh</button></div>
   <div id="netPend" role="status"></div>
   <ul class="netsum" id="netSum"></ul>
-  <div id="netIfBox"><table id="netIf"></table></div>
+  <div class="tbox"><table id="netIf"></table></div>
   <div id="netEdit"></div>
   <div id="netOrder"></div>
   <div id="netDev"></div>
@@ -499,13 +499,13 @@
   <h2><ui-icon name="monitor"></ui-icon>Remote desktop (RDP)</h2>
   <p class="note">GNOME Remote Desktop serves RDP in two ways: the <b>remote login</b> of the system service (the login screen, no session needs to be open on the machine) and the <b>session sharing</b> of the user (the session already open). Read-only; the credentials are never read: only whether they are set, as <span class="mono">grdctl status</span> reports it.</p>
   <p class="note" id="netRdpSum"></p>
-  <table id="netRdp" class="chk"></table>
+  <div class="tbox"><table id="netRdp" class="chk"></table></div>
   </div>
   <div class="msec" id="mc-config">
   <h2><ui-icon name="settings"></ui-icon>Machine configuration</h2>
   <p class="note">The settings the installation puts in place, checked read-only. What is not as expected is fixed by a step of the installer of MeteorLink, given as a command to run yourself in a terminal on the machine (it says what it will do, asks before each change, and calls sudo itself when the step needs it); the dashboard never runs it.</p>
   <div class="row"><button class="btn" id="mcChkBtn">Refresh</button></div>
-  <table id="mcChk" class="chk"></table>
+  <div class="tbox"><table id="mcChk" class="chk"></table></div>
   </div>
 </section>
 
@@ -586,7 +586,7 @@
     </div>
     <p class="note">The Wi-Fi of the machine in detail, read from NetworkManager and <span class="mono">iw</span>, every 10 s. Its role is changed with Change… in the Network section; this table only reads, and the password is neither read nor shown. What needs rights is given as a command to run yourself in a terminal on the machine.</p>
     <div class="row"><span class="note" id="netVia"></span></div>
-    <table id="netWifi" class="chk"></table>
+    <div class="tbox"><table id="netWifi" class="chk"></table></div>
     <table id="netSta" style="margin-top:var(--sp-3)"></table>
   </div>
 </div>

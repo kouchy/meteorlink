@@ -42,6 +42,18 @@ table.chk .dt { color: var(--text-muted); overflow-wrap: anywhere; min-width: 16
 table.chk .fx { width: 45%; }
 table.chk tr.warn td { background: var(--warn-bg); }
 table.chk .dt .vl { color: var(--text-strong); font-weight: 500; overflow-wrap: anywhere; }
+/* A wide table of a section is in a box that is measured (in rem: it follows the interface size, and it holds for
+   the cards of a phone), so that the table gets tighter in a narrow section instead of going past its right edge;
+   when even that is too wide (a large interface size in a small window) the table scrolls sideways in its box */
+.tbox { container-type: inline-size; overflow-x: auto; flex: none; }
+/* ... a table of checks with its commands: the name of a line may wrap, the column of the commands is less wide,
+   and the words of a button that copies a command wrap */
+@container (max-width: 62rem) {
+  table.chk .nm { white-space: normal; min-width: 8rem; padding-right: var(--sp-2); }
+  table.chk .dt { min-width: 9rem; }
+  table.chk .fx { width: 40%; }
+  table.chk .cmdcp { height: auto; min-height: var(--ctl-h-sm); padding-block: var(--sp-1); white-space: normal; text-align: left; }
+}
 #netSta { width: auto; } #netSta td, #netSta th { padding: var(--sp-1) var(--sp-3); white-space: nowrap; }
 #netSta tr.you td { background: var(--surface-3); }
 #netVia ui-icon { vertical-align: -.15em; }
@@ -52,13 +64,10 @@ table.chk .dt .vl { color: var(--text-strong); font-weight: 500; overflow-wrap: 
 /* Network: the summary (Internet, this page, name.local), one line per interface, the devices of an Ethernet that serves */
 .netsum { list-style: none; margin: var(--sp-2) 0 var(--sp-3); padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .netsum li.ok ui-icon { color: var(--ok); } .netsum li.warn ui-icon { color: var(--warn); } .netsum ui-icon { vertical-align: -.15em; }
-/* The table of the interfaces stays inside its section. When room is short, the marks (Internet, you) go under the
-   name of the interface and the buttons one under the other; an address stays whole. In a narrow section (measured
-   on the box of the table, in rem: it follows the interface size, and it holds for the cards of a phone) the
-   columns are tighter and the name of the interface may go under its kind (the icon stays with the kind). Beyond
-   that (a large interface size in a small window) the table scrolls sideways in its box instead of going past
-   the section */
-#netIfBox { container-type: inline-size; overflow-x: auto; }
+/* The table of the interfaces stays inside its section (its box: .tbox). When room is short, the marks (Internet,
+   you) go under the name of the interface and the buttons one under the other; an address stays whole. In a narrow
+   section the columns are tighter and the name of the interface may go under its kind (the icon stays with the
+   kind) */
 #netIf { width: 100%; } #netIf td, #netIf th { padding: var(--sp-2); vertical-align: top; }
 #netIf .ifn, #netIf .ifk { white-space: nowrap; } #netIf td ui-icon { vertical-align: -.15em; color: var(--accent-strong); }
 #netIf td.mono { overflow-wrap: break-word; }   /* cut only when longer than its column: never 10.42. above 0.1/24 */

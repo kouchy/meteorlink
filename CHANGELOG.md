@@ -251,6 +251,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 - **Machine, Machine configuration**: with the manual time source, the line *Clock on the chosen source* was a
   warning that asked to choose a source. It is good while chrony follows nothing, and says *chrony still goes by …*
   when it does not. With *Internet* chosen, the line is no longer good when chrony follows nothing at all.
+- **Machine, Machine configuration and Remote desktop**: their tables no longer go past the right edge of their
+  section in a window of medium width. When room is short, the name of a check goes to several lines and the
+  command to copy is written on several lines instead of one.
 - **Machine, Network**: the table of the interfaces no longer goes past the right edge of its section in a window
   of medium width. When room is short, the marks *Internet* and *you* go under the name of the interface and the
   buttons one under the other; an address is no longer cut in the middle (`10.42.` above `0.1/24`). With a large
