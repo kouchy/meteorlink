@@ -4,9 +4,10 @@
 .fsec { padding: var(--sp-3) var(--sp-4); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-lg);
   box-shadow: var(--glass-hi); }
 .fsec > :last-child { margin-bottom: 0; }
-/* ... and the last one shown, when what follows it is hidden: Duration is as high with Multiple nights (its row is
-   followed by the hidden row of Single night) as with Single night. A rule of its own: a browser that does not know
-   "of" drops the whole rule */
+/* ... and the last one shown, when what follows it has the attribute hidden (a style display:none does not count):
+   Duration is as high with Multiple nights (its row is followed by the hidden row of Single night) as with Single
+   night, and Camera keeps no gap under it without its row of the black level. A rule of its own: a browser that
+   does not know "of" drops the whole rule */
 .fsec > :nth-last-child(1 of :not([hidden])) { margin-bottom: 0; }
 .fsk { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-3); color: var(--text-strong); font-weight: 600; }
 .fsk .n { display: inline-flex; align-items: center; justify-content: center; width: 1.571rem; height: 1.571rem; border-radius: 50%;

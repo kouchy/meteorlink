@@ -241,6 +241,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
   is on the line of the fields beside it, no longer a little under.
 - **Start, Duration**: the section is as high with *Multiple nights* as with *Single night*. The row of *Multiple
   nights* kept a gap under it, because the hidden row of *Single night* follows it.
+- **Start, Camera**: no gap under the section when the camera has no black level to find (a simulated camera): its
+  last row, hidden then, left the margin of the row above it.
 - **Multiple nights**, four cases of a schedule left alone for long:
     - a camera driver that ended by itself with status 0 in the middle of the night (the end of its input) closed the
       evening: the night is now started again until dawn, as one that failed. `run.json` says how a night finished

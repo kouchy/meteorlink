@@ -152,7 +152,7 @@ export async function blackCalibrate() {
 }
 export function updBlack() {   // the calibration button: only for a driver with a black level, on a real camera
   const key = $('#f_cam').value, on = hasSetting(key, 'black_level') && !(camOf(key) || {}).simulated;
-  $('#blkRow').style.display = on ? '' : 'none';
+  $('#blkRow').hidden = !on;
   if (!on) return;
   $('#blkCal').disabled = key in BLK;
   if (key in BLK) { $('#blackInfo').textContent = BLK[key]; $('#blackInfo').classList.remove('warnc'); return; }
