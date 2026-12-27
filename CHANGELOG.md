@@ -237,6 +237,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- **Logs**: what is written right of *live* (the service whose journal is shown, or whether the FMDT run is over)
+  is on the line of the fields beside it, no longer a little under.
 - **Start, Duration**: the section is as high with *Multiple nights* as with *Single night*. The row of *Multiple
   nights* kept a gap under it, because the hidden row of *Single night* follows it.
 - **Multiple nights**, four cases of a schedule left alone for long:
