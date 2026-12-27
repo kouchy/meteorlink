@@ -107,7 +107,8 @@ A few rules that hold for the whole tree:
 - **`recording/`**, not `frames/`: an event camera produces a stream of events, not frames.
 - **Recorded, then produced**: `recording/`, `acquisition/`, `config/` and `time/` never change once the night is over,
   except `night_runner.log`, which grows until the last logs of FMDT are packed. `fmdt/live/` is completed after it
-  (`frame_logs.logz` when the packing ends, `trajectories.json` when the night is first opened in the Viewer);
+  (`frame_logs.logz` when the packing ends, `trajectories.json` when the night is first opened in the Viewer; neither
+  in a [folder that is read only](campaign/prepare.md#a-folder-that-is-read-only));
   `ground_truth/` changes with every label.
 - **Paths**: a reader finds every file from the folder of the camera, never by a path of the machine.
 

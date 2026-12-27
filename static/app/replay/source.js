@@ -9,7 +9,10 @@ export const R = {src: null, info: null, g: 0, playing: false, loading: false, m
            v0: 0, v1: 1, follow: false, sources: null};
 export const utcStr = t => t == null ? '—' : new Date(t * 1000).toISOString().replace('T', ' ').slice(0, 23) + 'Z';
 export const rRecorded = () => !!R.src && (R.src.kind === 'night' || R.src.kind === 'catalog');   // a recorded night
-export const rReadOnly = () => !!(R.src && R.src.readonly);   // its ground truth is shown, not changed
+// its ground truth is shown, not changed: a source published so (rFixedRO), or a night the server says is in a folder
+// that is read only (the answer of /api/gt, GT.data.readonly: asked again every 2 s, the operator may change the mark)
+export const rFixedRO = () => !!(R.src && R.src.readonly);
+export const rReadOnly = () => rFixedRO() || !!(R.src && GT.data && GT.data.readonly);
 // what names the source in a request (the server finds the night from it)
 export const rWhere = () => !R.src ? {} : R.src.kind === 'catalog' ? {d: R.src.d, s: R.src.s} : {folder: R.src.folder};
 export const rQuery = (o = rWhere()) => Object.entries(o).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');

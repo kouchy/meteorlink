@@ -122,7 +122,10 @@ def setup(tmp, **plan):
 
 def start(state, env=None, runner=None, clock=None):
     """clock: the runner goes by a clock of its own, away from the real one by the seconds written in this file."""
-    e = dict(os.environ, **(env or {}))
+    # (never the folders of the nights of this machine, which the runner asks whether its folder is read only, nor its
+    # state folder, where the packing of the logs says that it writes)
+    e = dict(os.environ, XDG_CONFIG_HOME=os.path.join(state, "no_config"), HOME=os.path.join(state, "home"))
+    e.update(env or {})
     e["PYTHONPATH"] = ROOT
     if clock:
         e["FAKE_CLOCK_OFFSET"] = clock
@@ -1106,6 +1109,70 @@ def test_without_fmdt(tmp):
     assert "fmdt = false" in open(os.path.join(out, "acquisition", "night_runner.log")).read()
 
 
+def test_folder_read_only(tmp):
+    """The folder of the night is in a folder of the nights that is read only (Machine > Disks and folders, "write"
+    not ticked): the night is refused, a resume too, and nothing is made there. Ticked: the same night records."""
+    conf, nights = os.path.join(tmp, "conf", "campaign.toml"), os.path.join(tmp, "nights")
+    os.makedirs(os.path.dirname(conf))
+    os.makedirs(nights)
+
+    def mark(write):
+        with open(conf, "w") as f:
+            f.write("[[folders]]\npath = %s\nwrite = %s\n" % (json.dumps(nights), "true" if write else "false"))
+
+    mark(False)
+    off = {"enabled": False, "why_off": "no detection in this test"}
+    state, out, _ = setup(tmp, until=until_in(3), fmdt=off, folders_cfg={"config": conf, "base": None})
+    assert start(state).wait(30) == 0
+    r = run_of(state)
+    assert r["status"] == "refused" and "is read only" in r["error"] and out in r["error"], r
+    assert os.listdir(nights) == [], os.listdir(nights)
+    mark(True)   # the same plan, started again by Campaign (a new plan): it records
+    state, out, _ = setup(tmp, plan_id="p2", until=until_in(3), fmdt=off, folders_cfg={"config": conf, "base": None})
+    assert start(state).wait(30) == 0
+    r = run_of(state)
+    assert r["status"] == "finished" and os.path.isdir(os.path.join(out, "recording")), r
+    # the runner of a night crashed, and its folder is read only when it starts again (Campaign refuses the mark while
+    # the driver lives; here the file is written by hand): the night is not resumed, the driver the crash left
+    # running is stopped, and nothing more is written there
+    state, out, _ = setup(tmp, plan_id="p3", until=until_in(600), fmdt=off, folders_cfg={"config": conf, "base": None})
+    pr = start(state)
+    first = wait_for(lambda: run_of(state).get("status") == "running" and run_of(state), what="running")
+    pr.kill()
+    pr.wait()
+    assert nightrun.alive(first["pids"]["driver"])
+    mark(False)
+    log = os.path.join(out, "acquisition", "night_runner.log")
+    size = os.path.getsize(log)
+    assert start(state).wait(40) == 0
+    r = run_of(state)
+    assert r["status"] == "failed" and "is read only" in r["error"], r
+    assert not nightrun.alive(first["pids"]["driver"]), "the driver of the launch before still writes in the folder that is read only"
+    assert os.path.getsize(log) == size, "the runner wrote in the log of the night"
+    tree = lambda: sorted((d, sorted(f), [os.stat(os.path.join(d, x)).st_mtime_ns for x in sorted(f)]) for d, _, f in os.walk(nights))
+    t1 = tree()
+    time.sleep(1.5)
+    assert tree() == t1, "something still writes in the folder that is read only"
+
+
+def test_stop_while_runner_down(tmp):
+    """The runner crashed and its driver went on recording; Stop night is asked meanwhile. When the runner comes back
+    the night is over, and the driver the crash left running is stopped: without systemd nothing else stops it, and it
+    would go on writing in a night that is said to be over."""
+    off = {"enabled": False, "why_off": "no detection in this test"}
+    state, out, _ = setup(tmp, until=until_in(600), fmdt=off)
+    pr = start(state)
+    first = wait_for(lambda: run_of(state).get("status") == "running" and run_of(state), what="running")
+    pr.kill()
+    pr.wait()
+    assert nightrun.alive(first["pids"]["driver"])
+    nightrun.write_json(nightrun.files(state)["stop"], {"plan_id": "p1", "t": time.time()})
+    assert start(state).wait(40) == 0
+    r = run_of(state)
+    assert r["status"] == "finished" and r["outcome"] == "stopped from Campaign while its runner was down", r
+    assert not nightrun.alive(first["pids"]["driver"]), "the driver went on recording after Stop night"
+
+
 def test_fmdt_args():
     args, vals = nightrun.fmdt_args({"params": {"hyst_lo": "1", "hyst_hi": "2", "knn_d": "3", "trk_ddev": "4"},
                                      "more": {"mrp_s_min": "6"}, "options": "--trk-all"},
@@ -1556,7 +1623,8 @@ TESTS = [test_to_its_end, test_two_cameras, test_stopped, test_driver_fails, tes
          test_end_passed_while_down, test_end_moved, test_end_moved_while_down, test_end_from_monitor,
          test_stop_during_the_end, test_without_fmdt, test_without_clips, test_fmdt_args, test_pack_handed_to_a_unit, test_force_stop,
          test_early_usr1, test_fmdt_periodic_restart, test_fmdt_that_does_not_end, test_usr1_before_fmdt_is_connected, test_fmdt_cannot_start, test_plan_of_another_boot, test_runner_lost,
-         test_time_log, test_time_log_without_gps, test_time_log_off, test_manual_clock]
+         test_time_log, test_time_log_without_gps, test_time_log_off, test_manual_clock, test_folder_read_only,
+         test_stop_while_runner_down]
 
 
 def main():

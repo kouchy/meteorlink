@@ -527,6 +527,9 @@ def gt_file(folder):
     return layout.Paths(folder).gt_file
 
 
+GT_READ_ONLY = "this night is read only, its labels are shown, not changed: %s"
+
+
 class GtContext:
     """Ground truth of one night, seen in the frames of its timeline (global frame g)."""
 
@@ -537,9 +540,13 @@ class GtContext:
         self.night.refresh(max_age=LOOK_S)   # (the page that follows a night asks its labels at each refresh)
         self.kind = "night"
         name = layout.label(self.folder)   # <night>/<camera> in layout 3: the copy of each camera of each night apart
+        # a night in a folder the host says is read only: its labels are read, and the store refuses every change by
+        # itself (asked again at each change: the answer of the host may change at any time)
+        may_write = lambda folder=self.folder: not host.read_only(folder)
+        self.readonly = host.read_only(self.folder)   # None, or why
         self.store = groundtruth.store(layout.Paths(self.folder).gt_file,
                                        os.path.join(GT_DIR, "night_%s.json" % name.replace("/", "__")),
-                                       {"scope": "night", "night": name, "folder": self.folder})
+                                       {"scope": "night", "night": name, "folder": self.folder}, may_write)
         self.total = self.night.total
 
     def size(self):
@@ -587,17 +594,38 @@ def gt_list(a):
     c = GtContext(a)
     w, h = c.size()
     entries = c.markers()
-    return {"kind": c.kind, "entries": entries, "absent": getattr(c, "absent", 0), "file": c.store.path, "backup": c.store.backup,
-            "history": c.store.history, "classes": groundtruth.CLASSES, "can_undo": c.store.can_undo(),
-            "can_redo": c.store.can_redo(),
-            "shared": False, "w": w, "h": h}
+    r = {"kind": c.kind, "entries": entries, "absent": getattr(c, "absent", 0), "file": c.store.path, "backup": c.store.backup,
+         "history": c.store.history, "classes": groundtruth.CLASSES, "can_undo": not c.readonly and c.store.can_undo(),
+         "can_redo": not c.readonly and c.store.can_redo(),
+         "shared": False, "w": w, "h": h}
+    if c.readonly:   # the page shows the labels and offers nothing that changes them
+        r.update(readonly=True, note=GT_READ_ONLY % c.readonly)
+    return r
 
 
 GT_LINK_RE = re.compile(r"^[nv]:[A-Za-z0-9_.:\- ]{1,200}$")
 
 
-def gt_save(p):
-    c = GtContext(p)
+def _gt_change(fn):
+    """A route that changes the labels of a night: refused (403) before anything is looked at when the night is in a
+    folder that is not to be written, and when the store itself refuses (the folder was closed meanwhile)."""
+    def route(p):
+        c = GtContext(p)
+        with host.writing(c.folder):   # (the folder is not marked read only between this look and the write)
+            closed = host.read_only(c.folder)
+            if closed:
+                return 403, {"error": GT_READ_ONLY % closed, "readonly": True}
+            try:
+                return fn(p, c)
+            except groundtruth.ReadOnly:
+                return 403, {"error": GT_READ_ONLY % (host.read_only(c.folder) or "its folder was read only a moment ago"),
+                             "readonly": True}
+    route.__name__, route.__doc__ = fn.__name__, fn.__doc__
+    return route
+
+
+@_gt_change
+def gt_save(p, c):
     e = p.get("entry") or {}
     if e.get("class") not in groundtruth.CLASSES:
         return 400, {"error": "class must be one of: %s" % ", ".join(groundtruth.CLASSES)}
@@ -645,8 +673,8 @@ def gt_save(p):
     return 200, {"ok": True, "id": saved["id"], "seq": c.store.last_seq, "gt": gt_list(p)}
 
 
-def gt_delete(p):
-    c = GtContext(p)
+@_gt_change
+def gt_delete(p, c):
     try:
         c.store.delete(str(p.get("id") or ""), p.get("author"))
     except KeyError as ex:
@@ -654,9 +682,8 @@ def gt_delete(p):
     return 200, {"ok": True, "seq": c.store.last_seq, "gt": gt_list(p)}
 
 
-def _gt_step(p, redo):
+def _gt_step(p, c, redo):
     """Undo / redo one change. seq (optional): the change the page means, refused if it is not the next one."""
-    c = GtContext(p)
     seq = p.get("seq")
     try:
         r = (c.store.redo if redo else c.store.undo)(int(seq) if seq is not None else None, p.get("author"))
@@ -669,12 +696,14 @@ def _gt_step(p, redo):
                  "gt": gt_list(p)}
 
 
-def gt_undo(p):
-    return _gt_step(p, False)
+@_gt_change
+def gt_undo(p, c):
+    return _gt_step(p, c, False)
 
 
-def gt_redo(p):
-    return _gt_step(p, True)
+@_gt_change
+def gt_redo(p, c):
+    return _gt_step(p, c, True)
 
 
 def gt_proposal(p):

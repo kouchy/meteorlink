@@ -9,7 +9,7 @@ import {
 } from './groundtruth.js';
 import {rLoadInfo} from './load.js';
 import {keysHelp, LIVE_PIPE, ovHide, rFetch, rLive, rPause, rPeriod, rRate, rSeek} from './overlays.js';
-import {R, rDetected, rExpected, rMeteors, rReadOnly, rRowsM, rTotal, tlList} from './source.js';
+import {R, rDetected, rExpected, rFixedRO, rMeteors, rReadOnly, rRowsM, rTotal, tlList} from './source.js';
 
 // frame by frame follows Speed too: x1 = 1 frame per step, x2 = 2, x10 = 10 (x0.25 / x0.5: 1); Shift = 25 steps
 const rStep = sh => Math.max(1, Math.round(parseFloat($('#r_speed').value) || 1)) * (sh ? 25 : 1);
@@ -217,7 +217,7 @@ export function init() {
     }
     // labels made from another screen (a published one does not change): every 2 s at most, the machine reads the whole
     // file again for each answer and no image leaves it meanwhile
-    else if ($('#tab-replay').classList.contains('active') && R.info && GT.data && !rReadOnly() && performance.now() - gtAsked > 1900) { gtAsked = performance.now(); gtLoad(); }
+    else if ($('#tab-replay').classList.contains('active') && R.info && GT.data && !rFixedRO() && performance.now() - gtAsked > 1900) { gtAsked = performance.now(); gtLoad(); }
   });
   (async function rLiveLoop() {   // following the running night or a camera preview: the newest frame every "refresh"
     let due = 0;   // when the next frame is asked: a fixed pace, whether the one before has come or not (a timer that wakes late is caught up)

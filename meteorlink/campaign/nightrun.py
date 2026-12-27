@@ -33,7 +33,8 @@ the night in the same folder (a new launch); after a restart of the machine, onl
 ("Restart acquisition automatically after reboot", plan["restart_after_reboot"]) and the end is still to come.
 
 Standard library only; meteorlink.recording.layout for the folders, meteorlink.machine.timesource for the time source
-chosen (the files of chrony, read).
+chosen (the files of chrony, read), meteorlink.campaign.disks for the folders of the nights that are read only (asked
+at each start).
 """
 
 import datetime as dt
@@ -87,6 +88,7 @@ CORES_S = 5                # how often the cores taken by the cameras are looked
 DRIVER_UP_S = 8            # the driver has lived this long: the night is "running" (a refusal comes before)
 SIGNAL_AFTER_S = 5         # SIGUSR1 to a driver only once it has lived this long (its handlers installed)
 STOP_KILL_S = 240          # a driver still there this long after SIGTERM is killed (a camera stuck on USB)
+PACK_SAID_S = 120           # at its end the runner waits this long for the packing it hands over to say that it writes
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # the copy of MeteorLink
 LOGZ = os.path.join(ROOT, "tools/logz.py")   # packs the per-frame logs of a run of FMDT (docs/fmdt-log-format.md)
 TICK_S = 0.5
@@ -215,28 +217,37 @@ def command_of(pid):
         return ""
 
 
-def reap(prev, plan, say):
-    """After a crash of the runner (same boot), what the last one started may still run: its driver, FMDT, gpspipe
-    (systemd stops them with the unit; without systemd nothing does). Each one is stopped, if it is still the program
-    the plan names (a pid may have been given to another program since)."""
-    progs = {"driver": os.path.basename(plan["driver"]["binary"]), "fmdt": os.path.basename(plan["fmdt"].get("bin") or "") or None,
-             "gps": "gpspipe"}
-    left = []
+def left_running(prev, plan):
+    """[(what, pid)]: the programs a runner started that still run after it (its driver, FMDT, gpspipe), each one only
+    if it is still the program the plan names (a pid may have been given to another program since)."""
+    progs = {"driver": os.path.basename(((plan.get("driver") or {}).get("binary")) or "") or None,
+             "fmdt": os.path.basename((plan.get("fmdt") or {}).get("bin") or "") or None, "gps": "gpspipe"}
+    out = []
     for k, prog in progs.items():
         pid = (prev.get("pids") or {}).get(k)
         if prog and pid and pid != os.getpid() and alive(pid) and prog in command_of(pid):
-            say("(WW) the %s of the previous launch still runs (pid %d): stopped" % (k, pid))
-            try:
-                if k == "driver":   # its process group: the driver and what it started
-                    try:
-                        os.killpg(pid, signal.SIGTERM)
-                    except OSError:
-                        os.kill(pid, signal.SIGTERM)
-                else:
+            out.append((k, pid))
+    return out
+
+
+def reap(prev, plan, say):
+    """After a crash of the runner (same boot), what the last one started may still run: its driver, FMDT, gpspipe
+    (systemd stops them with the unit; without systemd nothing does). Each one is stopped, if it is still the program
+    the plan names (left_running)."""
+    left = []
+    for k, pid in left_running(prev, plan):
+        say("(WW) the %s of the previous launch still runs (pid %d): stopped" % (k, pid))
+        try:
+            if k == "driver":   # its process group: the driver and what it started
+                try:
+                    os.killpg(pid, signal.SIGTERM)
+                except OSError:
                     os.kill(pid, signal.SIGTERM)
-                left.append(pid)
-            except OSError:
-                pass
+            else:
+                os.kill(pid, signal.SIGTERM)
+            left.append(pid)
+        except OSError:
+            pass
     t0 = time.time()
     while left and time.time() - t0 < 15:
         left = [p for p in left if alive(p)]
@@ -421,6 +432,9 @@ class Runner:
         elif end is not None and time.time() >= end - 60:
             why, by = "its end came while its runner was down", "time"
         if why:
+            if prev.get("boot_id") == boot_id():   # what the runner that crashed left running records no more
+                reap(prev, plan, self.say)
+                drop_fifo(prev)
             self.tell_behind()
             self.run.setdefault("events", []).append({"t": iso(time.time()), "msg": "night over: " + why})
             self.save(status="finished", ended=iso(time.time()), outcome=why, ended_by=by)
@@ -500,7 +514,27 @@ class Runner:
         if p["fmdt"].get("enabled"):
             if not os.access(p["fmdt"].get("bin") or "", os.X_OK):
                 return "the FMDT program %s is missing or not executable (build FMDT, or start without detection)" % p["fmdt"].get("bin")
-        return disk_missing(p["out"], p.get("mount"))
+        return disk_missing(p["out"], p.get("mount")) or self.read_only_out()
+
+    def folders_env(self):
+        """The environment that tells a tool where Campaign keeps the folders of the nights (plan "folders_cfg": its
+        --config and --base; none: the default file), so that it asks the same folders as this runner."""
+        c = self.plan.get("folders_cfg") or {}
+        return {k: str(c[n]) for k, n in (("METEORLINK_CAMPAIGN_CONFIG", "config"), ("METEORLINK_CAMPAIGN_BASE", "base"))
+                if c.get(n)}
+
+    def read_only_out(self):
+        """None, or why nothing is to be written in the folder of the night: it is in a folder of the nights that is
+        read only (Machine > Disks and folders). Asked at each start of this runner, a resume too: the mark may have
+        been set since the night was started, and nothing is created there then."""
+        out = self.plan["out"]
+        try:
+            from meteorlink.campaign import disks   # (here only: the rest of the runner does without it)
+            c = self.plan.get("folders_cfg") or {}
+            disks.install_marks(c.get("config"), c.get("base"))
+            return disks.refusal(out)
+        except Exception as e:   # not known: nothing is written, as when the file of the folders cannot be read
+            return "whether %s is read only cannot be asked (%s: %s)" % (out, type(e).__name__, e)
 
     def clock_wait(self):
         """Seconds left to chrony on a resume (plan "clock_wait_s": another time, for the tests)."""
@@ -1064,7 +1098,8 @@ class Runner:
         nice = ["nice", "-n", "15"] if shutil.which("nice") else []
         try:
             self.packer = subprocess.Popen(nice + self.pack_cmd(out, [self.packing]), stdin=subprocess.DEVNULL,
-                                           stdout=self.log_f or subprocess.DEVNULL, stderr=subprocess.STDOUT, cwd=ROOT)
+                                           stdout=self.log_f or subprocess.DEVNULL, stderr=subprocess.STDOUT, cwd=ROOT,
+                                           env=dict(os.environ, **self.folders_env()))
         except OSError as e:
             self.say("(WW) per-frame logs of FMDT run %s not packed: %s" % (self.packing, e))
             self.packer = self.packing = None
@@ -1090,23 +1125,40 @@ class Runner:
             unit = "meteorlink-pack-%s%s" % (self.rid + "-" if self.rid else "", self.run.get("launch") or utc_tag())
             busy = cores.claims(self.state_dir)   # another camera still records on a core of its own
             stay = ["-p", "CPUAffinity=" + " ".join(map(str, sorted(cores.others(self.state_dir))))] if busy else []
+            more = [x for k, v in self.folders_env().items() for x in ("-E", "%s=%s" % (k, v))]
             r = subprocess.run(["systemd-run", "--user", "--collect", "--quiet", "--unit", unit, *stay, "-p", "Nice=15",
-                                "-p", "IOSchedulingClass=idle", "-E", "MLPACK_LOG=" + log, "--",
+                                "-p", "IOSchedulingClass=idle", "-E", "MLPACK_LOG=" + log, *more, "--",
                                 "/bin/sh", "-c", 'exec "$@" >> "$MLPACK_LOG" 2>&1', "sh"] + cmd,
                                capture_output=True, text=True, timeout=30)
             if r.returncode == 0:
                 self.say("(II) per-frame logs of FMDT: %d run(s) packed by the unit %s" % (len(runs), unit))
+                self.packing_said(out, lambda: subprocess.run(
+                    ["systemctl", "--user", "is-active", "--quiet", unit], capture_output=True, timeout=10).returncode == 0)
             else:   # a process started here would be killed with this unit when the runner ends: left to the hand
                 self.say("(WW) per-frame logs of FMDT of %d run(s) not packed (systemd-run: %s): python3 tools/logz.py "
                          "pack-night '%s'" % (len(runs), r.stderr.strip()[-200:] or r.returncode, out))
             return
         try:
             with open(log, "ab") as lf:
-                subprocess.Popen((["nice", "-n", "15"] if shutil.which("nice") else []) + cmd, stdin=subprocess.DEVNULL,
-                                 stdout=lf, stderr=subprocess.STDOUT, cwd=ROOT, start_new_session=True)
+                own = subprocess.Popen((["nice", "-n", "15"] if shutil.which("nice") else []) + cmd, stdin=subprocess.DEVNULL,
+                                       stdout=lf, stderr=subprocess.STDOUT, cwd=ROOT, start_new_session=True,
+                                       env=dict(os.environ, **self.folders_env()))
             self.say("(II) per-frame logs of FMDT: %d run(s) packed by a process of its own" % len(runs))
+            self.packing_said(out, lambda: own.poll() is None)
         except OSError as e:
             self.say("(WW) per-frame logs of FMDT not packed (%s): tools/logz.py pack-night %s" % (e, out))
+
+    def packing_said(self, out, alive):
+        """Waits, PACK_SAID_S at most, for the packing handed over to say that it writes in the night (writers.py),
+        or to have ended (alive() says no). This runner ends right after: until one of the two is seen writing, the
+        folder of the night could be marked read only under the packing."""
+        try:
+            from meteorlink.recording import writers
+            t = time.monotonic()
+            while time.monotonic() - t < PACK_SAID_S and not writers.writers_in(out) and alive():
+                time.sleep(0.2)
+        except (OSError, subprocess.SubprocessError):
+            pass
 
     # --- the night ---------------------------------------------------------------------------------------------------
     def main(self):
@@ -1159,6 +1211,11 @@ class Runner:
         why = self.check(how == "resume")
         if why:
             self.say("(EE) " + why)
+            if how == "resume" and prev_boot == boot_id():
+                # what the launch before left running (a crash of its runner) still writes in the night, which is not
+                # resumed: stopped here, as a resume does. Its folder may have been marked read only since.
+                reap(prev_run, p, self.say)
+                drop_fifo(prev_run)
             self.save(status="refused" if how == "fresh" else "failed", ended=iso(time.time()), error=why,
                       error_id="refused-%s" % launch)
             return 0

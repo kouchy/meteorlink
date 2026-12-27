@@ -48,6 +48,8 @@ import os
 import re
 import time
 
+from meteorlink.recording import host
+
 LAYOUT = 2                 # the folder of a camera (and a night of layout 2: the folder of its only camera)
 NIGHT_LAYOUT = 3           # a night: night.json and a folder per camera
 JOURNAL = "layout_migration.json"
@@ -619,6 +621,9 @@ def rename_folder(night, name, say=print):
     new = os.path.join(os.path.dirname(night), name)
     if os.path.lexists(new):
         raise LayoutError("%s already exists: the folder keeps its name %s" % (new, os.path.basename(night)))
+    closed = host.refusal(new)   # (a new name changes the folder above, which may be read only when the night is not)
+    if closed:
+        raise LayoutError("%s: the folder keeps its name %s" % (closed, os.path.basename(night)))
     os.rename(night, new)
     say("  folder renamed: %s -> %s" % (os.path.basename(night), name))
     return new
@@ -805,6 +810,11 @@ def migrate_one(night, a, say=print):
     night = os.path.abspath(night.rstrip("/"))
     if not os.path.isdir(night):
         raise LayoutError("not a folder")
+    if not a.dry_run:
+        host.announce(night)       # said first, asked second: the night is not marked read only while it is moved
+        closed = host.refusal(night, tree=True)   # (the night, and every folder inside it: all of it is moved)
+        if closed:   # (whatever --force: the mark is the operator's)
+            raise LayoutError(closed)
     j3 = load_journal3(night)
     if a.undo and j3 is not None:
         if a.dry_run:
@@ -879,6 +889,11 @@ def migrate_one2(night, a, say=print):
     if a.dry_run:
         say("  dry run: nothing changed")
         return night
+    if p["folder_after"] != p["folder_before"]:   # asked before the first move: refused at the end, the night would
+        closed = host.refusal(os.path.join(os.path.dirname(night), p["folder_after"]))   # stay between two layouts
+        if closed:
+            raise LayoutError("the night cannot be named %s (%s); --keep-name leaves its folder its name; nothing done"
+                              % (p["folder_after"], closed))
     check_free(night, a.force)
     return apply(night, p, say)
 

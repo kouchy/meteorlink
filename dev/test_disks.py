@@ -177,11 +177,18 @@ ext()
 check("found again where the disk is mounted now", disks.folders()[0]["path"] == os.path.join(MEDIA, "SSD1", "meteors", "cam1"))
 
 # ---- --base: for this run only
-CFG["base"] = os.path.join(TMP, "internal", "nights")
+CFG["base"] = os.path.join(TMP, "internal", "nights")   # a folder of the file, which marks it read only at this point
+once = lambda L: len([f for f in L if f["path"] and os.path.realpath(f["path"]) == os.path.realpath(CFG["base"])]) == 1
+F = disks.folders()
+k_int = F[0]["key"]
+check("--base on a folder the file marks read only: the line of the file, read only, not the default; never twice",
+      F[0]["source"] == "file" and not F[0]["write"] and not F[0]["default"] and any(f["default"] for f in F[1:]) and once(F))
+check("(ticked)", disks.set_folder({"action": "write", "key": k_int, "value": True})[0] == 200)
 F = disks.folders()
 check("--base comes first, is the default of this run, never twice", F[0]["source"] == "command line" and F[0]["default"]
-      and not any(f["default"] for f in F[1:]) and len([f for f in F if f["path"] == CFG["base"]]) == 1)
+      and not any(f["default"] for f in F[1:]) and once(F))
 check("--base is not in the file", "command line" not in open(CFG["config"]).read() and disks.set_folder({"action": "remove", "key": F[0]["key"]})[0] == 404)
+check("(read only again)", disks.set_folder({"action": "write", "key": k_int, "value": False})[0] == 200)
 CFG["base"] = None
 
 # ---- mounting
@@ -288,8 +295,12 @@ with open(CFG["config"], "w") as f:
     f.write("[[folders]\npath = ")
 conf, err = disks.load()
 check("a broken file: no folder, the error said", conf["folders"] == [] and err and "cannot be read" in err)
-disks.set_folder({"action": "add", "path": os.path.join(TMP, "internal", "nights")})
-check("... kept as .bak before the next save", os.path.exists(CFG["config"] + ".bak") and disks.load()[1] is None)
+c, r = disks.set_folder({"action": "add", "path": os.path.join(TMP, "internal", "nights")})
+check("... and no change is taken until it is corrected or removed: its folders and their marks are in it",
+      c == 409 and "nothing is changed" in r["error"] and not os.path.exists(CFG["config"] + ".bak")
+      and open(CFG["config"]).read() == "[[folders]\npath = " and disks.set_time_zone({"tz": "UTC"})[0] == 409)
+disks.save(disks.load()[0])   # (what writes over it nevertheless keeps it first)
+check("... kept as .bak by what writes over it", os.path.exists(CFG["config"] + ".bak") and disks.load()[1] is None)
 
 check("storage(): everything the Machine tab shows", set(disks.storage()) >= {"disks", "folders", "config", "config_error", "cli",
                                                                               "time_zone", "time_zone_used", "night_today"})

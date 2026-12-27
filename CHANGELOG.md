@@ -8,6 +8,25 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **A folder of the nights that is read only is never written.** In Machine, Disks and folders, a folder whose
+  *write* is not ticked was only kept out of Start: the Viewer still wrote the labels of its nights, and the
+  positions of the tracks, into them. Now MeteorLink writes nothing in such a folder, makes nothing in it and removes
+  nothing from it: it is the mark for the nights that exist nowhere else.
+    - The Viewer shows the labels of such a night and says why they cannot be changed; its buttons and keys that
+      change a label are off until *write* is ticked again. The positions of the tracks are kept on the machine
+      instead of next to the run.
+    - No night is recorded there, a night started there is not resumed, **Add a folder…** makes no folder there, and
+      `tools/segz.py`, `tools/logz.py` and `tools/night.py` refuse what would write there (reading, and `--dry-run`,
+      are never refused).
+    - *write* cannot be unticked while a night records in the folder, nor while a tool or the packing of its logs
+      writes in it.
+    - A folder of the list inside another one follows its own mark. When `campaign.toml` cannot be read, nothing is
+      written anywhere until it can: which folder is read only is not known. The page no longer writes a new file
+      over one it cannot read (it kept it as `.bak`): correct the file, or remove it.
+    - A folder is known for what it is, not for how its path is written: through a link, in another case on a disk
+      that ignores it, or when `lsblk` does not answer.
+    - The mark is a rule the programs of MeteorLink follow, not a lock: the disk stays mounted for writing.
+      [Prepare the machine](docs/users/campaign/prepare.md#a-folder-that-is-read-only).
 - **Camera drivers** (for who writes one): the program that records says in its log each segment it opens,
   `(II) segment <file> first=<Frame_Index>`, and says what it does beyond the files of the contract: `features` in
   the answer of `check`, `driver_features` in `session_*.json` (`fmdt_run`, `segment_lines`). Nothing in Campaign

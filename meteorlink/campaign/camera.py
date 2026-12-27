@@ -142,7 +142,16 @@ def _reap(proc, folder, file):
     """Waits for the end of the preview, then removes its folder (only a folder of preview_root) and its file."""
     proc.wait()
     if os.path.realpath(folder).startswith(os.path.realpath(CFG["preview_root"]) + os.sep):
-        shutil.rmtree(folder, ignore_errors=True)
+        from meteorlink.campaign import disks
+        # its program is gone, so nothing says any more that this folder is written: it may have been marked read only
+        # since (--preview-root in a folder of the nights). Then what is left of the preview stays there
+        with disks.CHANGE:
+            try:
+                closed = disks.refusal(folder)
+            except Exception as e:
+                closed = str(e)
+            if not closed:
+                shutil.rmtree(folder, ignore_errors=True)
     i = read_json(file, None)
     if i and i.get("pid") == proc.pid:
         try:
@@ -187,10 +196,25 @@ def start_preview(p):
     if comp not in d["manifest"]["codecs"]:
         return 400, {"error": "compression %s: the %s driver writes %s" % (comp, d["manifest"]["name"],
                                                                            ", ".join(d["manifest"]["codecs"]))}
+    from meteorlink.campaign import disks   # (here only: disks.py is heavier)
+    closed = disks.refusal(CFG["preview_root"])   # in RAM, unless the server was told another folder (--preview-root)
+    if closed:
+        return 403, {"error": "the folder of the previews: " + closed}
     if preview_info(p.get("camera")):   # this camera again, with these settings (all checked above)
         stop_preview(wait=True, camera=p.get("camera"))
         if preview_info(p.get("camera")):
             return 409, {"error": "the preview of this camera does not stop: try again in a few seconds"}
+    with disks.CHANGE:   # asked again, and the preview known (its file) before the mark of its folder can change
+        return _start_preview(p, d, cam, path, minutes, comp)
+
+
+def _start_preview(p, d, cam, path, minutes, comp):
+    from meteorlink.campaign import disks
+    closed = disks.refusal(CFG["preview_root"])
+    if closed:
+        return 403, {"error": "the folder of the previews: " + closed}
+    if preview_info(p.get("camera")):   # (asked twice at once: the second would hide the first, which goes on)
+        return 409, {"error": "a preview of this camera starts already"}
     folder = os.path.join(CFG["preview_root"], "%s_%s" % (utc_now().strftime("%Y%m%d_%H%M%S"), preview_id(p.get("camera"))))
     os.makedirs(os.path.join(folder, "acquisition"), exist_ok=True)
     cmd = [d["binary"], "preview", "--camera", cam["id"], "--settings", path, "--out", folder,

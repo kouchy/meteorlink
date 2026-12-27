@@ -64,10 +64,38 @@ In **Machine → Disks and folders**:
 | In the list of the folders | Meaning |
 |---|---|
 | green star | the folder Start records in |
-| *write* ticked | Start may record in it. Unticked, the Viewer only reads it |
+| *write* ticked | Start may record in it. Unticked, the folder is [read only](#a-folder-that-is-read-only) |
 | ✕ | takes the folder out of the list. Nothing is deleted on the disk |
 
 The Viewer reads the nights of every folder of the list.
+
+### A folder that is read only
+
+A folder whose *write* is not ticked is **read only**: MeteorLink writes nothing in it, makes nothing in it and removes
+nothing from it. Its nights are kept as they are. It is the mark for the nights that exist nowhere else.
+
+| What | In a folder that is read only |
+|---|---|
+| The Viewer | shows the nights. Their labels are listed, not changed: the panel says why, and its buttons that change them are off |
+| Start | records no night there, and a night that was started there is not resumed |
+| **Add a folder…** | makes no new folder there |
+| The command line tools (`tools/`) | refuse what would write there: compressing or decompressing segments, packing logs, moving a night to another layout |
+
+To change something there, tick *write* again. *write* cannot be unticked while a night records in the folder, nor
+while a program writes in it (the few minutes after a night when its logs are being packed, a tool of `tools/` at
+work): the page says which.
+
+A folder of the list that is inside another one follows its own mark: one folder for the nights to keep, read only,
+and another one next to it or inside it for the tests.
+
+!!! note "What the mark does not do"
+    The mark is a rule followed by Campaign, by what it starts, and by the tools of `tools/` run from the account of
+    Campaign. It is not a lock on the disk: the disk stays mounted for writing. A program that is not MeteorLink, a
+    command typed by hand, or a camera driver started by hand with this folder as its output, can still change it.
+
+If the file of the folders (`campaign.toml`) cannot be read, for example after it was edited by hand, Campaign does not
+know which folders are read only: it writes in none, records no night, and changes nothing in **Disks and folders**
+until the file is corrected or removed. The page shows the error.
 
 Before unplugging a disk, click **Unmount**. A disk is recognised by its identity, not by its name or the port: you may
 plug it in elsewhere. When the disk of a folder is not there, Start refuses the night rather than fill the disk of the

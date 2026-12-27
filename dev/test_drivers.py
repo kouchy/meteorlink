@@ -1148,6 +1148,80 @@ def test_campaign_previews(tmp):
         assert camera.previews() == [] and not os.path.exists(dead)
         code, r = live.compress_estimate(east)   # nothing on this camera: the page opens a preview for the measure
         assert code == 409 and r["idle"], r
+        # the server told to keep the previews in a folder of the nights that is read only: nothing is written there
+        from meteorlink.campaign import disks
+        closed = os.path.join(os.path.realpath(tmp), "nights_closed")   # (as the list of the folders names it)
+        os.makedirs(closed)
+        code, r = disks.set_folder({"action": "add", "path": closed})
+        assert code == 200, r
+        assert disks.set_folder({"action": "write", "key": r["key"], "value": False})[0] == 200
+        CFG["preview_root"] = os.path.join(closed, "previews")
+        code, no = camera.start_preview({"camera": east, "minutes": 1})
+        assert code == 403 and "read only" in no["error"] and os.listdir(closed) == [] and camera.previews() == [], (code, no)
+        # a preview does not start between a look at the mark of its folder and the writing of that mark: it waits
+        # for the change in progress, then asks again
+        assert disks.set_folder({"action": "write", "key": r["key"], "value": True})[0] == 200
+        got = []
+        with disks.CHANGE:
+            t = threading.Thread(target=lambda: got.append(camera.start_preview({"camera": east, "minutes": 1})))
+            t.start()
+            t.join(camera.PREVIEW_EARLY_S + 2)   # (more than a preview takes to start)
+            assert not got and t.is_alive() and camera.previews() == [] and os.listdir(closed) == [], got
+            assert disks.set_folder({"action": "write", "key": r["key"], "value": False})[0] == 200   # marked meanwhile
+        t.join(30)
+        assert got and got[0][0] == 403 and "read only" in got[0][1]["error"] and os.listdir(closed) == [] and camera.previews() == [], got
+        # what is left of a preview is removed when it ends: not from a folder marked read only since
+
+        class Ended:
+            pid = 999999
+
+            def wait(self):
+                return 0
+        left = os.path.join(closed, "previews", "left")
+        os.makedirs(os.path.join(left, "acquisition"))
+        camera._reap(Ended(), left, os.path.join(tmp, "no_such_preview.json"))
+        assert os.path.isdir(os.path.join(left, "acquisition")), "removed from a folder that is read only"
+        assert disks.set_folder({"action": "write", "key": r["key"], "value": True})[0] == 200
+        camera._reap(Ended(), left, os.path.join(tmp, "no_such_preview.json"))
+        assert not os.path.exists(left)
+        os.rmdir(os.path.join(closed, "previews"))
+        assert disks.set_folder({"action": "write", "key": r["key"], "value": False})[0] == 200
+        assert disks.set_folder({"action": "write", "key": r["key"], "value": True})[0] == 200   # ticked: it starts
+        assert camera.start_preview({"camera": east, "minutes": 1})[0] == 200 and os.listdir(closed) == ["previews"]
+        code, no = disks.set_folder({"action": "write", "key": r["key"], "value": False})   # and the box stays ticked under it
+        assert code == 409 and "preview" in no["error"], (code, no)
+        camera.stop_preview(wait=True)
+        CFG["preview_root"] = os.path.join(tmp, "previews_ram")
+        got = []   # the same camera asked again while its preview starts: one preview, and it is known
+        with disks.CHANGE:
+            t = threading.Thread(target=lambda: got.append(camera.start_preview({"camera": east, "minutes": 1})[0]))
+            t.start()
+            t.join(3.0)   # (it saw no preview of this camera, and waits for the lock)
+            assert not got and t.is_alive(), got
+            assert camera.start_preview({"camera": east, "minutes": 1})[0] == 200   # asked meanwhile: it starts
+        t.join(30)
+        assert got == [409] and len(camera.previews()) == 1, (got, camera.previews())
+        camera.stop_preview(wait=True)
+        # Start: no night in a folder that is read only, be it the one chosen or one inside the one chosen
+        from meteorlink.campaign import launch
+        assert disks.set_folder({"action": "write", "key": r["key"], "value": False})[0] == 200
+        before = sorted(os.listdir(closed))
+        plan, why = launch.plan_of({"camera": east, "night": "2026-12-28", "folder": closed, "duration_min": 5})
+        assert plan is None and "cannot be written" in why and sorted(os.listdir(closed)) == before, (plan, why)
+        assert disks.set_folder({"action": "write", "key": r["key"], "value": True})[0] == 200   # (it was for the mark:
+        plan, why = launch.plan_of({"camera": east, "night": "2026-12-28", "folder": closed, "duration_min": 5})   # ticked, not for that)
+        assert "cannot be written" not in str(why) and "read only" not in str(why) and sorted(os.listdir(closed)) == before, (plan, why)
+        opened = os.path.join(os.path.realpath(tmp), "nights_open")
+        os.makedirs(os.path.join(opened, "2026-12-28"))
+        k_open = disks.set_folder({"action": "add", "path": opened})[1]["key"]
+        k_in = disks.set_folder({"action": "add", "path": os.path.join(opened, "2026-12-28")})[1]["key"]
+        assert disks.set_folder({"action": "write", "key": k_in, "value": False})[0] == 200
+        plan, why = launch.plan_of({"camera": east, "night": "2026-12-28", "folder": opened, "duration_min": 5})
+        assert plan is None and "is read only" in why and os.listdir(os.path.join(opened, "2026-12-28")) == [], (plan, why)
+        plan, why = launch.plan_of({"camera": east, "night": "2026-12-29", "folder": opened, "duration_min": 5})
+        assert "read only" not in str(why) and "cannot be written" not in str(why), (plan, why)   # (the night next to it: not for that)
+        for k in (k_in, k_open, r["key"]):
+            assert disks.set_folder({"action": "remove", "key": k})[0] == 200
         # camera presets
         code, r = campresets.save({"driver": "demo", "name": "Slow sky", "settings": {"fps": "5"}, "model": "Demo"})
         assert code == 200 and r["presets"]["demo"][0]["settings"] == {"fps": 5.0}, r

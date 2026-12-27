@@ -7,6 +7,14 @@ into the package `meteorlink` (the code and its tests live there), so it runs fr
 None of them deletes or overwrites a file of a night: they write new files next to the old ones, or a journal that
 undoes what they did. They take the folder of a camera (`2026-12-13/East`) or a whole night (every camera of it).
 
+On a machine that runs MeteorLink Campaign, none of them writes in a folder of the nights that is read only (Machine →
+Disks and folders, *write* not ticked): the command says so and changes nothing; reading (`info`, `verify`, `cat`,
+`--dry-run`) is never refused. They read the folders from the file of Campaign of the account that runs them
+(`~/.config/meteorlink/campaign.toml`): run them from the account Campaign runs in. When Campaign was started with
+`--config FILE`, give the same file in `METEORLINK_CAMPAIGN_CONFIG`; with `--base FOLDER`, the same folder in
+`METEORLINK_CAMPAIGN_BASE`. While one of them writes in a folder, Campaign refuses to mark that folder read only.
+`night.py migrate` moves a whole night: it is refused too when a folder that is read only is inside the night.
+
 | Tool | What | Code | Reference |
 |---|---|---|---|
 | `segz.py` | compressed raw segments (`.binz`): compress, decompress, verify, recover a file cut by a crash, measure | `meteorlink/recording/segz.py` | [Raw segments](https://kouchy.github.io/meteorlink/segment-format/) |

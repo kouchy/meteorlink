@@ -3,7 +3,8 @@
 Everything that reads a recorded night, shared by Campaign and the Catalog: the readers of the formats, the frames, the
 replay, the tracks of [FMDT](https://github.com/alsoc/fmdt), the ground truth and the proposals of labels. It imports
 only itself and `meteorlink.core`. It never writes in a night, with two exceptions: the ground truth store, in its own
-files, and, when the application asks for it (Campaign), `trajectories.json` next to an FMDT run.
+files, and, when the application asks for it (Campaign), `trajectories.json` next to an FMDT run. Neither is written
+where the application says the night is read only (`host.read_only`).
 
 | Module | Role |
 |---|---|
@@ -22,6 +23,7 @@ files, and, when the application asks for it (Campaign), `trajectories.json` nex
 | [`meteorlink.recording.rmsnight`](#meteorlink.recording.rmsnight) | A night of RMS (FF files and FTPdetectinfo), or a folder of videos, seen as a night of MeteorLink, so that the viewer of a recorded night shows it as it shows ours: its frames, its times, and the meteors RMS detected as its tracks. |
 | [`meteorlink.recording.segz`](#meteorlink.recording.segz) | Lossless compressed raw segments (seg_<UTC>.binz): reference reader / writer and command line tool. |
 | [`meteorlink.recording.video`](#meteorlink.recording.video) | A video of frames a..b of a night, as the viewer shows them (display settings of the page, crop, reduction), encoded by ffmpeg in an MP4 file. |
+| [`meteorlink.recording.writers`](#meteorlink.recording.writers) | Who writes in a night apart from its runner, for who must not mark its folder read only under it. |
 | [`meteorlink.recording.formats`](#meteorlink.recording.formats) | Readers of the recording formats: one module per format, all with the same small interface. |
 | [`formats.rms`](#meteorlink.recording.formats.rms) | Reader of the recordings of RMS, the software of the Global Meteor Network: a folder of FF files (FF_*.fits, or the older FF*.bin), each the summary of a block of frames (256 by default) in four images of 8 bits, and FTPdetectinfo_*.txt, the meteors RMS detected. |
 | [`formats.rms_write`](#meteorlink.recording.formats.rms_write) | Writing in the formats of RMS (the software of the Global Meteor Network), so that its tools open our frames and our labels without a conversion: FF files (a block of frames summarised in four 8-bit images, MAXPIXEL MAXFRAME AVEPIXEL STDPIXEL) and an FTPdetectinfo file (the meteors, their points frame by frame). |
@@ -71,7 +73,10 @@ it): what it needs from an application comes through `host`. Read a folder the h
 `tools/logz.py`, run by a user), with two exceptions decided by the application: the ground truth store
 (`ground_truth/ground_truth.json` and its `.history.jsonl` in the folder of the camera, saved by Campaign only), and
 `trajectories.json` next to an FMDT run when the application calls `replay.set_traj_dir(replay.TRAJ_IN_RUN)` (Campaign
-does, the Catalog never). A reader of `formats` writes nothing, ever.
+does, the Catalog never). A reader of `formats` writes nothing, ever. Write, make or remove anything where the host
+says the path is read only: `host.read_only(path)` is asked before each of them, by the store of the labels
+(`groundtruth.Store`, every change refused with `ReadOnly`), by the trajectories (kept in a folder of the application
+instead, `replay.set_traj_dir(replay.TRAJ_IN_RUN, closed)`) and by the tools (`segz`, `logz`, `layout`).
 
 ## The main modules
 
@@ -618,6 +623,11 @@ the labels of two files in the same spirit (its docstring says the rules).
       heading_level: 3
 
 ::: meteorlink.recording.video
+    options:
+      show_root_heading: true
+      heading_level: 3
+
+::: meteorlink.recording.writers
     options:
       show_root_heading: true
       heading_level: 3

@@ -30,17 +30,23 @@ def now_utc():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
+class ReadOnly(Exception):
+    """The labels are in a folder that is not to be written: nothing was changed, on the disk or in memory."""
+
+
 class Store:
     """The labels of one file (a night, or the demo videos) and their history: every change is written at once,
     under a lock, and can be undone. backup: a second copy of the file and of its history (the internal disk);
     header: keys written at the top of the file. Get one with store(), which gives the same object for the same path.
+    may_write: a function asked before each change (None: always yes); when it says no the change is refused
+    (ReadOnly) and nothing is written, the backup neither.
 
     The lock holds within one process only (hence one MeteorLink Campaign per user: core.hold_lock). Two processes
     that write the same file may lose a change: load() reads again what the other wrote, but a change made between
     that read and this write is overwritten."""
 
-    def __init__(self, path, backup=None, header=None):
-        self.path, self.backup, self.header = path, backup, header or {}
+    def __init__(self, path, backup=None, header=None, may_write=None):
+        self.path, self.backup, self.header, self.may_write = path, backup, header or {}, may_write
         self.lock = threading.RLock()
         self.entries, self.sig = [], None
         self.next_num = 1  # stored number of a label: never given twice, even after a delete (the Viewer shows the rank in time: review.py)
@@ -85,7 +91,13 @@ class Store:
                 self.next_num += 1
             seen.add(e["num"])
 
+    def _open(self):
+        """Refuses the change that starts (ReadOnly) when the file is not to be written."""
+        if self.may_write is not None and not self.may_write():
+            raise ReadOnly("the labels of %s are read only" % self.path)
+
     def _write(self):
+        self._open()   # (asked by each change before it touches anything, and here once more: never a file by mistake)
         self._number()
         doc = {"format": FORMAT, "version": 1, "classes": CLASSES}
         doc.update(self.header)
@@ -156,6 +168,7 @@ class Store:
     def put(self, entry, author=None):
         """Add (no id) or replace (known id) an entry. author: who does it (None: not known, the entry has no author)."""
         with self.lock:
+            self._open()
             self.load()
             entry = dict(entry, modified_utc=now_utc())
             for k in ("author", "created_by"):   # only what this store knows: never a name that came with the entry
@@ -188,6 +201,7 @@ class Store:
 
     def delete(self, eid, author=None):
         with self.lock:
+            self._open()
             e = self.get(eid)
             if not e:
                 raise KeyError("no ground truth entry %s" % eid)
@@ -249,6 +263,7 @@ class Store:
         """Reverse the most recent change that was not undone yet (the label comes back as it was, with the author it
         had; the history line of the undo carries the one who undid)."""
         with self.lock:
+            self._open()
             self.load()
             r = self._undoable()
             self._expected(r, seq, "undo")
@@ -259,6 +274,7 @@ class Store:
     def redo(self, seq=None, author=None):
         """Apply again the most recent change that was undone (none left once a new change is made)."""
         with self.lock:
+            self._open()
             self.load()
             r = self._redoable()
             self._expected(r, seq, "redo")
@@ -271,12 +287,15 @@ STORES = {}
 STORES_LOCK = threading.Lock()
 
 
-def store(path, backup=None, header=None):
-    """The one Store of path in this process (made at the first call), so that every request shares its lock."""
+def store(path, backup=None, header=None, may_write=None):
+    """The one Store of path in this process (made at the first call), so that every request shares its lock.
+    may_write, when given, replaces the one the store has."""
     with STORES_LOCK:
         s = STORES.get(path)
         if not s:
-            s = STORES[path] = Store(path, backup, header)
+            s = STORES[path] = Store(path, backup, header, may_write)
+        elif may_write is not None:
+            s.may_write = may_write
         return s
 
 

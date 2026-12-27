@@ -30,21 +30,22 @@ function stRender() {
   $('#stConf').textContent = s.config;
   if (document.activeElement !== $('#stTz')) $('#stTz').value = s.time_zone || '';
   $('#stTzNote').innerHTML = `used: <span class="mono">${esc(s.time_zone_used)}</span>; tonight: <span class="mono">${esc(s.night_today)}</span>`;
-  $('#stErr').hidden = !s.config_error; $('#stErr').textContent = s.config_error ? s.config_error + ' (kept as .bak at the next change)' : '';
+  $('#stErr').hidden = !s.config_error; $('#stErr').textContent = s.config_error ? s.config_error + ' Nothing is changed here, nor written in any folder of the nights, until this file is corrected or removed.' : '';
   // the folders of the nights: one line each, the default one starred
   const F = s.folders;
   $('#stFolders').innerHTML = '<colgroup><col style="width:2.2em"><col><col style="width:11em"><col style="width:8em"><col style="width:5.5em"><col style="width:10em"></colgroup>' +
     '<tr><th title="Start records in this one unless another one is chosen there">★</th><th>folder</th><th>state</th><th>free</th><th>nights</th><th></th></tr>' +
     (F.length ? F.map(f => {
       const cli = f.source === 'command line';
+      const box = cli ? (f.same || [])[0] : f.key;   // (--base on a folder of the list: the box of its line in the list)
       return `<tr>
       <td>${f.default ? '<span class="lvl ok" style="font-size:1.3em" title="The folder Start records in, unless another one is chosen there">★</span>'
         : f.write && !cli ? `<button type="button" class="btn" data-def="${esc(f.key)}" data-op title="Make it the folder Start records in">☆</button>` : ''}</td>
-      <td><b>${esc(f.name)}</b>${f.path && f.path !== f.name ? `<div class="note mono">${esc(f.path)}</div>` : ''}${cli ? '<div class="note">from --base: for this run only, not saved</div>' : ''}</td>
+      <td><b>${esc(f.name)}</b>${f.path && f.path !== f.name ? `<div class="note mono">${esc(f.path)}</div>` : ''}${cli ? `<div class="note">from --base: for this run only${box ? '; the folder is in the list too, which keeps its “write” box' : ', not saved'}</div>` : ''}</td>
       <td class="lvl ${STATE_LVL[f.state] || ''}">${esc(f.state)}</td>
       <td>${gb(f.free_gb)}</td><td>${f.state === 'ok' || f.state === 'read-only' ? f.nights : '—'}</td>
-      <td><div style="display:flex;gap:8px;align-items:center;justify-content:flex-end">${cli ? '' : `<label class="cb" title="Start may record a night in it (else the Viewer only reads it)"><input type="checkbox" data-w="${esc(f.key)}" data-op ${f.write ? 'checked' : ''}> write</label>
-        <button type="button" class="btn danger" data-rm="${esc(f.key)}" data-op title="Take it out of the list (nothing is deleted on the disk)">${I('x')}</button>`}</div></td></tr>`;
+      <td><div style="display:flex;gap:8px;align-items:center;justify-content:flex-end">${box ? `<label class="cb" title="Start may record a night in it. Not ticked, the folder is read only: MeteorLink writes nothing in it (no night, no label, no new folder)"><input type="checkbox" data-w="${esc(box)}" data-op ${f.write ? 'checked' : ''}> write</label>` : ''}
+        ${cli ? '' : `<button type="button" class="btn danger" data-rm="${esc(f.key)}" data-op title="Take it out of the list (nothing is deleted on the disk)">${I('x')}</button>`}</div></td></tr>`;
     }).join('') : '<tr><td colspan="6" class="muted">No folder of the nights yet: Start cannot record and the Viewer shows no night. Add one, on an internal or an external disk.</td></tr>');
   $('#stFolders').querySelectorAll('[data-def]').forEach(b => b.onclick = () => act('/api/storage/folder', {action: 'default', key: b.dataset.def}, 'Folder'));
   $('#stFolders').querySelectorAll('[data-w]').forEach(b => b.onchange = () => act('/api/storage/folder', {action: 'write', key: b.dataset.w, value: b.checked}, 'Folder'));

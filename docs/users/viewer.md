@@ -181,7 +181,7 @@ after, or of two seconds around the frame shown. You choose:
 | | Campaign | Catalog |
 |---|---|---|
 | What you open | your nights, the night being recorded, the camera preview | the published sessions |
-| Labels | the ground truth, changed by the operators | the published ones, read only; or **Mine**, your own, in your browser |
+| Labels | the ground truth, changed by the operators (shown, not changed, in a [folder that is read only](campaign/prepare.md#a-folder-that-is-read-only)) | the published ones, read only; or **Mine**, your own, in your browser |
 | More | [the live view](campaign/watch.md#see-the-sky-live), [labelling](campaign/review.md) | [downloads](catalog/downloads.md), a link to the frame shown, [proposing your labels](catalog/proposals.md) |
 
 All the keys: ++question++ in the page, or [Keyboard shortcuts](shortcuts.md).

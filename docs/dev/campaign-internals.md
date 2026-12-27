@@ -312,7 +312,7 @@ default = true                    # the one Start offers first
 
 [[folders]]
 path = "/data/archive/nights"     # no disk: an absolute path
-write = false                     # the Viewer only reads it
+write = false                     # read only: MeteorLink writes nothing in it
 
 [[disks]]
 uuid = "5E2C-91A0"
@@ -326,6 +326,77 @@ at the right of each question is the state the page shows when the answer is no.
 ![An entry with the UUID of a disk and a path: is a disk with this UUID plugged in, is it mounted, is the folder there, can it be written; each no gives a state: not plugged in, not mounted, missing, read-only; else ok](../assets/diagrams/dev-campaign-disks.svg){ width="100%" }
 
 A folder without `disk` only answers the last two questions.
+
+### A folder that is read only
+
+A folder whose `write` is false, or that cannot be written now (state `read-only`), is **read only**: no program of
+MeteorLink writes, makes or removes anything in it. The rule is one question, `disks.read_only(path)`, asked before
+each write and never kept, since the operator may change the mark at any time. It answers `None`, or why:
+
+| Answer | When |
+|---|---|
+| `None` | `path` is in a folder of the list that is marked for writing and can be written, or in no folder of the list |
+| not marked for writing | its folder has `write = false` |
+| cannot be written now | the rights of the folder, or a disk mounted read-only |
+| the folders are not known | `campaign.toml` cannot be read, or one of its folders is not understood (`disks._clean`): which folder is closed is not known, so every path is read only until it can. The same when a folder that is read only is on a disk, `lsblk` fails and the kernel does not say what is mounted (no `/dev/disk/by-uuid`, no `/proc/self/mounts`); a disk the kernel does not know by its UUID is taken as not plugged in. An error that may pass without the file changing (its rights, too many files open) is not kept: the file is read again at the next question |
+
+The folder of a path is the most precise one of the list that holds it, links resolved: a folder marked for writing
+inside one that is read only can be written, and the reverse. The same place named twice is read only if one of the
+two is: in the file, by a link, or by `--base` (the line of the file is then the one shown, with its box; when the
+file marks that folder for writing, the line is the one of this run, and it carries the box of the line of the
+file). The page shows one line per place, and what is asked of it (`write`, `remove`) is done to every line of the
+file for that place; the place is the default one when one of its lines is. A folder added inside one that is read
+only starts read only.
+
+A folder holds a path by its name **or by what it is** (`disks._place`: device and inode of each folder above the
+path): on a file system that ignores the case of the names (exFAT, FAT, APFS), or with a disk mounted at two places,
+one folder has several names, and a name written another way must not escape the mark. A folder of the list on an
+external disk is placed where `lsblk` says the disk is mounted, else where the kernel says it is
+(`disks.kernel_mounts`, from `/proc/self/mounts`): `lsblk` may fail, answers at most every 2 s, names one mount
+point per device (the kernel has them all: the one where the folder is, is taken), and the mark must not go away
+with it.
+
+While the file cannot be read, the three routes that write it (`folder`, `disk`, `timezone`) answer 409 and leave it
+as it is: written over, it would lose its folders and their marks. `disks.save` flushes the file to the disk before
+it replaces the old one, so that a power cut does not leave it empty.
+
+| Who writes in a night | What it does in a folder that is read only |
+|---|---|
+| The labels (`recording.groundtruth.Store`) | every change is refused before anything is touched, on the disk, in memory and in the copy of the state folder; the routes answer 403 and `GET /api/gt` says `readonly` with the reason, so the page shows the labels with its buttons off |
+| The trajectories of a run (`replay._save_trajectories`) | written in `~/.local/state/meteorlink/traj_cache/` instead of next to the run, and read from there; the 500 newest files are kept |
+| A new folder (`disks.make_dir`) | refused (403) |
+| The preview of a camera (`camera.start_preview`) | refused (403) when the server was told to keep the previews in such a folder (`--preview-root`; by default they are in memory). What is left of a preview that ended is not removed from a folder marked read only since |
+| Start (`launch.plan_of`) | the night is refused |
+| The night runner (`nightrun.Runner.check`) | asks at each of its starts, a resume too: the night is refused, nothing is made, and what a launch before left running is stopped. When the question itself fails, the night is refused too. The plan carries where the folders are kept (`folders_cfg`: the file of the server, `--base`) |
+| The tools (`tools/segz.py`, `logz.py`, `night.py`) | refuse what writes; they read the folders of the account that runs them (`disks.install_marks`), from the file named by `METEORLINK_CAMPAIGN_CONFIG` when there is one (the runner gives the file of the server to the packing it starts). `night.py migrate` moves a whole night: it is refused too when a folder that is read only is inside the night (`read_only(path, tree=True)`), and a night that would get a new name in a folder that is read only is not begun (`--keep-name` moves it where it is) |
+
+**The mark is not set under a writer.** Unticking *write*, and taking the folder out of the list, are refused (409)
+while a night records where the mark of the folder decides, while programs of a night outlive a runner that crashed
+(`nightrun.left_running`), while the preview of a camera is kept there (`--preview-root`), and while a program
+**says** it writes there (`recording/writers.py`): the packing of the
+per-frame logs, handed over at the end of a night, and each tool of `tools/` (`host.announce`, called before each
+question by `segz`, `logz` and `night.py`). Such a program holds a lock on a file of its own in
+`~/.local/state/meteorlink/writers/` that names the folder and the program; the lock goes with the process, however
+it ends. The order makes it safe without a lock shared by all: a writer **says** that it writes, **then asks** whether
+its folder is read only; Campaign **writes** the mark, **then looks** for writers, and takes the mark back when it
+finds one. Whatever the order of the two, one sees the other. The runner waits, at its end, for the packing it hands
+over to have said so. A program that cannot say so (the disk of the state folder is full) is told, and goes on: its
+own look at the mark is then all that protects the folder.
+
+The server itself says nothing in that list: it would say it for ever. Its own writes (a label, the trajectories of
+a run, a new folder, the start of a preview) are short and made under one lock, `disks.CHANGE` (`host.writing`),
+which each change of `campaign.toml` holds from its reading to its writing: the mark is never written between the
+look of the server and its write, and two changes of the page never write over each other.
+
+What the mark does not do: the disk stays mounted for writing, and nothing stops a program that is not MeteorLink.
+Among the programs of MeteorLink, three are outside the rule: a camera driver or `bin2binz` started by hand with the
+folder as its output; a tool run from another account, which reads another `campaign.toml`; and, on a machine
+without systemd only, the encoders of the last clips of a night whose runner crashed or stopped waiting for them
+(with systemd they end with the unit of the night).
+
+`dev/test_readonly.py` compares the tree of a folder that is read only before and after the labels, the trajectories,
+a new folder, the runner and the tools; the preview and Start are in `dev/test_drivers.py`
+(`test_campaign_previews`), a night resumed in `dev/test_nightrun.py` (`test_folder_read_only`).
 
 ## Where detections are read from during a night
 

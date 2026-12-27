@@ -921,12 +921,17 @@ TRAJ_IN_RUN = "<run folder>"
 TRAJ_DIR = [None]   # where the trajectories read from the frame logs are saved. None (default): nowhere, a reader
                     # never writes. TRAJ_IN_RUN: next to the run, in the night (the application that records the
                     # nights). A folder: there. The file of the run folder is read in every case when it exists.
+TRAJ_CLOSED = [None]   # with TRAJ_IN_RUN: the folder that takes the trajectories of a run the host says is read only
+                       # (host.read_only: the night is in a folder marked so). None: nowhere. NOTHING is ever written
+                       # in such a run. At most TRAJ_CLOSED_MAX files are kept there, the newest.
+TRAJ_CLOSED_MAX = 500
+TRAJ_CLOSED_RE = re.compile(r"[0-9a-f]{24}\.json")   # the files of TRAJ_CLOSED: nothing else is ever removed from it
 FOLLOW = [False]    # read the per-frame logs of FMDT (and keep reading those of a run in progress): only the
                     # application that records nights. Off, the tracks come from tracks.txt and saved trajectories.
 
 
-def set_traj_dir(folder):
-    TRAJ_DIR[0] = folder
+def set_traj_dir(folder, closed=None):
+    TRAJ_DIR[0], TRAJ_CLOSED[0] = folder, closed
 
 
 def set_follow(on):
@@ -935,6 +940,63 @@ def set_follow(on):
 
 def _traj_cache(run_dir):
     return os.path.join(TRAJ_DIR[0], hashlib.sha1(os.path.realpath(run_dir).encode()).hexdigest()[:24] + ".json")
+
+
+def _traj_closed(run_dir):
+    """The file of TRAJ_CLOSED for this run, None when there is none to have. Named after the path of the run and the
+    time its folder last changed: another run recorded later under the same path (a night removed and recorded
+    again, another disk in the same place) never gets the trajectories of this one."""
+    if not TRAJ_CLOSED[0]:
+        return None
+    try:
+        key = "%s|%d" % (os.path.realpath(run_dir), os.stat(run_dir).st_mtime_ns)
+    except OSError:
+        return None
+    return os.path.join(TRAJ_CLOSED[0], hashlib.sha1(key.encode()).hexdigest()[:24] + ".json")
+
+
+def _traj_saved(run_dir):
+    """The file to read the saved trajectories of this run from. That of TRAJ_CLOSED when it is there: it was
+    written for this very run as it is now, after anything the run folder holds (a file written into the run later
+    changes the time of the folder, hence the name looked for here). Else the file of the run folder, read in every
+    case when it exists. The host is not asked anything: reading is always allowed."""
+    path = os.path.join(run_dir, TRAJ_FILE)
+    if TRAJ_DIR[0] == TRAJ_IN_RUN:
+        closed = _traj_closed(run_dir)
+        if closed and os.path.exists(closed):
+            return closed
+    if TRAJ_DIR[0] in (None, TRAJ_IN_RUN) or os.path.exists(path):
+        return path
+    return _traj_cache(run_dir)
+
+
+def _traj_target(run_dir):
+    """(the file to write the trajectories of this run to, whether it is in the run folder). (None, False): they are
+    not saved. In the run folder only when the application keeps them there AND its host does not say the folder is
+    read only, asked at each write: a folder may be marked read only at any time."""
+    if TRAJ_DIR[0] is None:
+        return None, False
+    if TRAJ_DIR[0] != TRAJ_IN_RUN:
+        return _traj_cache(run_dir), False
+    if not host.read_only(run_dir):
+        return os.path.join(run_dir, TRAJ_FILE), True
+    return _traj_closed(run_dir), False
+
+
+def _prune_closed():
+    """Keeps the TRAJ_CLOSED_MAX newest files of TRAJ_CLOSED: a machine that runs for months opens many nights."""
+    d = TRAJ_CLOSED[0]
+    if not d:
+        return
+    try:
+        files = [e for e in os.scandir(d) if TRAJ_CLOSED_RE.fullmatch(e.name) and e.is_file(follow_symlinks=False)]
+        if len(files) <= TRAJ_CLOSED_MAX:
+            return
+        files.sort(key=lambda e: e.stat(follow_symlinks=False).st_mtime_ns)
+        for e in files[:len(files) - TRAJ_CLOSED_MAX]:
+            os.remove(os.path.join(d, e.name))
+    except OSError:
+        pass
 
 
 class SavedTracks:
@@ -977,16 +1039,18 @@ def _save_trajectories(run_dir, reader):
                     pts = _thin(pts, PTS_SENT)
                 data[str(tid)] = {"type": t["type"], "f0": t["f0"], "f1": t["f1"], "pts": [list(p) for p in pts],
                                   "smin": t["smin"], "smax": t["smax"], "mag": t["mag"]}
-        if not TRAJ_DIR[0]:
-            return
-        path = os.path.join(run_dir, TRAJ_FILE)
-        if TRAJ_DIR[0] != TRAJ_IN_RUN:
-            os.makedirs(TRAJ_DIR[0], exist_ok=True)
-            path = _traj_cache(run_dir)
-        tmp = path + ".tmp"
-        with open(tmp, "w") as f:
-            json.dump(data, f, separators=(",", ":"))
-        os.replace(tmp, path)
+        with host.writing(run_dir):   # (the folder is not marked read only between the look and the write)
+            path, in_run = _traj_target(run_dir)
+            if not path:
+                return
+            if not in_run:   # a folder of the application, made when needed; never a folder of the night
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+            tmp = path + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(data, f, separators=(",", ":"))
+            os.replace(tmp, path)
+        if not in_run and TRAJ_DIR[0] == TRAJ_IN_RUN:
+            _prune_closed()
         saved = _load_trajectories(run_dir)
     except (OSError, ValueError):
         return
@@ -997,9 +1061,7 @@ def _save_trajectories(run_dir, reader):
 
 
 def _load_trajectories(run_dir):
-    path = os.path.join(run_dir, TRAJ_FILE)
-    if TRAJ_DIR[0] not in (None, TRAJ_IN_RUN) and not os.path.exists(path):
-        path = _traj_cache(run_dir)
+    path = _traj_saved(run_dir)
     try:
         with open(path) as f:
             data = json.load(f)

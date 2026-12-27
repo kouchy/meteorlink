@@ -12,5 +12,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) 
 
 from meteorlink.recording.layout import main
 
+try:   # nothing is written in a folder of the nights of this machine that is read only (Machine > Disks and folders)
+    from meteorlink.campaign import disks
+    disks.install_marks(os.environ.get("METEORLINK_CAMPAIGN_CONFIG"), os.environ.get("METEORLINK_CAMPAIGN_BASE"))
+except ImportError:   # a copy of the tools without Campaign: no folder of the nights is known here
+    pass
+
 if __name__ == "__main__":
     sys.exit(main())

@@ -24,7 +24,9 @@ FMDT proposes; a person decides. The labels made by people are the **ground trut
 detection works, and they are what is published. They never change what FMDT wrote.
 
 A label is a first and a last frame, a point on each, and a class: `meteor`, `false positive`, `plane`, `satellite`,
-`star` or `other`. Two ways lead to one:
+`star` or `other`. The labels of a night are kept in the night itself: a night in a
+[folder that is read only](prepare.md#a-folder-that-is-read-only) shows its labels, and they cannot be changed until
+*write* is ticked for that folder. Two ways lead to a label:
 
 ![Labelling: a detection of FMDT is watched then given a class; a meteor FMDT missed is added with two clicks; both give a label, saved in the ground truth file](../../assets/diagrams/campaign-labelling.svg){ width="100%" }
 

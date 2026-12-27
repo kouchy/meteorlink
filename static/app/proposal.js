@@ -18,6 +18,7 @@ import {R, rFps, rReadOnly, rWhere} from './replay/source.js';
 const P = {key: '', name: '', file: null, data: null, decided: new Map(), saving: new Set(), at: '', all: false, tok: 0};
 const WHAT = {class: 'class', note: 'note', gbeg: 'start', gend: 'end', xbeg: 'start point', ybeg: 'start point', xend: 'end point', yend: 'end point'};
 const NO_NIGHT = 'a proposal is compared with the ground truth of a recorded night';
+const READ_ONLY = 'this night is read only (Machine > Disks and folders): its labels are not changed';
 
 const sig = row => JSON.stringify(['class', 'note', 'gbeg', 'gend', 'xbeg', 'ybeg', 'xend', 'yend'].map(k => row.entry[k]));   // one object of the file
 const open = row => row.status !== 'same' && !P.decided.has(sig(row)) && !P.saving.has(sig(row));   // still to decide
@@ -29,13 +30,13 @@ function close() { P.tok++; Object.assign(P, {key: '', name: '', file: null, dat
 function redraw() { if (R.info) { rDrawTimeline(); if (R.img && R.meta) rDrawImage(); } }
 function still() {   // the night it was compared with is still the one shown: never accept into another one
   if (P.data && P.key === rSrcValue() && !rReadOnly()) return true;
-  notify('warn', 'Another source is shown: the proposal was closed, nothing was saved.'); close(); return false;
+  notify('warn', (P.key === rSrcValue() ? 'This night is read only now' : 'Another source is shown') + ': the proposal was closed, nothing was saved.'); close(); return false;
 }
 
 // hook of replay/ (up.srcChanged): another source shown, the proposal of the previous one goes away
 export function srcChanged() {
-  setDis('#gt_prop', R.src && R.src.kind === 'night' && !rReadOnly() ? '' : NO_NIGHT);
-  if (P.data && P.key !== rSrcValue()) close();
+  setDis('#gt_prop', !R.src || R.src.kind !== 'night' ? NO_NIGHT : rReadOnly() ? READ_ONLY : '');
+  if (P.data && (P.key !== rSrcValue() || rReadOnly())) close();
 }
 
 async function load(file) {

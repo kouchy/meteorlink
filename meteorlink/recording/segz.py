@@ -32,7 +32,7 @@ import threading
 import time
 import zlib
 
-from meteorlink.recording import layout, native
+from meteorlink.recording import host, layout, native
 
 try:
     import numpy as np
@@ -772,9 +772,28 @@ def _final_name(tmp, dst):
 def _dest(src, out, ext):
     d = out or os.path.dirname(os.path.abspath(src))
     dst = os.path.join(d, stem(src) + ext)
+    host.announce(d)             # (said first, asked second: see _read_only_dest)
+    closed = host.refusal(dst)   # (asked for each file: the mark may change while a folder is converted)
+    if closed:
+        raise SegzError(closed)
     if os.path.exists(dst):
         raise SegzError("%s exists: nothing written" % dst)
     return dst, dst + ".part"
+
+
+def _read_only_dest(srcs, out, ext):
+    """None, or why the first place a command would write in is read only. Asked by the command itself before its
+    jobs: a worker of --jobs may not have the host of this process. Said first, asked second (host.announce): who
+    marks a folder read only while the command runs sees it and waits, or the command sees the mark and writes
+    nothing."""
+    srcs = list(srcs)
+    for d in sorted({os.path.dirname(_dest_quiet(p, out, ext)) for p, _ in srcs}):
+        host.announce(d)
+    for p, _ in srcs:
+        closed = host.refusal(_dest_quiet(p, out, ext))
+        if closed:
+            return closed
+    return None
 
 
 def _drop(tmp):
@@ -1022,6 +1041,10 @@ def cmd_compress(a):
         return 1
     o = {"codec": codec, "level": a.level, "transform": a.transform, "out": a.out, "verify": a.verify, "w": a.width,
          "h": a.height, "fmt": a.pixel_format, "fb": a.frame_bytes, "allow_partial": a.allow_partial_tail}
+    closed = _read_only_dest(_sources(a.src, ".bin"), a.out, EXT)
+    if closed:
+        print("ERROR: " + closed)
+        return 1
     jobs, skipped = [], 0
     for p, named in _sources(a.src, ".bin"):
         if not named and os.path.exists(_dest_quiet(p, a.out, EXT)):
@@ -1046,6 +1069,10 @@ def _dest_quiet(src, out, ext):
 def cmd_decompress(a):
     if a.out and not os.path.isdir(a.out):
         print("ERROR: --out %s is not a folder" % a.out)
+        return 1
+    closed = _read_only_dest(_sources(a.src, EXT), a.out, ".bin")
+    if closed:
+        print("ERROR: " + closed)
         return 1
     jobs = [(p, {"out": a.out}) for p, _ in _sources(a.src, EXT)]
     if not jobs:
@@ -1079,6 +1106,10 @@ def cmd_verify(a):
 def cmd_recover(a):
     if not a.out or not os.path.isdir(a.out):
         print("ERROR: --out must be an existing folder")
+        return 1
+    closed = _read_only_dest(_sources(a.src, EXT), a.out, EXT)
+    if closed:
+        print("ERROR: " + closed)
         return 1
     t0 = time.time()
     return _total("recovered", _run(recover_file, [(p, {"out": a.out}) for p, _ in _sources(a.src, EXT)], 1, _line), t0)

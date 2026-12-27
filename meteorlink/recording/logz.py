@@ -33,6 +33,7 @@ import sys
 import time
 import zlib
 
+from meteorlink.recording import host
 from meteorlink.recording import layout
 
 from meteorlink.recording import segz
@@ -271,6 +272,7 @@ def log_files(folder):
 
 def pack(folder, dst, block_frames=BLOCK_FRAMES, level=LEVEL):
     """folder -> dst (through dst.part). Returns (frames, bytes of text, bytes of the file)."""
+    _not_read_only(dst)
     if os.path.exists(dst):
         raise LogzError("%s exists: nothing written" % dst)
     frames = log_files(folder)
@@ -338,6 +340,7 @@ def verify(path, folder, seen=None, part=False):
 def unpack(path, out):
     """Write the files back, in a folder that does not exist yet. Returns frames."""
     r = Reader(path)
+    _not_read_only(out)
     os.mkdir(out)   # fails when it exists: nothing is ever written among other files
     k = 0
     for n, text in r:
@@ -410,6 +413,7 @@ def remove_logs(folder, seen, run=None):
     (and said). Then the log folder when this leaves it empty, and above it the folders this leaves empty in turn:
     the one of the run when it has its name (logs/<run>/log), then those of the camera and of the night when they are
     inside a folder named LOGS_ROOT, which is never removed itself. Returns the number of files removed."""
+    _not_read_only(folder)   # (the logs of a night that were written inside it)
     k = 0
     for n in sorted(seen):
         p = os.path.join(folder, file_name(n))
@@ -437,6 +441,17 @@ def remove_logs(folder, seen, run=None):
     except OSError:
         pass
     return k
+
+
+def _not_read_only(path):
+    """Refuses (LogzError) what would write, make or remove at `path` when the application says it is in a folder that
+    is read only (host.read_only: asked before each of them, the mark may change at any time). Said first, asked
+    second (host.announce): who marks the folder read only meanwhile sees this program and waits, or this program
+    sees the mark and writes nothing."""
+    host.announce(path)
+    closed = host.refusal(path)
+    if closed:
+        raise LogzError(closed)
 
 
 def _night_one(job):
@@ -547,6 +562,12 @@ def cmd_pack_night(a):
     jobs = [j + (a.frames, a.level, a.dry_run, a.remove_logs, max(0.0, a.quiet_s)) for j in night_jobs(a.night, a.out) if not a.run or j[0] in a.run]
     if not jobs:
         raise LogzError("%s: no run with a log_path.txt under fmdt/live/%s" % (a.night, " named %s" % ", ".join(a.run) if a.run else ""))
+    if not a.dry_run:
+        # said for the whole night, then asked for every run, in this process: a worker of --jobs may not have the
+        # host of this one (and the runner of the night waits to see this packing say it: nightrun.packing_said)
+        host.announce(a.out or a.night)
+        for j in jobs:
+            _not_read_only(j[2])
     print("%d run(s)%s" % (len(jobs), ", dry run: nothing is written" if a.dry_run else ""), flush=True)
     bad = 0
     jobs.sort(key=lambda j: j[0])

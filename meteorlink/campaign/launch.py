@@ -17,7 +17,7 @@ import time
 from meteorlink.campaign import camnames, drivers, nightctl, nightrun, presets
 from meteorlink.campaign.camera import stop_preview
 from meteorlink.core import CFG, SHARE_DIR, STATE_DIR, iso
-from meteorlink.campaign.disks import campaign_nights, custom_out, default_folder, folders, night_dir, write_folder
+from meteorlink.campaign.disks import campaign_nights, config_path, custom_out, default_folder, folders, night_dir, refusal, write_folder
 from meteorlink.campaign.night import current_night, current_nights, runner_of, set_end_override
 from meteorlink.campaign.nightname import default_day
 from meteorlink.machine import cores, cpu
@@ -141,6 +141,9 @@ def plan_of(p):
     if night_root:
         out = os.path.join(night_root, cam_name)   # layout 3: <night>/<camera>
     out = os.path.abspath(os.path.expanduser(out))
+    closed = refusal(out)   # (a folder that is read only inside the one chosen; the runner asks again at each start)
+    if closed:
+        return None, closed
     other = other_camera(out, key, d["manifest"]["name"], cam["id"])
     if other:
         return None, ("%s holds the recording of another camera (%s): two cameras never share a folder; give this "
@@ -198,6 +201,9 @@ def plan_of(p):
             "settings": settings, "compress": comp, "time_log": p.get("time_log", p.get("gps_log", True)) is not False,   # (gps_log: its name before)
             "cores": cores.config(),   # as chosen now: a change is for the nights started after it
             "force": bool(p.get("force")), "mount": nightrun.mount_of(out),
+            # where the folders of the nights are kept (--config, --base): the runner asks them again at each of its
+            # starts whether the folder of the night is read only
+            "folders_cfg": {"config": os.path.abspath(config_path()), "base": CFG.get("base") or None},
             "simulated": bool(cam.get("simulated", m["simulated"])), "restart_after_reboot": bool(p.get("restart_after_reboot")),
             "fmdt": fm, "rate_gb_h": drivers.rate_gb_h(d, settings, cam)}
     plan.update(rec)

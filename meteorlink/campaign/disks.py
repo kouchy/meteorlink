@@ -8,7 +8,7 @@ the same from one start of `campaign.py serve` to the next (`--config`; default 
     [[folders]]                 # a folder that holds night folders: <folder>/<night>
     disk = "5E2C-91A0"          # on this external disk (UUID of its file system): path is inside it, so that the
     path = "meteors/2026/cam1"  #   folder is found again wherever the disk is mounted next time; no disk: absolute
-    write = true                # Start may record a night in it (else the Viewer only reads it)
+    write = true                # Start may record a night in it; false: the folder is read only (see below)
     default = true              # the one Start offers first
 
     [[disks]]
@@ -25,6 +25,13 @@ A disk that was cut while it was written (exFAT, FAT: no journal) is mounted rea
 chooses in the page to write on it: writing on damaged tables can lose the files that are still there.
 
 `campaign.py serve --base FOLDER` adds a folder for this run only (written first by Start, never saved).
+
+A folder that is read only (write = false, or one that cannot be written now) is never written by MeteorLink: nothing
+is written, made or removed in it. Every program asks read_only(path) before it does any of them, each time, and
+never keeps the answer: the Viewer (the labels of a night, the trajectories of a run: recording/, through MarksHost),
+this module (a new folder), the runner of a night at each of its starts, the tools of tools/. "write" is not unticked
+while a program writes in the folder: a night that goes on, or a program that said it writes (recording/writers.py).
+The mark is a rule the programs of MeteorLink follow; the disk itself stays mounted for writing.
 """
 
 import glob
@@ -36,7 +43,7 @@ import time
 
 from meteorlink.core import CFG, Cached, disk_free_gb, run
 from meteorlink.campaign.nightname import default_night
-from meteorlink.recording import layout
+from meteorlink.recording import host, layout, writers
 
 try:
     import tomllib
@@ -70,27 +77,39 @@ _CONF = {"sig": None, "conf": None, "error": None}
 
 
 def _clean(raw):
-    """The configuration as Campaign uses it, from what the file holds: what is not understood is left out."""
-    folders, disks, seen = [], [], set()
-    for f in raw.get("folders", []) if isinstance(raw.get("folders"), list) else []:
+    """The configuration as Campaign uses it, from what the file holds. A disk or a time zone that is not understood
+    is left out. A folder that is not understood is an error (ValueError): left out, it would lose its mark, and a
+    file that cannot be read closes every folder instead (read_only). The same folder twice: one line, read only if
+    one of the two is."""
+    folders, disks, seen = [], [], {}
+    listed = raw.get("folders", [])
+    if not isinstance(listed, list):
+        raise ValueError("folders: a list is expected ([[folders]])")
+    if len(listed) > MAX_FOLDERS:
+        raise ValueError("%d folders, %d at most" % (len(listed), MAX_FOLDERS))
+    for n, f in enumerate(listed, 1):
         if not isinstance(f, dict) or not isinstance(f.get("path"), str):
-            continue
-        disk = f.get("disk") if isinstance(f.get("disk"), str) and UUID_RE.match(f.get("disk") or "") else ""
+            raise ValueError("folder %d: its path is expected" % n)
+        disk = f.get("disk", "")
+        if not isinstance(disk, str) or (disk and not UUID_RE.match(disk)):
+            raise ValueError("folder %d: its disk is not a UUID" % n)
         # on a disk: a path inside it ("" for its root), never above it; else an absolute path
         path = os.path.normpath("/" + f["path"]).lstrip("/") if disk else os.path.normpath(f["path"]) if f["path"] else ""
         if not disk and not os.path.isabs(path):
-            continue
+            raise ValueError("folder %d: an absolute path is expected" % n)
         key = folder_key(disk, path)
         if key in seen:
+            seen[key]["write"] = seen[key]["write"] and f.get("write") is True
+            seen[key]["default"] = seen[key]["write"] and (seen[key]["default"] or f.get("default") is True)
             continue
-        seen.add(key)
-        folders.append({"disk": disk, "path": path, "write": f.get("write") is True, "default": f.get("default") is True})
+        seen[key] = {"disk": disk, "path": path, "write": f.get("write") is True, "default": f.get("default") is True}
+        folders.append(seen[key])
     for d in raw.get("disks", []) if isinstance(raw.get("disks"), list) else []:
         if isinstance(d, dict) and isinstance(d.get("uuid"), str) and UUID_RE.match(d["uuid"]) \
                 and d["uuid"] not in {x["uuid"] for x in disks}:
             disks.append({"uuid": d["uuid"], "label": str(d.get("label") or ""), "automount": d.get("automount") is True})
     tz = raw.get("site_time_zone")
-    return {"folders": folders[:MAX_FOLDERS], "disks": disks, "site_time_zone": tz if isinstance(tz, str) and valid_zone(tz) else ""}
+    return {"folders": folders, "disks": disks, "site_time_zone": tz if isinstance(tz, str) and valid_zone(tz) else ""}
 
 
 def valid_zone(name):
@@ -120,19 +139,25 @@ def load():
     try:
         st = os.stat(path)
         sig = (path, st.st_mtime_ns, st.st_size)
-    except OSError:
-        sig = (path, None)
+    except (FileNotFoundError, NotADirectoryError):
+        sig = (path, None)   # no file: nothing was chosen yet
+    except OSError as e:     # there may be one, that cannot be looked at (rights, a disk that fails): not "no folder"
+        sig = (path, "?", str(e))
     with LOCK:
         if sig != _CONF["sig"]:
             conf, err = {"folders": [], "disks": [], "site_time_zone": ""}, None
-            if sig[1] is not None:
+            if sig[1] == "?":
+                err = "%s cannot be read: %s" % (path, sig[2])
+            elif sig[1] is not None:
                 try:
                     if tomllib is None:
                         raise ValueError("Python 3.11 or newer is needed to read it")
                     with open(path, "rb") as f:
                         conf = _clean(tomllib.load(f))
-                except (OSError, ValueError) as e:
+                except ValueError as e:   # what it holds: the same until the file changes
                     err = "%s cannot be read: %s" % (path, e)
+                except OSError as e:      # its rights, the disk, too many files open: may pass without the file changing
+                    err, sig = "%s cannot be read: %s" % (path, e), None   # (asked again at the next call)
             _CONF.update(sig=sig, conf=conf, error=err)
         return json.loads(json.dumps(_CONF["conf"])), _CONF["error"]
 
@@ -167,9 +192,29 @@ def save(conf):
     tmp = path + ".tmp"
     with open(tmp, "w") as f:
         f.write(dumps(conf))
+        f.flush()
+        os.fsync(f.fileno())   # (a power cut right after must not leave an empty file: the marks are in it)
     os.replace(tmp, path)
     with LOCK:
         _CONF["sig"] = None   # read again
+
+
+CHANGE = threading.RLock()   # held by each change of the configuration (read, change, write), and by the server
+#                              around "is it read only? then write" in a night (MarksHost.writing): never in between
+NOT_CHANGED = "%s: nothing is changed until this file is corrected or removed (the folders, and which are read only, are in it)"
+
+
+def _change(fn):
+    """A route that changes the configuration: one at a time, each on what the one before wrote; refused (409) while
+    the file cannot be read, which would be written over without its folders and their marks."""
+    def route(p):
+        with CHANGE:
+            err = load()[1]
+            if err:
+                return 409, {"error": NOT_CHANGED % err}
+            return fn(p)
+    route.__name__, route.__doc__ = fn.__name__, fn.__doc__
+    return route
 
 
 def folder_key(disk, path):
@@ -198,11 +243,11 @@ def _system_devs(mounts="/proc/self/mounts"):
 def _lsblk():
     rc, out = run(["lsblk", "-J", "-b", "-o", "NAME,PATH,UUID,LABEL,FSTYPE,SIZE,MOUNTPOINT,RM,HOTPLUG,TRAN,TYPE,RO"], timeout=10)
     if rc != 0:
-        return []
+        return None   # (not asked: no disk is known, which is not "no disk")
     try:
         top = json.loads(out).get("blockdevices") or []
-    except ValueError:
-        return []
+    except (ValueError, AttributeError):
+        return None
     found = []
 
     def walk(dev, ext):
@@ -227,16 +272,42 @@ def _lsblk():
     return found
 
 
-_EXT = {"t": 0.0, "v": []}
+_EXT = {"t": 0.0, "v": [], "failed": False}
 
 
 def external_disks(fresh=False):
     """The file systems of the external disks plugged in now: [{uuid, label, dev, fs, size_gb, mount, ro}]
-    (lsblk, at most every 2 s)."""
+    (lsblk, at most every 2 s; [] also when lsblk fails: _EXT["failed"] says so)."""
     with LOCK:
         if fresh or time.time() - _EXT["t"] > 2:
-            _EXT.update(t=time.time(), v=_lsblk())
+            v = _lsblk()
+            _EXT.update(t=time.time(), v=v or [], failed=v is None)
         return [dict(d) for d in _EXT["v"]]
+
+
+MOUNTS = "/proc/self/mounts"
+BY_UUID = "/dev/disk/by-uuid"
+
+
+def kernel_mounts(uuid):
+    """Where the kernel says the file system `uuid` is mounted now; []: nowhere (no such disk here, or not mounted);
+    None: this system does not say (no list of the disks by their UUID, no list of what is mounted).
+    Without lsblk, which may fail or answer late, gives one mount point per device and is asked every 2 s at most:
+    a folder that is read only must be known for what it is before each write."""
+    try:
+        if not os.path.isdir(BY_UUID):
+            return None
+        dev = os.path.realpath(os.path.join(BY_UUID, uuid))
+        if not os.path.exists(dev):
+            return []
+        with open(MOUNTS) as f:
+            rows = [x for x in (line.split() for line in f) if len(x) > 1 and x[0].startswith("/")]
+    except OSError:
+        return None
+
+    def name(s):   # a space in a path is written \040 there
+        return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), s)
+    return [name(x[1]) for x in rows if os.path.realpath(name(x[0])) == dev]
 
 
 def disks_view():
@@ -293,8 +364,10 @@ def fs_root(path):
 
 def folders(count=True):
     """The folders of the nights, as they are now: [{key, path (None when its disk is not there), name, disk, label,
-    write, default, state, free_gb, total_gb, nights, source}]. state: ok, read-only (cannot be written), missing,
-    not mounted, not plugged in. The folder of --base comes first, for this run only (source: command line).
+    write, default, state, free_gb, total_gb, nights, source, same}]. state: ok, read-only (cannot be written),
+    missing, not mounted, not plugged in. The folder of --base comes first, for this run only (source: command line).
+    One line per place: a place the file names twice, by hand (same: the keys of its other lines), is read only if
+    one of its lines says so.
     count=False: `nights` is not counted (None), which lists each folder: for who only asks where the folders are."""
     conf, _ = load()
     ext = {d["uuid"]: d for d in external_disks()}
@@ -304,20 +377,33 @@ def folders(count=True):
         out.append({"disk": "", "path": os.path.normpath(cli), "write": True, "default": True, "source": "command line"})
     for f in conf["folders"]:
         out.append(dict(f, source="file"))
-    res, seen = [], set()
+    res, seen = [], {}
     for f in out:
         d = ext.get(f["disk"]) if f["disk"] else None
         if f["disk"]:
             label = d["label"] if d else next((k["label"] for k in conf["disks"] if k["uuid"] == f["disk"]), "")
-            path = (os.path.join(d["mount"], f["path"]) if f["path"] else d["mount"]) if d and d["mount"] else None
-            state = "not plugged in" if not d else "not mounted" if not d["mount"] else None
+            mounts = [d["mount"]] if d and d["mount"] else []
+            if not mounts or not os.path.isdir(os.path.join(mounts[0], f["path"])):
+                # lsblk does not show it mounted (it failed, answered before the disk was mounted, or is right), or
+                # shows a place where the folder is not (it gives one mount point per device): the kernel has them all
+                mounts += [m for m in kernel_mounts(f["disk"]) or [] if m not in mounts]
+            mount = next((m for m in mounts if os.path.isdir(os.path.join(m, f["path"]))), mounts[0] if mounts else None)
+            path = (os.path.join(mount, f["path"]) if f["path"] else mount) if mount else None
+            state = None if mount else "not plugged in" if not d else "not mounted"
             name = "%s/%s" % (label or f["disk"][:8], f["path"]) if f["path"] else (label or f["disk"][:8])
         else:
             label, path, state, name = "", f["path"], None, f["path"]
-        if path and path in seen:
+        place = os.path.realpath(path) if path else None
+        if place and place in seen:   # the same place twice (links resolved): one line, read only if one of the two says so
+            k = seen[place]
+            if k["source"] == "command line" and not f["write"]:
+                # --base names a folder the file marks read only: the line of the file, which has the box to open it
+                k.update(key=folder_key(f["disk"], f["path"]), path=path, name=name, disk=f["disk"], label=label, source="file")
+            else:   # (the other lines of the file for this place; under --base, a line of the file that is not shown)
+                k["same"].append(folder_key(f["disk"], f["path"]))
+            k["write"] = k["write"] and f["write"]
+            k["default"] = bool(k["write"] and (k["default"] or f["default"]))   # (the default of the place, whatever its line)
             continue
-        if path:
-            seen.add(path)
         if state is None:
             state = "missing" if not os.path.isdir(path) else "ok" if os.access(path, os.W_OK) else "read-only"
         free, total = disk_free_gb(path) if state in ("ok", "read-only") else (None, None)
@@ -326,10 +412,14 @@ def folders(count=True):
         res.append({"key": folder_key(f["disk"], f["path"]) if f["source"] == "file" else "cli:" + path,
                     "path": path, "name": name, "disk": f["disk"], "label": label, "write": f["write"],
                     "default": f["default"], "state": state, "free_gb": free, "total_gb": total, "nights": nights,
-                    "source": f["source"]})
-    if cli and res:   # --base is the default of this run
+                    "source": f["source"], "same": []})
+        if place:
+            seen[place] = res[-1]
+    if cli and res and res[0]["write"]:   # --base is the default of this run...
         for f in res[1:]:
             f["default"] = False
+    elif cli and res:                     # ... unless the file says it is read only: the default of the file stays
+        res[0]["default"] = False
     return res
 
 
@@ -372,8 +462,104 @@ def custom_out(out, folder=None):
 
 
 def write_folder(path):
-    """The writable folder of the nights whose path is `path` (as Start sends it), else None."""
-    return next((f for f in folders() if f["write"] and f["state"] == "ok" and f["path"] == path), None)
+    """The writable folder of the nights whose path is `path` (as Start sends it), else None. By any name of the
+    folder: a schedule keeps the path it was made with, and the line of a place may since be shown under another
+    (a link, --base, a place the file names twice)."""
+    real = os.path.realpath(path) if path and os.path.isabs(path) else None
+    return next((f for f in folders() if f["write"] and f["state"] == "ok" and
+                 (f["path"] == path or (real is not None and os.path.realpath(f["path"]) == real))), None)
+
+
+def _place(path):
+    """What a folder IS, whatever it is named: (device, inode). None: it cannot be asked (not there)."""
+    try:
+        st = os.stat(path)
+        return st.st_dev, st.st_ino
+    except OSError:
+        return None
+
+
+def folder_of(path, listed=None):
+    """The folder of the nights that holds `path` (links resolved), as folders() gives it (`listed`, when the caller
+    has it: one list per question, lsblk is not asked twice with two answers): the most precise one when
+    a folder is declared inside another, and the one that is read only when two are the same place. None: no folder
+    of the nights holds it.
+    A folder holds the path when it is one of the folders above it, by its name or because it is the same folder
+    (_place): one folder has several names on a file system that ignores the case of the names (exFAT, FAT, APFS)
+    and on a disk mounted at two places, and a name written another way must not escape the mark."""
+    decl = [(f, fp, _place(fp)) for f, fp in ((f, os.path.realpath(f["path"]))
+                                              for f in (folders(count=False) if listed is None else listed)
+                                              if f["path"])]   # (no path: its disk is not mounted)
+    p = os.path.realpath(path)
+    while decl:
+        here = _place(p)
+        held = [f for f, fp, place in decl if fp == p or (here is not None and place == here)]
+        if held:   # the first folder found going up is the most precise one
+            return next((f for f in held if not f["write"]), held[0])
+        up = os.path.dirname(p)
+        if up == p:
+            break
+        p = up
+    return None
+
+
+NOT_MARKED = "its folder of the nights is not marked for writing (Machine > Disks and folders)"
+NOT_WRITABLE = "its folder of the nights cannot be written now (the rights of the folder, or a disk mounted read-only)"
+NOT_KNOWN = "the folders of the nights are not known (%s)"
+
+
+def read_only(path, tree=False):
+    """None, or why `path` is read only: it is in a folder of the nights that is not marked for writing in Machine >
+    Disks and folders, or that cannot be written now. NOTHING of MeteorLink writes there, creates there or removes from
+    there: the nights it holds are kept as they are. Asked before each write, never kept: the mark may change at any
+    time. A path that no folder of the nights holds is not read only; when the file of the folders cannot be read,
+    every path is: which folder is closed is not known then. tree: for what changes everything under `path` (a night
+    moved to another layout): also read only when a folder that is read only is inside it."""
+    err = load()[1]
+    if err:
+        return NOT_KNOWN % err
+    listed = folders(count=False)   # (asks lsblk: before _EXT["failed"] is looked at, which is its answer)
+    if _EXT["failed"] and any(f["disk"] and not f["write"] and not f["path"] and kernel_mounts(f["disk"]) is None
+                              for f in listed):
+        # a folder that is read only is on a disk, lsblk fails and the kernel does not say what is mounted: the disk
+        # may be mounted anywhere. (A disk the kernel does not know is not plugged in: nothing is closed for that.)
+        return NOT_KNOWN % "where the disks of this machine are mounted cannot be asked"
+    f = folder_of(path, listed)
+    why = None if not f else NOT_MARKED if not f["write"] else NOT_WRITABLE if f["state"] == "read-only" else None
+    if why is None and tree:
+        inside = next((x for x in listed if x["path"] and not x["write"] and _holds(path, x["path"])), None)
+        if inside:
+            return "the folder of the nights %s, inside it, is not marked for writing (Machine > Disks and folders)" % inside["path"]
+    return why
+
+
+def refusal(path, tree=False):
+    """None, or the sentence that says that nothing is written at `path`, and why."""
+    why = read_only(path, tree)
+    return "%s is read only, nothing is written there: %s" % (path, why) if why else None
+
+
+class MarksHost(host.Host):
+    """What every program of MeteorLink on this machine answers to recording/ about the folders that are read only."""
+
+    def read_only(self, path, tree=False):
+        return read_only(path, tree)
+
+    def announce(self, path):
+        return writers.announce(path)
+
+    def writing(self, path):
+        return CHANGE   # (in the process that changes the mark; harmless in another one)
+
+
+def install_marks(config=None, base=None):
+    """For a program that is not Campaign (the tools, the packing of the logs): recording/ asks the folders of the
+    nights of this machine before it writes. config, base: those Campaign was started with, when it says them."""
+    if config:
+        CFG["config"] = config
+    if base:
+        CFG["base"] = base
+    host.set_host(MarksHost())
 
 
 def night_bases():
@@ -406,14 +592,66 @@ def night_dir(night, folder=None):
 # ----------------------------------------------- what the page changes ---------------------------------------------- #
 
 def _running_outs():
-    """The folders being recorded now (one per camera that records)."""
-    from meteorlink.campaign.night import current_nights   # night.py imports what imports this module
-    return [os.path.realpath(n["out"]) for n, _, _ in current_nights() if n.get("running") and n.get("out")]
+    """The folders being recorded now (one per camera that records): the night of the runner goes on, or programs of
+    it (its driver, FMDT, the log of the time) still run after a runner that crashed, until it starts again."""
+    from meteorlink.campaign import nightctl, nightrun   # (here: what they import imports this module)
+    outs = []
+    for rid in nightctl.runner_ids():
+        plan = nightctl.plan(rid)
+        r = nightctl.state(rid, plan)
+        if plan.get("out") and (nightctl.running(r) or (
+                r.get("boot_id") == nightrun.boot_id() and nightrun.left_running(r, plan))):
+            outs.append(os.path.realpath(plan["out"]))
+    return outs
 
 
 def _inside(path, folder):
     path, folder = os.path.realpath(path), os.path.realpath(folder)
     return path == folder or path.startswith(folder.rstrip("/") + "/")
+
+
+def _holds(folder, path):
+    """Whether `path` is `folder` or under it: by its name, or because one of the folders above it IS `folder`
+    (_place: a file system that ignores the case of the names, a disk mounted at two places)."""
+    if _inside(path, folder):
+        return True
+    want, p = _place(folder), os.path.realpath(path)
+    while want is not None:
+        if _place(p) == want:
+            return True
+        up = os.path.dirname(p)
+        if up == p:
+            break
+        p = up
+    return False
+
+
+def _written_now(now, removed=False):
+    """None, or why the folder `now` (as folders() gives it) cannot be marked read only now, nor removed: a program of
+    MeteorLink writes where its mark decides, and the mark promises that nothing does (a night that records; a program
+    that said it writes: the per-frame logs of a night being packed, a tool of tools/; a preview kept there).
+    removed: the folder was just taken out of the list; what is written where it was and is read only from now on."""
+    path = now.get("path")
+    if not path:
+        return None   # (its disk is not mounted: nothing writes in it)
+    # the keys of the place: under --base its line is the one of this run until the file marks it read only, and the
+    # one of the file after (folders()), so the line found after the mark is written has another key than `now`
+    keys = [now.get("key")] + (now.get("same") or [])
+
+    def here(p):   # p is written under the mark of this folder: the most precise one that holds p, or p holds it
+        if removed:
+            return _holds(path, p) and read_only(p) is not None
+        f = folder_of(p)
+        return (f is not None and (f["key"] in keys or any(k in keys for k in f.get("same") or []))) or _holds(p, path)
+    if any(here(o) for o in _running_outs()):
+        return "a night running records in this folder: stop it first"
+    who = sorted({what for where, what in writers.living() if where == "?" or here(where)})
+    if who:
+        return "a program of MeteorLink writes in this folder (%s): try again when it has ended" % ", ".join(who)
+    from meteorlink.campaign import camera   # (here: it imports this module)
+    if any(here(i["folder"]) for i in camera.previews() if i.get("folder")):   # (the server was told so: --preview-root)
+        return "the preview of a camera is kept in this folder: stop it first"
+    return None
 
 
 def mounted_ro(mount):
@@ -536,6 +774,7 @@ def mount_known(p=None):
     return (200, {"ok": True, "output": "\n".join(lines)}) if ok_all else (500, {"error": "\n".join(lines)})
 
 
+@_change
 def set_disk(p):
     """POST /api/storage/disk {uuid, automount: bool} (known from now on) or {uuid, forget: true}."""
     uuid = str(p.get("uuid") or "")
@@ -561,6 +800,7 @@ def set_disk(p):
     return 200, {"ok": True}
 
 
+@_change
 def set_folder(p):
     """POST /api/storage/folder {action: add, path} | {action: remove|write|default, key, value}."""
     act = p.get("action")
@@ -581,7 +821,9 @@ def set_folder(p):
         if any(folder_key(f["disk"], f["path"]) == folder_key(disk, sub) for f in F) or \
                 any(f["path"] == path for f in folders() if f["source"] == "file"):
             return 409, {"error": "this folder is already in the list"}
-        w = os.access(path, os.W_OK)
+        # (a folder inside one that is read only is read only until the operator ticks "write" for it: adding it
+        # never opens by itself a part of what was closed)
+        w = os.access(path, os.W_OK) and not read_only(path)
         F.append({"disk": disk, "path": sub, "write": w, "default": w and not any(f["default"] and f["write"] for f in F)})
         if d and not any(k["uuid"] == disk for k in conf["disks"]):   # its disk is known from now on
             conf["disks"].append({"uuid": disk, "label": d["label"], "automount": True})
@@ -591,18 +833,31 @@ def set_folder(p):
     f = next((x for x in F if folder_key(x["disk"], x["path"]) == key), None)
     if not f:
         return 404, {"error": "no such folder in the list" + (" (it comes from --base, for this run only)" if key.startswith("cli:") else "")}
-    now = next((x for x in folders() if x["key"] == key), {})
+    now = next((x for x in folders() if key == x["key"] or key in x["same"]), {})
+    before = None   # the folders as they were, when "write" is unticked or a folder removed: put back if a program
+    # turns out to write
+    # the other lines of the file for the same place (written by hand): what is asked of one is done to all
+    same = [x for x in F if x is not f and folder_key(x["disk"], x["path"]) in [now.get("key")] + (now.get("same") or [])]
     if act == "remove":
-        if now.get("path") and any(_inside(o, now["path"]) for o in _running_outs()):
-            return 409, {"error": "a night running records in this folder: stop it first"}
-        F.remove(f)
+        busy = _written_now(now)   # (removed from inside a folder that is read only, it becomes read only)
+        if busy:
+            return 409, {"error": busy}
+        before = [dict(x) for x in F]
+        for x in [f] + same:
+            F.remove(x)
     elif act == "write":
         v = p.get("value") is True
         if v and now.get("state") == "read-only":
             return 409, {"error": "this folder cannot be written (rights of the folder, or a disk mounted read-only)"}
-        f["write"] = v
-        if not v:
-            f["default"] = False
+        if not v and (f["write"] or any(x["write"] for x in same)):
+            busy = _written_now(now)
+            if busy:
+                return 409, {"error": busy}
+            before = [dict(x) for x in F]
+        for x in [f] + same:
+            x["write"] = v
+            if not v:
+                x["default"] = False
     elif act == "default":
         if not f["write"]:
             return 409, {"error": "Start records only in a folder it may write: tick “write” first"}
@@ -615,6 +870,17 @@ def set_folder(p):
         if nxt:
             nxt["default"] = True
     save(conf)
+    if before is not None:
+        # looked at again now that the mark is written: a program that started meanwhile either said that it writes
+        # before this look, and the mark is taken back, or reads the mark after it and writes nothing
+        try:
+            busy = _written_now(now, removed=True) if act == "remove" else _written_now(now)
+        except Exception as e:   # not known: as if a program wrote there
+            busy = "whether a program writes in this folder cannot be asked (%s: %s)" % (type(e).__name__, e)
+        if busy:
+            F[:] = before
+            save(conf)
+            return 409, {"error": busy}
     return 200, {"ok": True}
 
 
@@ -648,12 +914,18 @@ def make_dir(p):
     if not os.path.isabs(path) or not NAME_RE.match(name) or name in (".", ".."):
         return 400, {"error": "a name without a slash is expected"}
     new = os.path.join(os.path.realpath(path), name)
-    try:
-        os.mkdir(new, 0o755)
-    except FileExistsError:
+    if os.path.lexists(new):
         return 409, {"error": "%s already exists" % new}
-    except OSError as e:
-        return 403, {"error": "%s cannot be made: %s" % (new, e.strerror or e)}
+    with CHANGE:   # (the folder is not marked read only between the look and the making)
+        closed = refusal(new)
+        if closed:
+            return 403, {"error": closed}
+        try:
+            os.mkdir(new, 0o755)
+        except FileExistsError:
+            return 409, {"error": "%s already exists" % new}
+        except OSError as e:
+            return 403, {"error": "%s cannot be made: %s" % (new, e.strerror or e)}
     return 200, {"ok": True, "path": new}
 
 
@@ -666,6 +938,7 @@ def storage(q=None):
             "time_zone": conf.get("site_time_zone") or "", "time_zone_used": used, "night_today": default_night()}
 
 
+@_change
 def set_time_zone(p):
     """POST /api/storage/timezone {tz}: the time zone of the site (a name of the tz database), "" for the one of this
     machine. Only MeteorLink uses it (the names of the nights): the clock and the time zone of the system are left."""

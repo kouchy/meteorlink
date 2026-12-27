@@ -192,7 +192,7 @@ What is checked, and where: [Inside Campaign](campaign-internals.md#what-a-start
 | `GET /api/replay/progress` | `folder` | how far the opening of a night is, while `info` is awaited |
 | `GET /api/replay/frame.png` | `folder`, `g`; the [display settings](#frames-png-or-packed) | frame `g` of the timeline; negative: the newest one (live) |
 | `GET /api/replay/video.mp4` | `folder`, `a`, `b`; the display settings, `x y w h`, `speed`, `ov`; `check=1` | a video of frames `a` to `b` (1500 at most), as an attachment. `scale` is 1 when absent. `x y w h`: a crop (all four); `speed`: 0.05 to 1; `ov`: what is drawn over it, among `gt,fmdt,time`. `check=1`: what it would be, or why it cannot be made. One video at a time (503); refused from another site |
-| `GET /api/gt` | `folder` | the ground truth: the labels, their history, whether undo and redo are possible |
+| `GET /api/gt` | `folder` | the ground truth: the labels, their history, whether undo and redo are possible. `readonly: true` and `note` (why) when the night is in a [folder that is read only](campaign-internals.md#a-folder-that-is-read-only): the four routes that change the labels then answer 403 `{error, readonly: true}` |
 | `GET /api/gt/export` | `folder` | the same as a file for `fmdt-check` (`--gt-path`), as an attachment |
 | `POST /api/gt/save` | `folder`, `entry` | add or change a label. `entry`: `{id?, class, gbeg, gend, xbeg, ybeg, xend, yend, note, links, unlinks, origin, fmdt}`, frames of the timeline |
 | `POST /api/gt/delete` | `folder`, `id` | delete a label |
@@ -259,9 +259,9 @@ milliseconds each step took on the machine (`read`, `disk`, `image`, `pack`).
 | Route | Parameters | What |
 |---|---|---|
 | `GET /api/storage` | | the folders of the nights, the external disks, the time zone of the site, the path of `campaign.toml` |
-| `POST /api/storage/folder` | `action`, then `path` or `key`, `value` | `action=add` with `path` (absolute): one more folder of the nights. `remove`, `write` (with `value`, true or false) or `default`, with the `key` of the folder |
+| `POST /api/storage/folder` | `action`, then `path` or `key`, `value` | `action=add` with `path` (absolute): one more folder of the nights. `remove`, `write` (with `value`, true or false) or `default`, with the `key` of the folder. `write` false and `remove` are refused (409) while a night records in the folder, the preview of a camera is kept in it, or a program that said so writes in it (the packing of the logs, a tool of `tools/`); done to every line of the file for the same place. Every change of `campaign.toml` (this route, `disk`, `timezone`) is refused (409) while the file cannot be read |
 | `POST /api/storage/browse` | `path` | the folder browser: the sub-folders of `path`; none: the places to start from. A `POST` so that only operators walk the disk |
-| `POST /api/storage/mkdir` | `path`, `name` | make a folder |
+| `POST /api/storage/mkdir` | `path`, `name` | make a folder; refused (403) in a folder of the nights that is read only |
 | `POST /api/storage/mount` | `uuid`, `write` | mount an external disk; `write`: for writing even when it was not properly unmounted |
 | `POST /api/storage/unmount` | `uuid` | unmount it; refused (409) while a night records on it |
 | `POST /api/storage/disk` | `uuid`, `automount`; or `uuid`, `forget` | a known disk: mounted by itself, or forgotten |

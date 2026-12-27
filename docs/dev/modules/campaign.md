@@ -109,7 +109,9 @@ page on a command line unchecked: the settings are checked against the manifest 
 (`drivers.check_settings`) and written in a settings file, the FMDT options against `fmdt-detect --help`
 (`presets.check_fmdt_options`). Know a camera: what is camera-specific is in its driver. Open a camera that
 records. Write in a night folder: the driver, FMDT and the runner do. The two files the dashboard writes there are
-`recording`'s: the ground truth, and `trajectories.json` in the folder of a finished FMDT run.
+`recording`'s: the ground truth, and `trajectories.json` in the folder of a finished FMDT run. Write anything in a
+[folder of the nights that is read only](../campaign-internals.md#a-folder-that-is-read-only): `disks.read_only(path)`
+is asked before each write.
 
 ## The main modules
 

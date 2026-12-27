@@ -104,7 +104,14 @@ only two things there, both by Campaign: the ground truth (`ground_truth/`), and
 run, the tracks read once from its per-frame logs. The recorded frames are never changed; the tools a person runs
 (`tools/`) are apart. A reader opens files for reading only; the Catalog writes only in its own folder.
 `dev/test_catalog.py` checks that the data folder is byte-identical after a walk through every address of the
-Catalog; Campaign has no such test yet.
+Catalog.
+
+**A folder of the nights that is read only is never written.** The operator marks it in Machine → Disks and folders
+(*write* not ticked). Every program of MeteorLink asks one question before it writes, creates or removes anything in
+a night, `disks.read_only(path)` (through `host.read_only` in `recording`), each time, never from a value kept: the
+Viewer for the labels and the trajectories, the page for a new folder, the night runner at each of its starts, the
+tools of `tools/`. [How it is done](campaign-internals.md#a-folder-that-is-read-only). `dev/test_readonly.py` checks,
+for each of them, that the tree of such a folder is byte-identical before and after.
 
 **Generic code.** No disk name, night, user or path is written in the code: they come from the command line, the
 configuration or the files of the night.

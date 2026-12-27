@@ -6,7 +6,7 @@ import {rList, rListSel} from './list.js';
 import {rLoadInfo} from './load.js';
 import {rMeteorNav} from './navigate.js';
 import {rPause, rSeek} from './overlays.js';
-import {R, rDet, rDetected, rExpected, rFps, rReadOnly, rRecorded, rSrcKey, rTotal, rWhere, utcStr} from './source.js';
+import {R, rDet, rDetected, rExpected, rFixedRO, rFps, rReadOnly, rRecorded, rSrcKey, rTotal, rWhere, utcStr} from './source.js';
 
 // ---- ground truth: labels made by hand (bottom lane of the timeline)
 // ONE colour per kind of object, used everywhere (image, timeline, list, legend, aiming cursor):
@@ -112,7 +112,13 @@ export async function gtLoad() {
   if (!R.src || R.src.kind === 'preview') { GT.data = null; gtBar(); return; }
   const key = rSrcValue(), r = await gtApi('/api/gt?' + new URLSearchParams(gtQ()));
   if (key !== rSrcValue() || GT.busy) return;
-  if (r.error) { if (!r.offline && GT.err !== r.error) notify('error', 'Ground truth not available: ' + r.error); GT.err = r.error; GT.data = null; GT.raw = ''; gtBar(); return; }
+  if (r.error) {
+    if (!r.offline && GT.err !== r.error) notify('error', 'Ground truth not available: ' + r.error);
+    const was = rReadOnly();
+    GT.err = r.error; GT.data = null; GT.raw = '';
+    if (rReadOnly() !== was) up.srcChanged();   // (not known to be read only any more: the proposal follows, as in gtSet)
+    gtBar(); return;
+  }
   GT.err = null;
   const raw = JSON.stringify(r);
   if (raw !== GT.raw) gtSet(r);
@@ -122,7 +128,12 @@ function gtSet(r, id, near) {
     GT.absentSaid = rSrcKey() + ':' + r.absent;
     notify('warn', `${r.absent} label${r.absent === 1 ? '' : 's'} of the ground truth cannot be shown: ${rReadOnly() ? 'the frames they are on are not in these recordings.' : 'the frames they are on are not in this folder (night being copied or compressed, or segments missing). They stay in the file.'}`, 20000);
   }
+  const was = rReadOnly();
   GT.data = r; GT.raw = JSON.stringify(r);
+  if (rReadOnly() !== was) {   // the folder of the night was marked read only, or opened again (Machine > Disks and folders)
+    if (!was) { GT.arm = null; GT.draft = null; GT.undo = []; GT.redo = []; }
+    up.srcChanged();   // (the proposal: compared with a ground truth that can be changed only)
+  }
   const want = id || (GT.sel && GT.sel.id), at = near != null ? near : (GT.sel ? GT.sel.gbeg : 0);
   GT.sel = want ? r.entries.filter(e => e.id === want).sort((a, b) => Math.abs(a.gbeg - at) - Math.abs(b.gbeg - at))[0] || null : null;
   if (!GT.sel) GT.arm = null;
@@ -142,7 +153,10 @@ export function gtSelectTrack(t) {   // a marker of FMDT: its label if it has on
 const GT_WINDOW = 10;
 function gtDid(seq, g) { if (seq == null) return; GT.undo.push({seq, g}); if (GT.undo.length > GT_WINDOW) GT.undo.shift(); GT.redo = []; }
 export async function gtSave(e, near) {
-  if (rReadOnly()) return null;   // a ground truth shown, not changed (MeteorLink Catalog)
+  if (rReadOnly()) {   // a ground truth shown, not changed (MeteorLink Catalog; a night in a folder that is read only)
+    if (!rFixedRO()) { GT.raw = ''; gtLoad(); }   // (marked while a label was being moved: shown again as it is kept)
+    return null;
+  }
   const d = gtDraft(e); if (d != null) e = {...e, note: d};
   GT.busy = true;
   try {
@@ -306,7 +320,9 @@ export function gtBar() {
 // The ground truth shown, not changed: what each label is, where it starts and ends, which FMDT tracks are the same object.
 function gtBarRO(D) {
   const ed = $('#gt_edit'), e = GT.sel, t = GT.trk, I = n => `<ui-icon name="${n}" size="sm"></ui-icon>`, X = I('x');
-  $('#gt_file').textContent = D.note || 'the ground truth published with these recordings';
+  // a published ground truth: what it is. A night in a folder that is read only: its files as always, and why its
+  // labels are not changed where the operator looks (under the panel, in the tip of each button that is off)
+  $('#gt_file').textContent = rFixedRO() ? D.note || 'the ground truth published with these recordings' : D.file + (D.backup ? '\ncopy: ' + D.backup : '');
   const RS = gtStats(), rvAll = RS.tp + RS.fp + RS.pieces + RS.un, rvDone = rvAll - RS.un;
   $('#gt_review').innerHTML = !rvAll ? '' : `<div class="rvline"><div class="rvbar${RS.un ? '' : ' done'}" title="${rvDone} of the ${rvAll} meteors detected by ${rDet()} have a label"><i style="width:${(100 * rvDone / rvAll).toFixed(1)}%"></i></div>
     <span class="rvtxt"><b>${rvDone}</b> / ${rvAll} ${rDet()} meteors labelled · ${RS.labels} label${RS.labels === 1 ? '' : 's'}</span></div>`;
@@ -330,7 +346,7 @@ function gtBarRO(D) {
       `<div class="gtsec note">${rDet()} detected this ${esc(t.type)}; the ground truth has no label for it.</div></div>`;
     $('#gt_close').onclick = () => { GT.trk = null; gtBar(); };
   } else ed.innerHTML = '<div class="gtempty"><ui-icon name="crosshair"></ui-icon><span>Click a marker of the timeline, or an object in the image, to see what it is.</span></div>';
-  $('#gt_hint').innerHTML = '';
+  $('#gt_hint').innerHTML = rFixedRO() || !D.note ? '' : `<span class="lvl warn">${esc(D.note.charAt(0).toUpperCase() + D.note.slice(1))}.</span>`;
   $('#r_img').style.cursor = '';
 }
 // square (the start of an object) or ring + tiny centre dot, in the colour of the object being placed (black outline: seen on any sky)
@@ -364,9 +380,10 @@ export function rActions() {   // buttons of the player and of the ground truth 
   const I = R.info, none = !R.src ? 'pick a source first' : !I || !rTotal() ? 'no frame recorded yet' : '';
   ['#r_back', '#r_play', '#r_fwd'].forEach(k => setDis(k, none));
   rMeteorNav();
-  setDis('#gt_add', none || (NET.down ? 'no answer from ' + NET.server : ''));
-  setDis('#gt_undo', GT.data && GT.data.can_undo ? '' : 'nothing to undo');
-  setDis('#gt_redo', GT.redo.length ? '' : 'nothing to redo');
+  const ro = rReadOnly() && !rFixedRO() ? 'this night is read only (Machine > Disks and folders)' : '';   // (a published one: no such button)
+  setDis('#gt_add', none || ro || (NET.down ? 'no answer from ' + NET.server : ''));
+  setDis('#gt_undo', ro || (GT.data && GT.data.can_undo ? '' : 'nothing to undo'));
+  setDis('#gt_redo', ro || (GT.redo.length ? '' : 'nothing to redo'));
   const pts = gtEntries().filter(e => e.xbeg != null && e.xend != null);
   setDis('#gt_export', !gtEntries().length ? 'no label yet' : !pts.length ? 'no label has its two points yet' : '');
   const lg = (c, on) => document.querySelectorAll('#r_legend .' + c).forEach(e => e.style.display = on ? '' : 'none');
