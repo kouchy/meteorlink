@@ -237,6 +237,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- **Start, Duration**: the section is as high with *Multiple nights* as with *Single night*. The row of *Multiple
+  nights* kept a gap under it, because the hidden row of *Single night* follows it.
 - **Multiple nights**, four cases of a schedule left alone for long:
     - a camera driver that ended by itself with status 0 in the middle of the night (the end of its input) closed the
       evening: the night is now started again until dawn, as one that failed. `run.json` says how a night finished
