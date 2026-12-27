@@ -380,7 +380,10 @@ question by `segz`, `logz` and `night.py`). Such a program holds a lock on a fil
 it ends. The order makes it safe without a lock shared by all: a writer **says** that it writes, **then asks** whether
 its folder is read only; Campaign **writes** the mark, **then looks** for writers, and takes the mark back when it
 finds one. Whatever the order of the two, one sees the other. The runner waits, at its end, for the packing it hands
-over to have said so. A program that cannot say so (the disk of the state folder is full) is told, and goes on: its
+over to have said so (two minutes at most). When that packing is a unit of its own (`systemd-run --user`), the runner
+gives it its `HOME` and its `XDG_CONFIG_HOME` (`nightrun.Runner.unit_env`): a unit starts with the environment of the
+user manager, not with the one of the runner, and the packing must say that it writes where the runner looks, and
+read the same file of the folders. A program that cannot say so (the disk of the state folder is full) is told, and goes on: its
 own look at the mark is then all that protects the folder.
 
 The server itself says nothing in that list: it would say it for ever. Its own writes (a label, the trajectories of

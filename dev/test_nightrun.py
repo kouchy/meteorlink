@@ -123,8 +123,10 @@ def setup(tmp, **plan):
 def start(state, env=None, runner=None, clock=None):
     """clock: the runner goes by a clock of its own, away from the real one by the seconds written in this file."""
     # (never the folders of the nights of this machine, which the runner asks whether its folder is read only, nor its
-    # state folder, where the packing of the logs says that it writes)
+    # state folder, where the packing of the logs says that it writes; nor its systemd, when the tests are themselves
+    # run in a unit: a runner that hands its packing to a unit is given a stand-in, test_pack_handed_to_a_unit)
     e = dict(os.environ, XDG_CONFIG_HOME=os.path.join(state, "no_config"), HOME=os.path.join(state, "home"))
+    e.pop("INVOCATION_ID", None)
     e.update(env or {})
     e["PYTHONPATH"] = ROOT
     if clock:
@@ -759,37 +761,57 @@ def test_reboot(tmp):
 
 
 FAKE_SYSTEMD_RUN = r'''#!/usr/bin/env python3
-# systemd-run --user ... -E K=V ... -- CMD...: records its arguments, runs CMD apart (as a transient unit would)
+# systemd-run --user ... -E K=V ... -- CMD...: records its arguments, runs CMD apart as a transient unit would: in the
+# environment of the user manager (its own home), never in the one of who asks, plus the -E variables
 import json, os, subprocess, sys
 a = sys.argv[1:]
 open(os.environ["FAKE_SYSTEMD_RUN_LOG"], "a").write(json.dumps(a) + "\n")
 i = a.index("--")
-env = dict(os.environ)
+env = {"HOME": os.environ["FAKE_MANAGER_HOME"], "PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8"}
 for k, v in zip(a, a[1:i]):
     if k == "-E":
         env[v.split("=", 1)[0]] = v.split("=", 1)[1]
-subprocess.Popen(a[i + 1:], env=env, start_new_session=True, stdin=subprocess.DEVNULL)
+p = subprocess.Popen(a[i + 1:], env=env, start_new_session=True, stdin=subprocess.DEVNULL, cwd="/")
+open(os.path.join(os.environ["FAKE_MANAGER_HOME"], a[a.index("--unit") + 1] + ".pid"), "w").write(str(p.pid))
+'''
+FAKE_SYSTEMCTL = r'''#!/bin/sh
+# systemctl --user is-active --quiet UNIT: whether the command the stand-in of systemd-run started still runs
+echo "$*" >> "$FAKE_MANAGER_HOME/systemctl.txt"
+[ "$1 $2" = "--user is-active" ] && kill -0 "$(cat "$FAKE_MANAGER_HOME/$4.pid" 2>/dev/null)" 2>/dev/null && exit 0
+exit 3
 '''
 
 
 def test_pack_handed_to_a_unit(tmp):
     """Under systemd (INVOCATION_ID), the runs left at the end go to systemd-run: a unit of their own, its output in
-    night_runner.log (a night folder with a space in its path)."""
-    bin_dir = os.path.join(tmp, "bin")
+    night_runner.log (a night folder with a space in its path). A unit starts with the environment of the user
+    manager: it is given where the state and the configuration of the runner are, so that the packing says that it
+    writes where the runner looks, and the runner does not wait for a packing it cannot see."""
+    bin_dir, manager = os.path.join(tmp, "bin"), os.path.join(tmp, "home of the user manager")
     os.makedirs(bin_dir)
-    with open(os.path.join(bin_dir, "systemd-run"), "w") as f:
-        f.write(FAKE_SYSTEMD_RUN)
-    os.chmod(os.path.join(bin_dir, "systemd-run"), 0o755)
+    os.makedirs(manager)
+    for name, text in (("systemd-run", FAKE_SYSTEMD_RUN), ("systemctl", FAKE_SYSTEMCTL)):
+        with open(os.path.join(bin_dir, name), "w") as f:
+            f.write(text)
+        os.chmod(os.path.join(bin_dir, name), 0o755)
     state, out, _ = setup(os.path.join(tmp, "HDD Backup"), until=until_in(4))
     calls = os.path.join(tmp, "calls.jsonl")
-    pr = start(state, env={"INVOCATION_ID": "x", "PATH": bin_dir + os.pathsep + os.environ["PATH"], "FAKE_SYSTEMD_RUN_LOG": calls})
+    pr = start(state, env={"INVOCATION_ID": "x", "PATH": bin_dir + os.pathsep + os.environ["PATH"], "FAKE_SYSTEMD_RUN_LOG": calls,
+                           "FAKE_MANAGER_HOME": manager})
     assert pr.wait(30) == 0 and run_of(state)["status"] == "finished"
     a = json.loads(open(calls).read().splitlines()[0])
     assert a[:4] == ["--user", "--collect", "--quiet", "--unit"] and a[4].startswith("meteorlink-pack-") and "Nice=15" in a, a
+    given = dict(v.split("=", 1) for k, v in zip(a, a[1:a.index("--")]) if k == "-E")
+    assert given.get("HOME") == os.path.join(state, "home") and given.get("XDG_CONFIG_HOME") == os.path.join(state, "no_config"), given
     log = os.path.join(out, "acquisition", "night_runner.log")
     wait_for(lambda: "verified" in open(log).read(), what="packed by the unit, its output in night_runner.log")
     run1 = os.path.join(out, "fmdt", "live", run_of(state)["launch"] + "_run_1", "frame_logs.logz")
     assert os.path.exists(run1)
+    # (systemctl.txt: there when the runner asked whether the unit lives, which it does not when the packing had
+    # said that it writes already)
+    left = sorted(set(os.listdir(manager)) - {a[4] + ".pid", "systemctl.txt"})
+    assert left == [], "the packing kept its state in the home of the user manager, where the runner does not look: %s" % left
+    assert os.path.isdir(os.path.join(state, "home", ".local", "state", "meteorlink", "writers")), "the packing never said that it writes"
 
 
 def test_force_stop(tmp):

@@ -523,6 +523,19 @@ class Runner:
         return {k: str(c[n]) for k, n in (("METEORLINK_CAMPAIGN_CONFIG", "config"), ("METEORLINK_CAMPAIGN_BASE", "base"))
                 if c.get(n)}
 
+    def unit_env(self):
+        """What a unit started for this runner is given of its environment: a unit starts with the environment of the
+        user manager, never with the one of who asks for it. folders_env(), and where the state and the configuration
+        of the user are (HOME, XDG_CONFIG_HOME): the packing says that it writes where this runner looks for it
+        (recording/writers.py), and asks the same folders of the nights. Without them, a runner whose own are not
+        those of the user manager would wait PACK_SAID_S for a packing it cannot see. XDG_CONFIG_HOME is given even
+        when this runner has none: the user manager may have one of its own."""
+        e = {"XDG_CONFIG_HOME": os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")}
+        if os.environ.get("HOME"):
+            e["HOME"] = os.environ["HOME"]
+        e.update(self.folders_env())
+        return e
+
     def read_only_out(self):
         """None, or why nothing is to be written in the folder of the night: it is in a folder of the nights that is
         read only (Machine > Disks and folders). Asked at each start of this runner, a resume too: the mark may have
@@ -1125,7 +1138,7 @@ class Runner:
             unit = "meteorlink-pack-%s%s" % (self.rid + "-" if self.rid else "", self.run.get("launch") or utc_tag())
             busy = cores.claims(self.state_dir)   # another camera still records on a core of its own
             stay = ["-p", "CPUAffinity=" + " ".join(map(str, sorted(cores.others(self.state_dir))))] if busy else []
-            more = [x for k, v in self.folders_env().items() for x in ("-E", "%s=%s" % (k, v))]
+            more = [x for k, v in self.unit_env().items() for x in ("-E", "%s=%s" % (k, v))]
             r = subprocess.run(["systemd-run", "--user", "--collect", "--quiet", "--unit", unit, *stay, "-p", "Nice=15",
                                 "-p", "IOSchedulingClass=idle", "-E", "MLPACK_LOG=" + log, *more, "--",
                                 "/bin/sh", "-c", 'exec "$@" >> "$MLPACK_LOG" 2>&1', "sh"] + cmd,
