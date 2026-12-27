@@ -45,18 +45,47 @@ jobs:
           python dev/check_page.py
           python -m pyflakes campaign.py catalog.py nightrun.py tools meteorlink drivers dev
       - name: Test suites
+        shell: bash
         run: |
+          # Every suite runs, whatever the ones before did. The last lines a failed suite printed about its failures
+          # are said again as an error of the run and in its summary: read on the page of the run, without the log.
           failed=""
-          for t in dev/test_*.py; do
-            echo "::group::$t"
-            python -B "$t" || failed="$failed $t"
+          suite() {   # suite NAME COMMAND...
+            local out="$RUNNER_TEMP/$(basename "$1").out" msg rc=0 shown   # (a file of its own: nothing left by another suite writes in it)
+            echo "::group::$1"
+            : > "$out"
+            tail -n +1 -f "$out" &   # printed as it comes; to a file, not a pipe: a program a suite left behind holds nothing
+            shown=$!
+            "${@:2}" > "$out" 2>&1 || rc=$?
+            sleep 0.5
+            kill "$shown" 2>/dev/null || true
+            wait "$shown" 2>/dev/null || true
+            echo   # (a last line cut short, or without its end: the group is closed on a line of its own)
             echo "::endgroup::"
-          done
-          echo "::group::dev/test_install.sh"
-          bash dev/test_install.sh || failed="$failed dev/test_install.sh"
-          echo "::endgroup::"
-          echo "::group::dev/test_layer.mjs"
-          node dev/test_layer.mjs || failed="$failed dev/test_layer.mjs"
-          echo "::endgroup::"
-          if [ -n "$failed" ]; then echo "FAILED:$failed"; exit 1; fi
+            [ "$rc" != 0 ] || return 0
+            failed="$failed $1"
+            # the lines that say what failed, each with the three after it (the value seen, the place in the code)
+            msg=$(grep -avE '^[[:space:]]*ok([[:space:]]|$)' "$out" | grep -aE -A 3 'FAIL|Traceback|Error|Expired|Exception|assert|not ok' |
+                  grep -av '^--$' | tail -n 30 | cut -c1-300 | tail -c 3900) || true
+            [ -n "$msg" ] || msg=$(tail -n 30 "$out" | cut -c1-300 | tail -c 3900)
+            [ -n "$msg" ] || msg="(it printed nothing)"
+            { echo "### $1 failed (exit status $rc)"; echo '```'; echo "$msg"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            msg="${msg//'%'/%25}"; msg="${msg//$'\r'/%0D}"; msg="${msg//$'\n'/%0A}"   # (one workflow command: one line)
+            echo "::error title=$1 failed (exit status $rc)::$msg"   # (137, 139: killed, by the system or by a fault)
+          }
+          for t in dev/test_*.py; do suite "$t" python -u -B "$t"; done   # (-u: its lines in the order they were written)
+          suite dev/test_install.sh bash dev/test_install.sh
+          suite dev/test_layer.mjs node dev/test_layer.mjs
+          if [ -n "$failed" ]; then
+            set +e +o pipefail   # (what follows describes the machine, for a failure that is seen on no other one)
+            m="failed:$failed%0Apython $(python -c 'import platform; print(platform.python_version(), platform.machine())'), kernel $(uname -r), $(nproc) processors"
+            m="$m, $(ffmpeg -version 2>&1 | head -n 1 | cut -c1-40), node $(node --version 2>&1 | head -n 1)"
+            m="$m%0Ain a systemd unit: $([ -n "${INVOCATION_ID:-}" ] && echo yes || echo no), runtime folder: ${XDG_RUNTIME_DIR:-none}"
+            m="$m, user systemd: $(systemctl --user is-system-running 2>&1 | head -n 1 | cut -c1-80)"
+            m="$m%0Achrony: $(chronyc tracking 2>&1 | grep -iE 'leap status|not found|cannot' | head -n 1 | cut -c1-80)"
+            m="$m%0Adisks (name, removable, hotplug, transport, mount point): $(lsblk -n -o NAME,RM,HOTPLUG,TRAN,MOUNTPOINT 2>&1 | grep -v '^loop' | tr -s ' ' | tr '\n' ';' | cut -c1-500)"
+            echo "::notice title=The machine of this run::$m"
+            echo "FAILED:$failed"
+            exit 1
+          fi
           echo "every suite passed"

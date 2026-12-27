@@ -116,7 +116,9 @@ On GitHub, `.github/workflows/tests.yml` runs the two static checks and pyflakes
 `dev/test_*.py`, `dev/test_install.sh` and `dev/test_layer.mjs` on each push and pull request, except when only the
 documentation changed (`docs/`, `*.md`, `zensical.toml`, `requirements-docs.txt`): on Ubuntu, with ffmpeg,
 Node.js and the zstd library (for the C module), on Python 3.11 (the oldest the code is written for) and 3.14 (the
-one of the field machine). Run those of what you changed before you push.
+one of the field machine). Run those of what you changed before you push. Every suite runs, whatever the ones
+before did; the last lines a failed suite printed about its failures are said again as an error on the page of the
+run, and in its summary: no need to open the log to know which check failed.
 
 ## Static checks
 
