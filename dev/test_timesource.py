@@ -295,6 +295,17 @@ def test_reader():
                      ({"mode": "internet", "followed": {"kind": "ntp", "name": "x"}}, True), ({"mode": "gps", "followed": None}, False),
                      ({"mode": "both", "followed": None}, None)):
         check("chosen %s, followed %s -> %s" % (st["mode"], st["followed"] and st["followed"]["kind"], want), timesource.follows_choice(st) is want)
+    cc = timesource.choice_check
+    check("the configuration, manual chosen and chrony follows nothing: good, nothing to fix",
+          cc("manual", 0, "00000000 ()", None)[:2] == (True, "chosen: Manual (the clock is set by hand); chrony follows no source"), cc("manual", 0, "00000000 ()", None))
+    check("... chrony still goes by a source: not good, choose Manual again", cc("manual", 0, "C0000207 (192.0.2.7)", "192.0.2.7")[0] is False
+          and "still goes by 192.0.2.7" in cc("manual", 0, "C0000207 (192.0.2.7)", "192.0.2.7")[1] and "choose Manual again" in cc("manual", 0, "", "x")[2])
+    check("... chrony does not answer: nothing follows a source", cc("manual", 1, "", None)[:2] == (True, "chosen: Manual (the clock is set by hand); chrony does not answer"))
+    check("the configuration, GPS chosen: good on the GPS only", cc("gps", 0, "47505300 (GPS)", "GPS")[0] is True and cc("gps", 0, "C0000207 (192.0.2.7)", "192.0.2.7")[0] is False
+          and cc("gps", 0, "47505300 (GPS)", "GPS")[1] == "chosen: GPS; chrony reference: 47505300 (GPS)")
+    check("the configuration, Internet chosen: good on a server, not on the GPS, not on nothing", cc("internet", 0, "C0000207 (192.0.2.7)", "192.0.2.7")[0] is True
+          and cc("internet", 0, "47505300 (GPS)", "GPS")[0] is False and cc("internet", 0, "00000000 ()", None)[0] is False and cc("internet", 1, "", None)[0] is False)
+    check("the configuration, no single source chosen: not good", cc("both", 0, "47505300 (GPS)", "GPS")[0] is False and cc("none", 0, "00000000 ()", None)[0] is False)
     c, o = timesource.change({"mode": "auto"})
     check("the server refuses a mode that does not exist", c == 400)
     c, o = timesource.change({"mode": "internet", "servers": ["a;b"]})
@@ -1173,8 +1184,8 @@ def test_trust():
     check("a duration in a few words", [timesource.span(x) for x in (45, 600, -600, 7200, 3 * 86400)] == ["45 s", "10 min", "10 min", "2 h", "3 days"])
     h = [timesource.how_set(dict(at=1798311501.0, by=by, **kw)) for by, kw in (("device", {"uncertainty_s": 0.0123}), ("typed", {"uncertainty_s": 0.502}),
                                                                            ("chrony", {"source": "GPS", "uncertainty_s": 0.1}), ("chrony", {}))]
-    check("a setting in a few words: when, how, how sure", h == ["2026-12-26 18:58:21 UTC, from the clock of a device, to within 0.0123 s",
-          "2026-12-26 18:58:21 UTC, typed from a watch, to within 0.502 s", "2026-12-26 18:58:21 UTC, as chrony left it (it followed GPS), to within 0.1 s",
+    check("a setting in a few words: when, how, how sure", h == ["2026-12-26 18:58:21 UTC, from the clock of a device, to within 0.0123 s of that device",
+          "2026-12-26 18:58:21 UTC, typed from a watch, to within 0.502 s of that watch", "2026-12-26 18:58:21 UTC, as chrony left it (it followed GPS), to within 0.1 s",
           "2026-12-26 18:58:21 UTC, as chrony left it"], h)
     e = {"at": 1798311501.0, "by": "typed", "uncertainty_s": 0.5}
     m = {"valid": True, "why": None, "set": e, "age_s": 7300.0, "old": False, "watched": None, "rtc_ok": True}
@@ -1192,7 +1203,7 @@ def test_trust():
     a = timesource.hand_alerts(dict(m, watched=dict(w, offset_s=4.0)), True)
     check("... ahead, during a night: said so", "is 4.0 s ahead of 192.0.2.7" in a[0][1] and "not during a night" in a[0][1], a)
     check("before a night, a clock set by hand that can be trusted: ok, when and how it was set", timesource.hand_check(m) == (
-        "ok", "manual time source: set 2 h ago (2026-12-26 18:58:21 UTC, typed from a watch, to within 0.5 s)"), timesource.hand_check(m))
+        "ok", "manual time source: set 2 h ago (2026-12-26 18:58:21 UTC, typed from a watch, to within 0.5 s of that watch)"), timesource.hand_check(m))
     c = [timesource.hand_check(dict(m, old=True)), timesource.hand_check(dict(m, watched=w)), timesource.hand_check(m, gps_here=True),
          timesource.hand_check(dict(m, old=True, watched=w), gps_here=True)]
     check("... a warning when it is old, seen far, or a GPS could be followed (said only when nothing else is)", [x[0] for x in c] == ["warn"] * 4
@@ -1412,7 +1423,8 @@ def test_demo():
             real = timesource.state(f.etc, note=f.note)
             said = demo.timesource_state(w, now)
             check("the same keys as the dashboard, a source followed", shape(said) == shape(real) and said["mode"] == "gps"
-                  and said["can_set"] is False and said["why_not_set"] == timesource.NOT_MANUAL,
+                  and said["can_set"] is False and said["why_not_set"] == timesource.NOT_MANUAL
+                  and real["clock"]["watched"] is None and said["clock"]["watched"] is None and real["clock"]["far"] is False,
                   sorted(set(said) ^ set(real)) or (shape(said), shape(real)))
             c, said = demo.timesource_change(w, now, {"mode": "manual", "servers": None})
             f.sources, f.track = WATCHED, track("C0000207", "192.0.2.7", "Normal")   # (chrony still goes by the last source it had)
@@ -1421,6 +1433,16 @@ def test_demo():
                   and real["clock"]["valid"] is True and said["followed"] is None and shape(said["clock"]["set"]) == shape(real["clock"]["set"])
                   and said["clock"]["set"]["by"] == "chrony" and said["clock"]["history"] == [said["clock"]["set"]] and said["can_set"] is True,
                   (c, c2, sorted(set(said) ^ set(real)), shape(said["clock"]), shape(real["clock"])))
+            seen = timesource.watched(WATCHED)
+            check("... and both say what the best source that is only watched sees of the clock set by hand, and that it is not far",
+                  seen["name"] == "192.0.2.7" and real["clock"]["watched"] == seen and real["clock"]["far"] is False
+                  and real["clock"]["far_s"] == timesource.WATCH_OFF_S and said["clock"]["far"] is False and said["clock"]["far_s"] == timesource.WATCH_OFF_S
+                  and abs(said["clock"]["watched"]["offset_s"]) < 0.01, (real["clock"], said["clock"]))
+            f.sources = "^,?,192.0.2.7,2,6,377,14,-2.063,-2.063,0.0131\n"
+            far = timesource.state(f.etc, note=f.note)["clock"]
+            f.sources = WATCHED
+            check("... a source that is only watched and sees the clock 2 s behind: far, although the clock can be trusted to its setting",
+                  far["valid"] is True and far["far"] is True and far["watched"]["offset_s"] == -2.063, far)
             said, real = demo.machine_clock(w, now), timesource.clock_now()
             check("the clock of the machine: the same keys, a token", shape(said) == shape(real) and said["utc"] == now and isinstance(said["token"], str), said)
             cut = demo.demo_powercut(w, now)

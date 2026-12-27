@@ -237,6 +237,20 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- **Machine, Time, clock set by hand**: the section said *The clock can be trusted … to within 3 ms* after a setting
+  from a device whose own clock was 2 s late, while Monitor warned that a watched source saw the clock 2 s away.
+  It now says how far the best source that is only watched sees the clock, and turns orange beyond 1 second (*The
+  clock is set, but a source says another time*). Beside *This device* it says the same of the clock of the device,
+  and *Set to the time of this device* asks before it copies a clock that such a source contradicts. How sure a
+  setting is reads *to within 3 ms of that device* (or *of that watch*), in the section, the checks before a night
+  and the log of the night: it is how well the clock was copied, not how right the device was.
+- **Machine, Time**: the question of a time typed from a watch gives the time of the machine to the hundredth when
+  the move is under a minute (*10:04:59.94*, not *10:04:59* for a move of 2.06 s); the field of the watch is greyed
+  with its button during a night; right after a setting, the line *Internet* says that chrony measures the servers
+  again instead of *no server answers (no Internet?)*.
+- **Machine, Machine configuration**: with the manual time source, the line *Clock on the chosen source* was a
+  warning that asked to choose a source. It is good while chrony follows nothing, and says *chrony still goes by …*
+  when it does not. With *Internet* chosen, the line is no longer good when chrony follows nothing at all.
 - **Machine, Network**: the table of the interfaces no longer goes past the right edge of its section in a window
   of medium width. When room is short, the marks *Internet* and *you* go under the name of the interface and the
   buttons one under the other; an address is no longer cut in the middle (`10.42.` above `0.1/24`). With a large

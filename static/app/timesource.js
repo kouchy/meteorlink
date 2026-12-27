@@ -34,7 +34,10 @@ function span(s, fine) {   // a length of time in words: 4 ms, 0.21 s, 3 min 12 
 const ms = s => s == null ? '—' : (s >= 0 ? '+' : '−') + (Math.abs(s) < 1 ? num(Math.abs(s) * 1000, Math.abs(s) < 0.01 ? 2 : 1) + ' ms' : span(s, true));
 const pm = s => s == null ? '' : ' (± ' + (s < 1 ? num(s * 1000, s < 0.01 ? 2 : 1) + ' ms' : span(s)) + ')';
 const utc = t => { const d = new Date(t * 1000); return isNaN(d) ? '—' : d.toISOString().slice(0, 19).replace('T', ' '); };   // seconds -> 2026-12-13 21:45:00
+const utcFine = t => { const d = new Date(Math.round(t * 100) * 10); return isNaN(d) ? '—' : d.toISOString().slice(0, 22).replace('T', ' '); };   // ... to the hundredth: 21:44:59.94
 const cap = x => x ? x[0].toUpperCase() + x.slice(1) : '';
+// how far a clock is from a source, in words. d: the clock minus the source, e: how sure that is
+const tsOff = (d, e) => Math.abs(d) <= e ? 'at' : `${span(d, true)} ${d > 0 ? 'ahead of' : 'behind'}`;
 function typedUtc(text) {   // "2026-12-13 21:45:00" (UTC) -> seconds, null when it is not a time
   const m = /^(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d)(?::(\d\d))?$/.exec(text.trim());
   if (!m) return null;
@@ -61,7 +64,10 @@ export async function tsLoad() {
 }
 
 function tsTake(r) {   // a state of the server: drawn again when something else than the age of the setting changed
-  const key = JSON.stringify(r, (k, v) => k === 'age_s' ? undefined : v);
+  const fresh = !!(r.clock && r.clock.set && r.clock.age_s < 120);   // (but for what the lines say of a setting just made)
+  const key = JSON.stringify([fresh, r], (k, v) => k === 'age_s' ? undefined : v);
+  const at = s => s && s.clock && s.clock.set ? s.clock.set.at : null;
+  if (at(TS.st) !== at(r)) TS.m = null;   // the clock was set, maybe from another page: a measure of before says nothing of it
   TS.st = r;
   if (key !== TS.key) { TS.key = key; tsRender(); }
   else if (r.mode === 'manual') { tsSetText(); tsRun(); }   // ("set 3 min ago" moves by itself; the clocks stopped when the tab was left)
@@ -85,6 +91,7 @@ function tsRender() {
     : 'gives no time now (no reception)';
   const best = n.sources.filter(x => x.reachable).sort((a, b) => a.error_s - b.error_s)[0];
   const netTxt = (n.reachable ? `${n.reachable} server(s) answer; the best: ${esc(best.name)}, offset ${ms(best.offset_s)}${pm(best.error_s)}`
+    : s.mode === 'manual' && s.clock.set && s.clock.age_s < 120 ? 'no server answers yet: chrony measures them again after a setting of the clock (it takes up to a minute)'
     : 'no server answers (no Internet?)')
     + (s.dhcp.length ? `<br><span class="note">Given by the network (DHCP), ${s.dhcp_selectable ? 'could be followed' : 'only watched'}: <span class="mono">${esc(s.dhcp.map(d => d.name).join(', '))}</span></span>` : '');
   const row = (cls, icon, name, txt, kind, label) => `<tr class="${cls}"><td class="ic"><ui-icon name="${icon}"></ui-icon></td>
@@ -133,7 +140,7 @@ function tsManual() {
   $('#tsHistT').innerHTML = '<tr><th>When (UTC)</th><th>How</th><th>Moved by</th><th>To within</th></tr>' + h.slice().reverse().map(e =>
     `<tr><td class="mono">${utc(e.at)}</td><td>${tsHow(e)}</td><td>${typeof e.moved_s === 'number' ? (e.moved_s >= 0 ? '+' : '−') + span(e.moved_s, true) : '—'}</td>
      <td>${typeof e.uncertainty_s === 'number' ? '± ' + span(e.uncertainty_s) : '—'}</td></tr>`).join('');
-  ['#tsSetDev', '#tsSetTyped'].forEach(b => setDis(b, s.can_set ? '' : s.why_not_set));
+  ['#tsSetDev', '#tsTyped', '#tsSetTyped'].forEach(b => setDis(b, s.can_set ? '' : s.why_not_set));
   tsShow();
   tsRun();
 }
@@ -143,12 +150,20 @@ function tsRun() { if (!TS.tick) TS.tick = setInterval(tsClocks, 100); tsClocks(
 const tsHow = e => e.by === 'device' ? 'from the clock of a device' : e.by === 'typed' ? 'typed from a watch'
   : 'as chrony left it' + (e.source ? ` (it followed ${esc(e.source)})` : '');
 
-function tsSetText() {   // what the clock is worth: set when and how, or what is wrong
-  const c = TS.st.clock, e = c.set;
-  const last = e ? `${utc(e.at)} UTC, ${tsHow(e)}${typeof e.uncertainty_s === 'number' ? ', to within ' + span(e.uncertainty_s) : ''}` : '';
+// how sure a setting is: how well the clock was copied from that device or that watch, not how right they were
+const tsSure = e => typeof e.uncertainty_s !== 'number' ? '' : ', to within ' + span(e.uncertainty_s) + (e.by === 'device' ? ' of that device' : e.by === 'typed' ? ' of that watch' : '');
+// what the best source chrony only watches says of the clock of the machine: the real error of a clock set by hand
+const tsSeen = w => `${esc(w.name)}, a source chrony only watches, sees it ${tsOff(w.offset_s, Math.abs(w.error_s))} its time${pm(Math.abs(w.error_s))}`;
+
+function tsSetText() {   // what the clock is worth: set when and how, what a watched source says of it, or what is wrong
+  const c = TS.st.clock, e = c.set, w = c.watched;
+  const last = e ? `${utc(e.at)} UTC, ${tsHow(e)}${tsSure(e)}` : '';
   const age = Math.max(0, c.age_s || 0);   // (as the machine counts it: the clock of this device may be the wrong one)
+  const ago = `Set ${age < 60 ? 'less than a minute' : age < 3600 ? Math.floor(age / 60) + ' min' : span(age)} ago: ${last}.`;
+  const when = TS.st.can_set || !TS.st.why_not_set ? '' : `, as soon as it can be (${esc(TS.st.why_not_set)})`;   // (not during a night)
   $('#tsSet').innerHTML = c.valid
-    ? `<span class="lvl ok">The clock can be trusted.</span> Set ${age < 60 ? 'less than a minute' : age < 3600 ? Math.floor(age / 60) + ' min' : span(age)} ago: ${last}.`
+    ? (c.far ? `<span class="lvl warn">The clock is set, but a source says another time.</span> ${tsSeen(w)}: set the clock again, from a device whose clock is right or from a watch${when}. ${ago}`
+       : `<span class="lvl ok">The clock can be trusted.</span> ${ago}` + (w ? ` ${tsSeen(w)}.` : ''))
       + (c.restarts ? ` The machine restarted ${c.restarts} time${c.restarts > 1 ? 's' : ''} since, off for ${span(c.off_s)} in all: its clock was then kept by the hardware clock alone, which drifts more.` : '')
     : `<span class="lvl error">The clock is to be set.</span> ${esc(cap(c.why || ''))}.` + (e ? ` <span class="note">Last setting: ${last}.</span>` : '');
 }
@@ -175,10 +190,23 @@ function tsMeasured(m) {   // shown, unless the clock was set or its source chan
 const tsFar = m => Math.abs(m.off) <= m.unc ? `the same as this device (± ${span(m.unc)})`
   : `${span(m.off, true)} ${m.off > 0 ? 'behind' : 'ahead of'} this device (± ${span(m.unc)})`;
 
+// What a source chrony only watches says of the clock of this device: the device minus the machine (the measure m)
+// plus the machine minus the source. {d: this device minus the source, e: how sure, far: it is the device that
+// seems wrong, name}, null when no such source answers or nothing is measured. The clock is set from this device as
+// it is: a device that is wrong sets the clock wrong, however well it is copied
+function tsDevice(m) {
+  const c = TS.st && TS.st.clock, w = c && c.watched;
+  if (!w || !m || m.error) return null;
+  const d = m.off + w.offset_s, e = m.unc + Math.abs(w.error_s);
+  return {d, e, far: Math.abs(d) - e > c.far_s, name: w.name};
+}
+
 function tsShow() {   // the difference between the two clocks, in words
-  const m = TS.m;
+  const m = TS.m, v = tsDevice(m);
   $('#tsDiff').textContent = !m ? 'measuring…' : m.error ? 'not measured: ' + m.error : tsFar(m);
-  $('#tsDevNote').textContent = 'taken as right when the clock is set from it';
+  $('#tsDevNote').innerHTML = v && v.far
+    ? `<span class="lvl warn">${tsOff(v.d, v.e)} ${esc(v.name)}</span>, a source chrony only watches (± ${span(v.e)}): the clock of this device seems wrong, do not set the clock of the machine from it`
+    : 'taken as right when the clock is set from it' + (v ? `: ${tsOff(v.d, v.e)} the time of ${esc(v.name)}, a source chrony only watches (± ${span(v.e)})` : '');
 }
 
 function tsClocks() {   // the two clocks, every tenth of a second while they are shown
@@ -210,15 +238,24 @@ async function tsSetClock(m, off, unc, by) {
 }
 
 async function tsSetDevice() {
+  const st = await api('/api/machine/timesource', undefined, {quiet: true});   // what a watched source says now, not at the last look
+  if (!st.error) tsTake(st);
   let m = tsMeasured(await tsMeasure(5));
   const failed = x => x.error && (notify('error', 'The clock of the machine was not measured: ' + x.error, 8000), true);
   if (failed(m)) return;
-  if (Math.abs(m.off) >= HOUR) {
+  const v = tsDevice(m);
+  if (Math.abs(m.off) >= HOUR || (v && v.far)) {   // asked twice: a move of an hour or more, or a device that a watched source contradicts
     if (ASK) { notify('warn', OPEN); return; }
-    const now = Date.now() / 1000, dir = m.off >= 0 ? 'forward' : 'back';
-    if (!await ask({title: `Move the clock ${dir} by ${span(m.off, true)}?`, danger: true, yes: 'Set the clock',
-        html: `The clock of the machine says <b class="mono">${utc(now - m.off)} UTC</b>, this device <b class="mono">${utc(now)} UTC</b>.
-          The clock of the machine will be moved <b>${dir} by ${span(m.off, true)}</b>.<br><br>Check that the clock of this device is right.`})) return;
+    const now = Date.now() / 1000, dir = m.off >= 0 ? 'forward' : 'back', w = TS.st.clock.watched;
+    const html = `The clock of the machine says <b class="mono">${utc(now - m.off)} UTC</b>, this device <b class="mono">${utc(now)} UTC</b>.
+          The clock of the machine will be moved <b>${dir} by ${span(m.off, true)}</b>.<br><br>`;
+    if (!await ask(v && v.far
+        ? {title: 'Set the clock from a device that seems wrong?', danger: true, yes: 'Set the clock',
+           html: html + `<b>${esc(v.name)}</b>, a source chrony only watches, sees the clock of this device <b>${tsOff(v.d, v.e)} its time</b> (± ${span(v.e)}),
+             and the clock of the machine ${tsOff(w.offset_s, Math.abs(w.error_s))} its time${pm(Math.abs(w.error_s))}.
+             Set the clock of this device first, or set the clock of the machine from a watch.`}
+        : {title: `Move the clock ${dir} by ${span(m.off, true)}?`, danger: true, yes: 'Set the clock',
+           html: html + 'Check that the clock of this device is right.'})) return;
     // the question may have stayed open for minutes, and the clock of this device may have been set meanwhile (the
     // question says to check it): what is sent is what is measured now, if it is still what the question said
     const again = tsMeasured(await tsMeasure(5));
@@ -247,7 +284,7 @@ async function tsSetTyped(click) {   // click: {p: the stopwatch of this page (p
   const was = m.utc - (m.at - click.p) / 1000, off = t - was, dir = off >= 0 ? 'forward' : 'back';
   if (ASK) { notify('warn', OPEN); return; }
   if (!await ask({title: `Move the clock ${dir} by ${span(off, true)}?`, danger: Math.abs(off) >= HOUR, yes: 'Set the clock',
-      html: `When you clicked, the watch showed <b class="mono">${utc(t)} UTC</b> and the clock of the machine said <b class="mono">${utc(was)} UTC</b>.
+      html: `When you clicked, the watch showed <b class="mono">${utc(t)} UTC</b> and the clock of the machine said <b class="mono">${Math.abs(off) < 60 ? utcFine(was) : utc(was)} UTC</b>.
         The clock of the machine will be moved <b>${dir} by ${span(off, true)}</b> (to within about half a second: the hand on the button).`
         + (Math.abs(off) >= HOUR ? '<br><br><b>That is an hour or more</b>: check the date and the time typed.' : '')})) return;
   if (await tsSetClock(m, off, m.unc + HAND_S, 'typed') && inp.value === text) { inp.value = ''; tsTypedNote(); }   // (the time typed is past: not to be used again)

@@ -252,6 +252,22 @@ def goes_by(t):
     return t["ref_name"] or t["ref_id"]
 
 
+def choice_check(mode, rc, ref, by):
+    """(ok, detail, what to read before the command that fixes it) of the line "Clock on the chosen source" of the
+    checks of the configuration (machine.checks). mode: config()["mode"]; rc, ref: how `chronyc -n tracking` ended
+    and its Reference ID ("47505300 (GPS)"); by: goes_by(tracking()), the source chrony says the clock is
+    synchronized to. With the manual time source nothing is to be followed: the line is good while chrony says
+    nothing of the clock, which is set by hand."""
+    if mode == "manual":
+        return (not by, "chosen: Manual (the clock is set by hand); chrony %s" % (
+            "still goes by %s" % by if by else "follows no source" if rc == 0 else "does not answer"),
+            "choose Manual again in the section Time of this tab; if its buttons are refused:")
+    on_gps = "(GPS)" in (ref or "")
+    ok = on_gps if mode == "gps" else (rc == 0 and bool(by) and not on_gps) if mode == "internet" else False
+    return (ok, "chosen: %s; chrony reference: %s" % ({"gps": "GPS", "internet": "Internet"}.get(mode, mode), ref),
+            "choose the source in the section Time of this tab; if its buttons are refused:")
+
+
 def boot_id(path=BOOT_ID):
     """What names this run of the machine (it changes at every restart); "" where the system does not say."""
     try:
@@ -476,10 +492,13 @@ def far_off(w):
 
 
 def how_set(e):
-    """A setting of the clock in a few words (e: an entry of the note): for a log, a check, a message."""
+    """A setting of the clock in a few words (e: an entry of the note): for a log, a check, a message. How sure it
+    is says how well the clock was copied from that device or that watch, not how right the device or the watch
+    was: only a source that is watched (watched()) tells that."""
     by = {"device": "from the clock of a device", "typed": "typed from a watch"}.get(e.get("by")) \
         or "as chrony left it%s" % (" (it followed %s)" % e["source"] if e.get("source") else "")
-    return "%s, %s%s" % (stamp(e["at"]), by, ", to within %.3g s" % e["uncertainty_s"] if _num(e.get("uncertainty_s")) else "")
+    of = {"device": " of that device", "typed": " of that watch"}.get(e.get("by"), "")
+    return "%s, %s%s" % (stamp(e["at"]), by, ", to within %.3g s%s" % (e["uncertainty_s"], of) if _num(e.get("uncertainty_s")) else "")
 
 
 def hand_alerts(m, running=False):
@@ -551,6 +570,8 @@ def state(etc=ETC, running=None, note=None):
     kept = read_note(note)
     clock = manual_clock(c["mode"], kept, followed=by)
     clock.pop("lose")
+    # what the best source that is only watched says of a clock set by hand: its real error, and whether that is far
+    seen = watched(text) if rc == 0 and c["mode"] == "manual" else None
     # (chrony that runs and does not say what it follows, or whether the clock is synchronized: the root program would
     # refuse. Not running, or not installed any more: nothing would undo a clock set by hand)
     mute = t is None if rc == 0 else rc != 127 and "Cannot talk to daemon" not in text
@@ -561,7 +582,7 @@ def state(etc=ETC, running=None, note=None):
     c.update(chrony=rc == 0, helper=helper, can_change=helper and not running, why_not=why,
              helper_level=level, helper_old=old, can_set=why_set is None, why_not_set=why_set,
              clock=dict(clock, rtc=rtc_there(), battery=rtc_battery(), rtc_set={"ok": KEEP["ok"], "error": KEEP["error"]},
-                        history=kept.get("history", [])),
+                        history=kept.get("history", []), watched=seen, far=far_off(seen), far_s=WATCH_OFF_S),
              gps={"configured": c.pop("gps_configured"), "reachable": any(s["reachable"] for s in gps),
                   "offset_s": gps[0]["offset_s"] if gps else None, "error_s": gps[0]["error_s"] if gps else None,
                   "state": gps[0]["state"] if gps else None},

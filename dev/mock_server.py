@@ -1164,6 +1164,7 @@ def timesource_state(w, now):
                     "reachable": True, "last_rx_s": 40 + 7 * i, "offset_s": (mk["off"] if manual else 0.0) - 0.00191 - 0.0003 * i, "error_s": 0.0054 + 0.002 * i})
     running = bool(w.run)
     clock = manual_clock_demo(w, now)
+    seen = {k: ntp[0][k] for k in ("name", "kind", "offset_s", "error_s")} if manual else None   # the best source that is only watched
     why_set = None if manual else timesource.NOT_MANUAL
     if running:
         why_set = "a night is running: the clock is not set during a night"
@@ -1173,7 +1174,7 @@ def timesource_state(w, now):
             "helper_level": timesource.NEEDS, "helper_old": False, "can_set": why_set is None, "why_not_set": why_set,
             "rtc_kept": True, "chrony_conf": "/etc/chrony/chrony.conf",
             "clock": dict(clock, rtc=True, battery=False, rtc_set={"ok": True if mk["note"] else None, "error": None},
-                          history=mk["note"].get("history", [])),
+                          history=mk["note"].get("history", []), watched=seen, far=timesource.far_off(seen), far_s=timesource.WATCH_OFF_S),
             "gps": {"configured": True, "reachable": not bad, "offset_s": None if bad else (mk["off"] if manual else 0.0) + 0.000012, "error_s": None if bad else 0.1,
                     "state": "?" if bad or ts["mode"] != "gps" else "*"},
             "internet": {"reachable": len(ntp), "sources": ntp, "best_error_s": min(s["error_s"] for s in ntp)},
@@ -2846,9 +2847,12 @@ def machine_checks(w):
     add("Sleep disabled", True, "sleep/suspend/hibernate targets: masked masked masked masked", step("sleep-off"))
     add("Linger (user services at boot)", True, "/var/lib/systemd/linger/user", step("linger"))
     add("Dashboard service enabled", True, "meteorlink-campaign: enabled", step("service"))
-    gps = not w.problems
-    add("Clock on the chosen source", gps, "chosen: GPS; chrony reference: %s" % ("47505300 (GPS)" if gps else "0A2A0001 (10.42.0.1)"),
-        step("timesource"), before="choose the source in the section Time of this tab; if its buttons are refused:")
+    ts = w.machine["timesource"]   # (as the real one: what chrony says it goes by, against the source chosen)
+    net = (ts["servers"] or UBUNTU_NTP_IP)[0]
+    ref, by = {"manual": ("00000000 ()", None), "internet": ("%s (%s)" % ("".join("%02X" % int(x) for x in net.split(".")) if net.replace(".", "").isdigit() else "C0000207", net), net)}.get(
+        ts["mode"], ("47505300 (GPS)", "GPS") if not w.problems else ("0A2A0001 (10.42.0.1)", "10.42.0.1"))
+    ok, detail, before = timesource.choice_check(ts["mode"], 0, ref, by)
+    add("Clock on the chosen source", ok, detail, step("timesource"), before=before)
     add("Disk mounting without a desktop session", None, "rule not readable without sudo; mounted now: %s, %s" % (DISK, DISK2),
         step("polkit-disks"))
     add("Bluetooth panel in remote sessions (rfkill)", True, "/dev/rfkill group: plugdev",

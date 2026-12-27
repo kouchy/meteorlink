@@ -152,7 +152,7 @@ def test_manual_clock(tmp):
     L = levels(tmp, hand, NO_GPSD, False, detail=True)
     check("pre-flight, a clock set by hand that can be trusted, no GPS: ok, with when and how it was set", "Clock (chrony)" not in L
           and L["Clock (set by hand)"][0] == "ok" and "set 60 min ago" in L["Clock (set by hand)"][1]
-          and "from the clock of a device, to within 0.002 s" in L["Clock (set by hand)"][1], L)
+          and "from the clock of a device, to within 0.002 s of that device" in L["Clock (set by hand)"][1], L)
     L = levels(tmp, dict(hand, manual=dict(hand["manual"], old=True)), NO_GPSD, False, detail=True)["Clock (set by hand)"]
     check("... set long ago: a warning, set it again", L[0] == "warn" and "set it again" in L[1] and "drifts" in L[1], L)
     L = levels(tmp, dict(hand, manual=dict(hand["manual"], watched={"name": "192.0.2.7", "kind": "ntp", "offset_s": -2.5, "error_s": 0.004})),

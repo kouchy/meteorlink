@@ -142,13 +142,22 @@ machine beside the clock of the device that shows the page, and how far apart th
 ways:
 
 - **Set to the time of this device**: the page measures the difference between the two clocks and moves the clock of
-  the machine by that much. A phone or a laptop that was on a network a moment ago is right to well under a second.
+  the machine by that much. A phone or a laptop that was on a network a moment ago is usually right to well under a
+  second, but not always: a laptop two seconds late sets the clock two seconds late.
 - **or to the time of a watch (UTC)**: type a time the watch is about to show, and click **Set when the watch shows
   it** at that moment.
 
-The section then says what the clock is worth: when it was set, how, and to within how much. **Last settings** lists
-the settings made before. Chosen while chrony is synchronized, **Manual** keeps the clock as chrony left it: nothing
-is to be set.
+The section then says what the clock is worth: when it was set, how, and how well it was copied (*to within 3 ms of
+that device*: this says nothing of the device itself). **Last settings** lists the settings made before. Chosen while
+chrony is synchronized, **Manual** keeps the clock as chrony left it: nothing is to be set.
+
+When a GPS or a server still answers, it is only watched, and the section uses it as a witness:
+
+- it says how far that source sees the clock of the machine, and turns orange beyond 1 second: set the clock again;
+- beside **This device**, it says how far that source sees the clock of the device. Beyond 1 second the device seems
+  wrong: the section says so, and **Set to the time of this device** asks before it copies that clock.
+
+In the field, with no source at all, nothing checks the device or the watch: make sure of them before leaving.
 
 What to know:
 
