@@ -382,15 +382,31 @@ class BaslerDriver(mldriver.Driver):
         basler_meteor_night is built (a test pattern, simulated: for trying a night without a camera)."""
         return cameras()
 
+    help_text = None
+
+    def program_help(self):
+        """The --help of basler_meteor_night, asked once: what it was built with and what it does are read there.
+        Empty when the program is not there or does not answer."""
+        if self.help_text is None:
+            try:
+                r = subprocess.run([program(), "--help"], capture_output=True, text=True, timeout=10)
+            except (DriverError, OSError, subprocess.TimeoutExpired):
+                return ""
+            self.help_text = r.stdout + r.stderr
+        return self.help_text
+
     def codecs(self, manifest):
         """The codecs basler_meteor_night was built with: its --help says them."""
-        try:
-            r = subprocess.run([program(), "--help"], capture_output=True, text=True, timeout=10)
-        except (DriverError, OSError, subprocess.TimeoutExpired):
-            return ["none"]
-        m = re.search(r"Codecs built in:\s*(.*)", r.stdout + r.stderr)
+        m = re.search(r"Codecs built in:[ \t]*(.*)", self.program_help())
         built = m.group(1).split() if m else ["none"]
         return [c for c in manifest["codecs"] if c in built or c == "none"]
+
+    def features(self, manifest):
+        """What basler_meteor_night itself says it does (the line "Contract features:" of its --help): the program
+        records, so one built before a feature existed does not get it from this file."""
+        m = re.search(r"Contract features:[ \t]*(.*)", self.program_help())
+        said = m.group(1).split() if m else []
+        return [f for f in mldriver.FEATURES if f in said]
 
     def check(self, args, settings):
         r = {"program": (os.access(BIN, os.X_OK), BIN if os.access(BIN, os.X_OK) else
@@ -458,6 +474,10 @@ class BaslerDriver(mldriver.Driver):
                 "--status-s", str(max(1, round(args.status_s))),
                 "--min-free-gb", "%g" % args.min_free_gb, "--compress", args.compress,
                 "--compress-level", str(args.compress_level)]
+            # the segments of a preview last 2 s and only the newest are kept: not one log line each (a program built
+            # before it said its segments does not know the option)
+            if preview and "segment_lines" in self.features(manifest):
+                cmd += ["--no-segment-lines"]
             ram = args.ram_mb or (256 if preview else None)   # a night: the program's own pool, 4096 MB (ram_mb of driver.toml)
             if ram:
                 cmd += ["--ram-mb", str(ram)]

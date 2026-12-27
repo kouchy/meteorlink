@@ -8,6 +8,10 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **Camera drivers** (for who writes one): the program that records says in its log each segment it opens,
+  `(II) segment <file> first=<Frame_Index>`, and says what it does beyond the files of the contract: `features` in
+  the answer of `check`, `driver_features` in `session_*.json` (`fmdt_run`, `segment_lines`). Nothing in Campaign
+  asks for a feature yet. The two programs of MeteorLink do both. [The contract](docs/dev/camera-drivers.md).
 - **Machine, Time**: a third time source, **Manual**, for a machine with neither GPS nor network. chrony follows
   no source (the GPS and the servers are only watched) and the clock is set by hand in the section: to the time of
   the device that shows the page (the page measures how far the two clocks are and moves the clock of the machine by
@@ -240,6 +244,18 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- **An FMDT that stops reading without ending no longer stops the recording** (Basler driver). The frames that
+  waited for FMDT held places of the RAM queue of the disk: with a detection that was stuck, the queue was empty in
+  under a minute, the raw frames were lost (`overflow`), the status line stopped and the program could not be
+  stopped. The driver no longer waits for such a reader: the recording goes on, the log says `FMDT has taken no
+  frame for 30 s (stuck?)`, and a restart of FMDT or the end of the night are obeyed. The demo and V4L2 drivers
+  lost no frame, but did not see a restart of FMDT while it was stuck and took 10 s to stop. The Basler program
+  must be built again (`make -C drivers/basler`).
+- **Basler driver**: the rows of the `.csv` of a segment and of `fmdt_index.csv` are written as soon as their frame
+  is, as the contract asks (they waited in a buffer: a night being recorded was read without its last rows, and a
+  program that was killed lost them). The status line is written also while every frame overflows.
+- **Viewer**: a night being recorded, or a preview, no longer answers an error when the `.csv` of a segment goes
+  away while it is read.
 - **Machine, Time, clock set by hand**: the section said *The clock can be trusted … to within 3 ms* after a setting
   from a device whose own clock was 2 s late, while Monitor warned that a watched source saw the clock 2 s away.
   It now says how far the best source that is only watched sees the clock, and turns orange beyond 1 second (*The

@@ -317,11 +317,18 @@ class Night:
                 fis, uts, pos = array.array("q"), array.array("d"), 0
             else:
                 fis, uts, pos = array.array("q", s.fis), array.array("d", s.uts), s.csv_pos
-            with open(p, "rb") as f:
-                f.seek(pos)
-                data = f.read()
-            # flushed by blocks, its last line is often cut in the middle (a Frame_Index '7489' read as '74'): only
-            # complete lines are used, the rest is read again with what follows
+            try:
+                with open(p, "rb") as f:
+                    f.seek(pos)
+                    data = f.read()
+            except FileNotFoundError:
+                # gone since its size was asked (a preview keeps its newest segments only, their .csv removed with
+                # them): as a file that is not there, what was read before is kept. (A file that is there and cannot
+                # be read is an error, as before: its times are not to be made up in silence.)
+                return
+            # a driver of before 2027 flushed it by blocks, its last line often cut in the middle (a Frame_Index '7489'
+            # read as '74'), and those nights are still read: only complete lines are used, the rest is read again
+            # with what follows
             end = data.rfind(b"\n") + 1
             lines = data[:end].decode(errors="replace").split("\n")[:-1]
             for line in lines[1:] if pos == 0 else lines:   # (the first line of the file: the names of the columns)

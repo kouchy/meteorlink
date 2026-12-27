@@ -32,6 +32,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import signal
 import struct
@@ -302,6 +303,7 @@ def test_demo_probe_check(tmp):
     assert abs(drivers.rate_gb_h(d, {}) - 82.9) < 0.1 and abs(drivers.rate_gb_h(d, {}, {"width": {"min": 1}}) - 82.9) < 0.1
     rc, out, _ = run([DEMO, "check", "--camera", pl])
     assert rc == 0 and all(c["level"] == "ok" for c in json.loads(out)["checks"]), out
+    assert json.loads(out)["features"] == ["fmdt_run", "segment_lines"], out   # what acquire() of the library does
     make_video(os.path.join(tmp, "c.mkv"), "testsrc", w=48)
     with open(os.path.join(tmp, "two_sizes.toml"), "w") as f:
         f.write('[[video]]\npath = "a.mkv"\n[[video]]\npath = "c.mkv"\n')
@@ -336,6 +338,12 @@ def test_demo_night(tmp):
     with open(log_path(out)) as f:
         log = f.read()
     assert "(II) demo: frame 10 is frame 0 of video 2/2 b.mkv" in log and "(II) camera settings: " in log
+    # each segment opened is a line of the log, in order, with the Frame_Index of its first frame; the session file
+    # says that this program writes them
+    said = re.findall(r"^\[[0-9T:Z-]+\] \(II\) segment (\S+) first=(\d+)$", log, re.M)
+    assert [n for n, _ in said] == [os.path.basename(b) for b, _, _ in segs] and segs, (said, segs)
+    assert [int(f) for _, f in said] == [int(rr[0].split(",")[3]) for _, _, rr in segs], said
+    assert s["driver_features"] == ["fmdt_run", "segment_lines"], s
     sess = open_night(out)
     assert sess.frames == 20
     want = decode(os.path.join(tmp, "a.mkv")) + decode(os.path.join(tmp, "b.mkv"))
@@ -485,23 +493,36 @@ def test_demo_duration_and_preview(tmp):
     assert rc == 0, err
     s, segs = segments(pv)
     assert len(segs) <= 2 and s["preview"] is True and "fmdt" not in os.listdir(pv), segs
+    with open(log_path(pv)) as f:   # (a preview keeps its newest segments only: not one line of the log each)
+        assert "(II) segment " not in f.read()
+    assert s["driver_features"] == ["fmdt_run"], s["driver_features"]   # ... and its session file says so
+    with open(log_path(out)) as f:
+        assert "(II) segment seg_" in f.read()
     return "preview kept %d segments" % len(segs)
 
 
 class FifoReader(threading.Thread):
     """What FMDT does with --vid-in-dec RAW-STREAM: the header, then width * height bytes per frame, until EOF."""
 
-    def __init__(self, fifo, stop_after=None, linger=0.0):
+    def __init__(self, fifo, stop_after=None, linger=0.0, stuck_after=None):
         super().__init__(daemon=True)
         self.fifo, self.stop_after, self.linger = fifo, stop_after, linger   # linger: seconds it takes to exit after EOF
         self.header, self.frames = None, []
+        # stuck_after: an FMDT that stops reading without ending. After this many frames nothing more is read, the
+        # FIFO still open (stuck is set), until go is set: then all that comes is read, to the end
+        self.stuck_after, self.stuck, self.go, self.ended = stuck_after, threading.Event(), threading.Event(), False
+        self.partial = None   # at the end: the bytes of a frame that did not come whole (0: the stream ended on a frame)
+        # nap set: the next read takes the first bytes of a frame only (napping is set), then nothing is read until
+        # wake is set and nap_s seconds more: a reader that pauses in the middle of a frame
+        self.nap, self.napping, self.wake, self.nap_s = threading.Event(), threading.Event(), threading.Event(), 0.0
 
     def run(self):
         fd = os.open(self.fifo, os.O_RDONLY | os.O_NONBLOCK)
         os.set_blocking(fd, True)
         buf = b""
         while True:
-            chunk = os.read(fd, 1 << 16)
+            # (a pipe of Linux gives whole frames to a reader that keeps up: the pause asks for less than one)
+            chunk = os.read(fd, 1000 if self.nap.is_set() and self.header else 1 << 16)
             if not chunk:
                 if self.header is None:   # no writer yet: a FIFO without writer reads as empty
                     time.sleep(0.02)
@@ -517,6 +538,15 @@ class FifoReader(threading.Thread):
                     buf = buf[fb:]
                 if self.stop_after and len(self.frames) >= self.stop_after:
                     break
+                if self.stuck_after and len(self.frames) >= self.stuck_after and not self.go.is_set():
+                    self.stuck.set()
+                    self.go.wait()
+                if self.nap.is_set() and buf:
+                    self.nap.clear()
+                    self.napping.set()
+                    self.wake.wait(30)
+                    time.sleep(self.nap_s)
+        self.ended, self.partial = True, len(buf)   # (the end of the stream was seen, or stop_after frames were read)
         time.sleep(self.linger)   # an FMDT that is slow to end still holds the FIFO
         os.close(fd)
 
@@ -545,6 +575,212 @@ def test_demo_fmdt_feed(tmp):
     assert "FMDT frames sent:     %d" % len(rd.frames) in stdout
     assert check_log(out) > 0 and "fmdt: " in open(log_path(out)).read()
     return "%d frames sent to the reader" % len(rd.frames)
+
+
+def last_status(out):
+    """The newest status line of acquisition.log, as Campaign reads it (None before the first one)."""
+    with open(log_path(out)) as f:
+        st = [m for m in map(STATUS_RE.match, f.read().splitlines()) if m]
+    return {k: int(v) for k, v in st[-1].groupdict().items() if v and v.isdigit()} if st else None
+
+
+def test_demo_fmdt_stuck(tmp):
+    """An FMDT that stops reading without ending (stuck): the recording goes on, its frames are dropped, and the
+    acquisition ends when asked, without the frames it does not take."""
+    if needs_ffmpeg():
+        return needs_ffmpeg()
+    make_video(os.path.join(tmp, "big.mkv"), "testsrc2", w=256, h=192)   # 48 KiB a frame: any FIFO is soon full
+    pl = os.path.join(tmp, "big.toml")
+    with open(pl, "w") as f:
+        f.write('fps = 50\nloop = true\nrealtime = true\n[[video]]\npath = "big.mkv"\n')
+    out, fifo = os.path.join(tmp, "night"), os.path.join(tmp, "fmdt.fifo")
+    os.mkfifo(fifo)
+    rd = FifoReader(fifo, stuck_after=5)
+    rd.start()
+    p = start([DEMO, "acquire", "--camera", pl, "--out", out, "--fmdt-fifo", fifo, "--fmdt-backlog", "10",
+               "--segment-s", "0.5", "--status-s", "0.2"], out)
+    try:
+        assert rd.stuck.wait(15), "the reader never got its 5 frames"
+        t = time.monotonic()
+        while time.monotonic() - t < 20 and not (last_status(out) or {}).get("dropped"):
+            time.sleep(0.1)
+        a = last_status(out)
+        assert a and a["dropped"] > 0, a   # the FIFO is full, the frames FMDT does not take are dropped
+        time.sleep(1.5)
+        b = last_status(out)
+        # ... while the recording goes on at the rate of the camera, every frame written, FMDT still connected
+        assert b["written"] - a["written"] > 40 and b["dropped"] - a["dropped"] > 40 and b["overflow"] == 0, (a, b)
+        assert b["sent"] == a["sent"] and b["queue"] <= 10, (a, b)
+        t = time.monotonic()
+        p.send_signal(signal.SIGTERM)
+        assert p.wait(timeout=20) == 0
+        took = time.monotonic() - t
+    finally:
+        if p.poll() is None:
+            p.kill()
+            p.wait()
+        rd.go.set()
+    # (the demo driver takes 5 s to end by itself; a reader that took nothing added the 10 s its thread was waited for)
+    assert took < 9, "the acquisition took %.1f s to end with a reader that takes nothing" % took
+    rd.join(timeout=10)
+    assert rd.ended, "the reader did not see the end of its stream"
+    with open(log_path(out)) as f:
+        log = f.read()
+    assert "(WW) FMDT does not take its last frames while the acquisition stops: FIFO closed" in log, log[-800:]
+    assert check_log(out) > 0
+    s, segs = segments(out)
+    rows = [int(r.split(",")[3]) for _, _, rr in segs for r in rr]
+    assert rows == list(range(len(rows))) and len(rows) >= b["written"] and all(n == len(rr) for _, n, rr in segs)
+    # each segment opened was said in the log, once the one before was closed, with its first Frame_Index
+    said = re.findall(r"^\[[0-9T:Z-]+\] \(II\) segment (\S+) first=(\d+)$", log, re.M)
+    assert [n for n, _ in said] == [os.path.basename(x) for x, _, _ in segs] and len(segs) >= 3, (said, len(segs))
+    assert [int(f) for _, f in said] == [int(rr[0].split(",")[3]) for _, _, rr in segs], said
+    with open(os.path.join(out, "fmdt", "live", "fmdt_index.csv")) as f:
+        idx = f.read().splitlines()[1:]
+    assert len(idx) == b["sent"] and len(idx) >= len(rd.frames) >= 5, (len(idx), b["sent"], len(rd.frames))   # whole frames only
+    return "%d frames recorded, %d sent before FMDT stopped reading, ended in %.1f s" % (len(rows), len(idx), took)
+
+
+def test_fmdt_feed_stuck(tmp):
+    """The feed itself in front of a reader that stops reading, its waits shortened: said once after FIFO_STUCK_S, said
+    again when the reader takes frames again. A restart asked while the reader reads ends its stream on a whole
+    frame, as always, and drops nothing; asked while it is stuck, it closes the FIFO without it. The end of the
+    acquisition does not wait for a stuck reader either."""
+    said, fifo = [], os.path.join(tmp, "f.fifo")
+    os.mkfifo(fifo)
+    w, h = 256, 192
+    stats, restart = mldriver.Stats(), threading.Event()
+    keep = mldriver.FIFO_STUCK_S, mldriver.FIFO_STOP_S, mldriver.log
+    mldriver.FIFO_STUCK_S, mldriver.FIFO_STOP_S, mldriver.log = 1, 1, said.append
+    feed = mldriver.FmdtFeed(fifo, tmp, w, h, "Mono8", 0, 0, 1.0, 4, stats, restart)
+    readers = [FifoReader(fifo, stuck_after=3)]
+    rd = readers[0]
+    rd.start()
+    feed.start()
+    k = [0]
+
+    def give(seconds, until=lambda: False, every=0.01):
+        t = time.monotonic()
+        while time.monotonic() - t < seconds and not until():
+            feed.put(mldriver.Frame(bytes([k[0] % 251]) * (w * h), k[0], k[0], time.time_ns(), time.monotonic(), k[0]))
+            k[0] += 1
+            time.sleep(every)
+
+    def index_rows():
+        with open(os.path.join(tmp, "fmdt", "live", "fmdt_index.csv")) as f:
+            return f.read().splitlines()[1:]
+
+    def new_reader(**kw):
+        readers.append(FifoReader(fifo, **kw))
+        readers[-1].start()
+        return readers[-1]
+    took = None
+    try:
+        give(10, rd.stuck.is_set)
+        assert rd.stuck.is_set()
+        give(10, lambda: any("has taken no frame" in m for m in said))
+        assert [m for m in said if "(WW)" in m] == [
+            "(WW) FMDT has taken no frame for 1 s (stuck?): its frames are dropped, the recording goes on"], said
+        sent, dropped = stats.fmdt_sent, stats.fmdt_dropped
+        assert stats.fmdt_connected and dropped > 0 and feed.qsize() <= 4 and len(index_rows()) == sent
+        give(1.5)
+        assert stats.fmdt_sent == sent and stats.fmdt_dropped > dropped   # nothing taken, said once only
+        assert sum("has taken no frame" in m for m in said) == 1, said
+        rd.go.set()   # the reader reads again
+        give(10, lambda: any("takes frames again" in m for m in said) and stats.fmdt_sent > sent + 10)
+        assert "(II) FMDT takes frames again" in said and stats.fmdt_sent > sent + 10, (said, stats.fmdt_sent, sent)
+        # a restart asked while the feed is in the middle of a frame and its reader only pauses (for less than
+        # FIFO_STOP_S): the reader gets that frame to its end, its stream ends on a whole frame as always, and no frame
+        # is counted as dropped for the restart
+        mldriver.FIFO_STOP_S = 5   # (the pause is 0.3 s after the restart is asked: far from it on a slow machine too)
+        rd.nap_s = 0.3
+        rd.nap.set()
+        give(10, rd.napping.is_set)
+        assert rd.napping.is_set()
+        # the FIFO fills, whatever its size (16 KiB to 1 MiB), then the queue: the feed waits inside a frame. Seen
+        # when nothing was sent for 0.4 s while frames come and are dropped (a full queue alone may be a feed that
+        # was not given the processor)
+        mark = [stats.fmdt_sent, time.monotonic(), stats.fmdt_dropped]
+
+        def waits():
+            if stats.fmdt_sent != mark[0]:
+                mark[:2] = stats.fmdt_sent, time.monotonic()
+            return time.monotonic() - mark[1] >= 0.4 and stats.fmdt_dropped > mark[2] and feed.qsize() >= 4
+        give(20, waits)
+        assert waits(), (stats.fmdt_sent, stats.fmdt_dropped, feed.qsize())
+        time.sleep(0.05)
+        sent, dropped = stats.fmdt_sent, stats.fmdt_dropped
+        feed.restart.set()
+        rd.wake.set()
+        rd.join(timeout=10)
+        t = time.monotonic()
+        while stats.fmdt_connected and time.monotonic() - t < 2:
+            time.sleep(0.01)
+        assert rd.ended and rd.partial == 0 and not stats.fmdt_connected, rd.partial
+        assert (stats.fmdt_sent, stats.fmdt_dropped) == (sent + 1, dropped), (stats.fmdt_sent, sent, stats.fmdt_dropped, dropped)
+        assert len(rd.frames) == len(index_rows()) == stats.fmdt_sent, (len(rd.frames), len(index_rows()), stats.fmdt_sent)
+        # ... and asked while a new reader is stuck: the FIFO is closed without it, once it took nothing for FIFO_STOP_S
+        mldriver.FIFO_STOP_S = 1
+        said_restart = lambda: sum("FMDT restart requested (SIGUSR1)" in m for m in said)
+        assert said_restart() == 1, said
+        r2 = new_reader(stuck_after=2)
+        give(10, r2.stuck.is_set)
+        assert r2.stuck.is_set() and stats.fmdt_connected
+        give(1.3)   # (the FIFO is full: the feed waits in its slices)
+        t = time.monotonic()
+        feed.restart.set()
+        give(5, lambda: said_restart() == 2)   # (said once the FIFO is closed)
+        took2 = time.monotonic() - t
+        assert said_restart() == 2 and not stats.fmdt_connected and took2 < 1.0, (took2, said)
+        # ... and asked again while that reader, still stuck, holds the FIFO the feed took again (no runner announces
+        # the runs here: the feed waits 1.5 s, not for the reader to go). The header itself waits behind what the
+        # reader left in the FIFO: the restart is obeyed and said all the same, and no session is counted
+        give(2.2)
+        assert not stats.fmdt_connected
+        feed.restart.set()
+        give(5, lambda: said_restart() == 3)
+        assert said_restart() == 3 and not stats.fmdt_connected, said
+        r2.go.set()
+        r2.join(timeout=5)
+        assert r2.ended
+        sessions = [r.split(",")[0] for r in index_rows()]
+        assert set(sessions) == {"1", "2"} and len(sessions) == stats.fmdt_sent, (set(sessions), stats.fmdt_sent)
+        # whole frames only have a row of the index, in the order the readers got them
+        got = [f[0] for f in rd.frames + r2.frames]
+        assert got == [int(r.split(",")[2]) % 251 for r in index_rows()], (len(got), len(index_rows()))
+        # the acquisition stops while a third reader is stuck: the feed ends without it, after FIFO_STOP_S
+        r3 = new_reader(stuck_after=2)
+        give(10, r3.stuck.is_set)
+        assert r3.stuck.is_set() and stats.fmdt_connected
+        give(0.3)
+        t = time.monotonic()
+        feed.close()
+        feed.join(timeout=15)
+        took = time.monotonic() - t
+        assert not feed.is_alive() and took < mldriver.FIFO_STOP_S + 1.5, took
+        assert said[-1] == "(WW) FMDT does not take its last frames while the acquisition stops: FIFO closed", said[-3:]
+        r3.go.set()
+        r3.join(timeout=5)
+        assert r3.ended and len(index_rows()) == stats.fmdt_sent
+    finally:
+        for r in readers:
+            r.go.set()
+            r.wake.set()
+        feed.close()
+        feed.join(timeout=15)
+        mldriver.FIFO_STUCK_S, mldriver.FIFO_STOP_S, mldriver.log = keep
+    assert not feed.is_alive()
+    return "%d frames sent, %d dropped, ended %.1f s after the stop" % (stats.fmdt_sent, stats.fmdt_dropped, took)
+
+
+def test_features_of_a_program(tmp):
+    """The features check gives: those of the library for a driver it records for, none for a driver whose own
+    program records and says nothing (the program says them, not the files around it)."""
+    class Own(mldriver.Driver):
+        def acquire(self, args, manifest, preview):
+            return 0
+    assert mldriver.Driver().features({}) == ["fmdt_run", "segment_lines"] == list(mldriver.FEATURES)
+    assert Own().features({}) == []
 
 
 def test_demo_fmdt_restart(tmp):
@@ -1335,7 +1571,10 @@ with open(log, "a") as f:
 def say(m):
     sys.stderr.write("[%s] %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), m)); sys.stderr.flush()
 if "--help" in a:
-    print("Usage: basler_meteor_night ...\n                         Codecs built in: none zstd"); sys.exit(1)
+    print("Usage: basler_meteor_night ...\n                         Codecs built in: none zstd")
+    if os.environ.get("FAKE_FEATURES"):   # (a program of before this line existed says nothing)
+        print("  --no-segment-lines     No log line per segment\nContract features: " + os.environ["FAKE_FEATURES"])
+    sys.exit(1)
 if "--list" in a:
     if os.environ.get("FAKE_LIST_FAIL"):
         say("(EE) pylon: no transport layer"); sys.exit(1)
@@ -1570,6 +1809,13 @@ def test_basler_probe_check_configure(tmp):
     checks = {c["name"]: c["level"] for c in r["checks"]}
     assert rc == 0 and checks["program"] == checks["camera"] == checks["usb3"] == checks["pfs"] == "ok", r
     assert r["codecs"] == ["none", "zstd"], r["codecs"]                 # from the --help of the program
+    # ... as what the program does beyond the files: a program built before it said so is given nothing by the
+    # driver around it, and what this library does not know is not passed on
+    assert r["features"] == [], r["features"]
+    rc, out, _ = run([BASLER, "check", "--camera", "40123456"], env=dict(env, FAKE_FEATURES="segment_lines later"))
+    assert rc == 0 and json.loads(out)["features"] == ["segment_lines"], out
+    rc, out, _ = run([BASLER, "check", "--camera", "40123456"], env=dict(env, FAKE_FEATURES="fmdt_run segment_lines"))
+    assert json.loads(out)["features"] == ["fmdt_run", "segment_lines"] and json.loads(out)["codecs"] == ["none", "zstd"], out
     rc, out, _ = run([BASLER, "check", "--camera", "999"], env=env)
     assert rc == 1 and {c["name"]: c["level"] for c in json.loads(out)["checks"]}["camera"] == "error"
     s = os.path.join(tmp, "s.toml")
@@ -1637,6 +1883,7 @@ def test_basler_acquire(tmp):
         assert opt(a, k) == v, (k, opt(a, k), a)
     assert "--fmdt-shift" not in a and "--duration-min" not in a
     assert "--ram-mb" not in a   # a night: the pool of basler_meteor_night itself (4096 MB, as the nights of 2026)
+    assert "--no-segment-lines" not in a   # a night: each segment opened is a line of the log
     assert os.path.exists(os.path.join(out, "config", "camera_config.toml"))
     assert glob.glob(os.path.join(out, "acquisition", "summary_*.txt"))   # the program ended cleanly
     assert check_log(out) >= 2
@@ -1667,6 +1914,10 @@ def test_basler_preview_emulator(tmp):
     a = c["argv"]
     assert c["camemu"] == "1" and opt(a, "--serial") == "0815-0000" and "--config" not in a, c
     assert opt(a, "--segment-s") == "2" and opt(a, "--duration-min") == "0.05" and "--fmdt-fifo" not in a
+    assert "--no-segment-lines" not in a   # (a program that does not say its segments does not know the option)
+    rc, _, err = run([BASLER, "preview", "--camera", "emulator", "--settings", s, "--out", pv + "2", "--duration-min", "0.05"],
+                     out=None, env=dict(env, FAKE_SECONDS="2", FAKE_FEATURES="fmdt_run segment_lines"))
+    assert rc == 0 and "--no-segment-lines" in basler_calls(env)[-1]["argv"], err   # a preview: no line per segment
     segs = glob.glob(os.path.join(pv, "recording", "seg_*.bin"))
     assert 1 <= len(segs) <= 2 and len(glob.glob(os.path.join(pv, "recording", "seg_*.csv"))) == len(segs), segs
     return "%d segments left" % len(segs)

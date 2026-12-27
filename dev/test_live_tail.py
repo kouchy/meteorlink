@@ -399,5 +399,35 @@ with tempfile.TemporaryDirectory() as tmp:
     info = review.replay_info({"folder": [night]})
     check("replay_info: a frame written %g s ago is counted" % review.LOOK_S, info["total"] == 42 and review.LOOK_S <= 0.5, info["total"])
 
+    # the .csv of a segment that goes between its size and its reading (a preview keeps its newest segments only, their
+    # .csv removed with them): the frame is given all the same, its time counted from the name of the segment. It was
+    # an error of the request, whichever asked first (the frame, the list of the night)
+    csv1 = os.path.splitext(seg1)[0] + ".csv"
+    with open(csv1, "w") as f:
+        f.write("Local_UT,Hardware_BlockID,Status,Frame_Index,Camera_Timestamp\n20261221_200000.500000,7,OK,0,10\n")
+    n.segs[0].csv_t = 0.0
+    check("(the time of a frame is read in the .csv of its segment)", n.frame(0)[1]["utc"] == replay.ut_to_ts("20261221_200000.500000"))
+    with open(csv1, "a") as f:
+        f.write("20261221_200000.540000,8,OK,1,11\n")
+    real_size = os.path.getsize
+
+    def then_gone(path):
+        size = real_size(path)
+        if path == csv1 and os.path.exists(csv1):
+            os.remove(csv1)
+        return size
+    os.path.getsize = then_gone
+    try:
+        n.segs[0].csv_t = 0.0
+        try:
+            got = n.frame(1)[1]["utc"]
+            info = review.replay_info({"folder": [night]})
+        except OSError as e:
+            got, info = e, {}
+    finally:
+        os.path.getsize = real_size
+    check("a .csv that goes between its size and its reading: the frame is given, its time counted from its segment",
+          not os.path.exists(csv1) and got == n.segs[0].utc0 + 1 / 25 and info.get("total") == 42, (got, info.get("total")))
+
 print("%d failure(s)" % len(FAILS))
 sys.exit(1 if FAILS else 0)

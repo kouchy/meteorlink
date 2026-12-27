@@ -6,9 +6,10 @@
 //   - disk thread:         writes the raw frames (camera pixel format, untouched) into time segments:
 //                          seg_<UTC>.bin + seg_<UTC>.csv (docs/segment-format.md of MeteorLink).
 //   - FMDT thread:         converts frames to 8-bit gray and writes them into a named pipe (FIFO) read by
-//                          `fmdt-detect-* --vid-in-dec RAW-STREAM --vid-in-path <fifo>`. If FMDT is too slow its
-//                          frames are dropped (the raw recording is never slowed down). If FMDT dies, the thread
-//                          waits for a new reader on the FIFO (FMDT can be restarted during the night).
+//                          `fmdt-detect-* --vid-in-dec RAW-STREAM --vid-in-path <fifo>`. If FMDT is too slow, or
+//                          stops reading without ending, its frames are dropped (the raw recording is never slowed
+//                          down, and the RAM pool stays the disk's). If FMDT dies, the thread waits for a new reader
+//                          on the FIFO (FMDT can be restarted during the night).
 //
 // Raw stream format sent to FMDT: 16-byte header ("FMDTRAW1", width u32 LE, height u32 LE) then width*height bytes
 // per frame. The mapping between FMDT frame numbers and acquired frames is written in fmdt_index.csv.
@@ -40,6 +41,7 @@
 #include <vector>
 
 #include <fcntl.h>
+#include <poll.h>
 #ifdef __linux__
 #include <sched.h>
 #endif
@@ -84,6 +86,7 @@ struct Options {
     string compress = "none";  // raw segments: none (seg_*.bin), zstd or lz4 (seg_*.binz, lossless)
     int compress_level = 1;    // zstd level or lz4 acceleration
     int status_s = 10;         // status line period
+    bool segment_lines = true; // one log line per segment opened (--no-segment-lines: a preview, 2 s segments)
     // camera settings applied on top of the .pfs file (negative / empty = keep the .pfs or camera value)
     double exposure_us = -1;   // fixed exposure time (auto exposure is disabled)
     string gain;               // "max" or a value in dB (auto gain is disabled)
@@ -93,6 +96,10 @@ struct Options {
     bool configure_only = false; // apply the settings, print them, save --save-pfs and exit
     string save_pfs;           // save the resulting camera configuration into this .pfs file
 };
+
+// What this program does beyond the files of contract 1 (docs/dev/camera-drivers.md, "check"), as drivers/common/
+// mldriver.py names them: said by --help, where meteorlink-basler reads them, and written in session_*.json
+static const char* const FEATURES[] = {"fmdt_run", "segment_lines"};
 
 static void usage(const char* prog) {
     cerr << "Usage: " << prog << " [--config <cam.pfs>] --out-dir <dir> [options]\n"
@@ -135,7 +142,11 @@ static void usage(const char* prog) {
          << "  --compress-level <n>   zstd level (1 = fastest) or lz4 acceleration [1]\n"
          << "                         Codecs built in: none" << (segz::codec_available(segz::CODEC_ZSTD) ? " zstd" : "")
          << (segz::codec_available(segz::CODEC_LZ4) ? " lz4" : "") << "\n"
-         << "  --status-s <s>         Status line period [10]\n";
+         << "  --status-s <s>         Status line period [10]\n"
+         << "  --no-segment-lines     No log line \"(II) segment <file> first=<Frame_Index>\" per segment opened\n"
+         << "Contract features:";
+    for (const char* f : FEATURES) cerr << " " << f;
+    cerr << "\n";
 }
 
 static time_t parse_utc(const string& s) {
@@ -182,6 +193,7 @@ static bool parse_args(int argc, char** argv, Options& o) {
         else if (a == "--compress") o.compress = next();
         else if (a == "--compress-level") o.compress_level = stoi(next());
         else if (a == "--status-s") o.status_s = stoi(next());
+        else if (a == "--no-segment-lines") o.segment_lines = false;
         else if (a == "--exposure-us") o.exposure_us = stod(next());
         else if (a == "--gain") o.gain = next();
         else if (a == "--gamma") o.gamma = stod(next());
@@ -275,11 +287,26 @@ static bool write_all(int fd, const uint8_t* p, size_t n) {
     return true;
 }
 
+// One line of the log, in one write: the log is a file opened for appending that the night runner writes too, and
+// its readers count on whole lines (a status line, a segment announced)
 static mutex g_log_mtx;
-static void logmsg(const string& m) {
+static void logline(const string& line) {
     lock_guard<mutex> lk(g_log_mtx);
-    cerr << "[" << fmt_iso_now() << "] " << m << endl;
+    const char* p = line.data();
+    size_t n = line.size();
+    while (n) {
+        ssize_t w = ::write(STDERR_FILENO, p, n);
+        if (w < 0) {
+            if (errno == EINTR) continue;
+            return;
+        }
+        p += w;
+        n -= (size_t)w;
+    }
 }
+static void logmsg(const string& m) { logline("[" + fmt_iso_now() + "] " + m + "\n"); }
+// a refusal of the options, before anything starts: no time, as always
+static void refuse(const string& m) { logline("(EE) " + m + "\n"); }
 
 // Try several GenICam node names (USB3 and GigE cameras do not use the same names)
 static string node_value(GenApi::INodeMap& nm, initializer_list<const char*> names) {
@@ -416,6 +443,10 @@ public:
             closed_ = true;
         }
         cv_.notify_all();
+    }
+    bool closed() {
+        lock_guard<mutex> lk(m_);
+        return closed_;
     }
 
 private:
@@ -579,8 +610,17 @@ static void disk_thread(const Options& o, Pool& pool, Queue& q) {
                         close_segment();
                         g_stats.raw_enabled = false;
                     } else {
+                        // a row is given to the system when it is written (no buffer kept here): the readers of a
+                        // night being recorded, and the files left by a program that was killed, have every frame
+                        // written so far (a power cut may still lose the last rows: nothing is synced row by row)
+                        setvbuf(csv, nullptr, _IOLBF, BUFSIZ);
                         fprintf(csv, "Local_UT,Hardware_BlockID,Status,Frame_Index,Camera_Timestamp\n");
                         seg_start = s.mono;
+                        // the segment opened, said once the pair before is closed: one line of the log, the word
+                        // of this program on which segments are its own
+                        if (o.segment_lines)
+                            logmsg("(II) segment " + seg_name.substr(seg_name.rfind('/') + 1) + ext + " first=" +
+                                   to_string(s.index));
                     }
                 }
             }
@@ -734,6 +774,10 @@ static int announced_run(const string& fifo) {
 }
 
 static const int FMDT_HOLD_S = 300;   // after a restart of FMDT, the run announced by the runner is waited for: said once after this long
+static const int FIFO_SLICE_MS = 200; // a full FIFO is waited for in slices of this long
+static const int FIFO_STUCK_S = 30;   // a reader that took nothing for this long is said stuck, once
+static const int FIFO_STOP_S = 2;     // when FMDT restarts or the acquisition stops, a reader that took nothing for this long is left
+static const int FIFO_STOP_MAX_S = 10; // ...and a slow one gets what waits for it this long at most (as mldriver.py)
 
 static void fmdt_thread(const Options& o, Pool& pool, Queue& q) {
     leave_dedicated_core();
@@ -749,8 +793,10 @@ static void fmdt_thread(const Options& o, Pool& pool, Queue& q) {
     auto last_try = steady::now() - chrono::seconds(10);
 
     FILE* idx = fopen(out_file(o, "fmdt/live", "fmdt_index.csv").c_str(), "a");
-    if (idx)
+    if (idx) {
+        setvbuf(idx, nullptr, _IOLBF, BUFSIZ); // a row is given to the system when it is written, as those of a segment
         fprintf(idx, "FMDT_Session,FMDT_Frame,Frame_Index,Hardware_BlockID,Local_UT,Camera_Timestamp,FMDT_Black\n");
+    }
 
     // black level: fixed, or measured on the frames and smoothed (exponential moving average)
     int black = o.fmdt_black;
@@ -758,15 +804,82 @@ static void fmdt_thread(const Options& o, Pool& pool, Queue& q) {
     auto last_black = steady::now() - chrono::hours(1);
     g_fmdt_black = black;
 
-    size_t i;
-    while (q.pop(i)) {
-        if (i == SIZE_MAX) continue;
-        // drop the oldest frames if FMDT does not keep up
+    // drop the oldest frames if FMDT does not keep up
+    auto drop_late = [&]() {
         size_t d;
         while (q.pop_if_longer((size_t)o.fmdt_backlog, d)) {
             g_stats.fmdt_dropped++;
             pool.release(d);
         }
+    };
+    // the FIFO was just closed for a restart of FMDT: when it may be opened again. The runner announces the next run
+    // once the old one has ended: waited for, whatever the time FMDT takes to end. Without a runner that announces, a
+    // fixed wait as before
+    auto restart_asked = [&]() {
+        logmsg("(II) FMDT restart requested (SIGUSR1): FIFO closed, waiting for a new reader");
+        if (announced_run(o.fifo) > 0) {
+            held = session;
+            hold_said = steady::now() + chrono::seconds(FMDT_HOLD_S);
+            hold_tell = true;
+            last_try = steady::now() - chrono::seconds(10);
+        } else {
+            last_try = steady::now() + chrono::milliseconds(1500);
+        }
+    };
+    // Bytes into the FIFO, which stays non-blocking: a reader that stops reading without ending (FMDT stuck) must hold
+    // neither this thread nor the frames waiting behind it, each of which has a place of the RAM pool the disk needs.
+    // While the FIFO is full the wait is cut in slices: the frames FMDT does not take are dropped as always, and a
+    // restart or a stop asked meanwhile is seen. 1: written; 0: given up on a reader that takes nothing (a restart is
+    // asked, or the acquisition stops), part of a frame may be in the FIFO, which must be closed; -1: error, the
+    // reader is gone (errno)
+    auto last_taken = steady::now(); // when the reader last took bytes
+    bool stuck_said = false;
+    bool stopping = false;           // the acquisition stops (the queue is closed), since stop_seen
+    auto stop_seen = steady::now();
+    auto write_fifo = [&](const uint8_t* p, size_t n) -> int {
+        while (n) {
+            const ssize_t w = ::write(fd, p, n);
+            if (w > 0) {
+                p += w;
+                n -= (size_t)w;
+                last_taken = steady::now();
+                if (stuck_said) {
+                    stuck_said = false;
+                    logmsg("(II) FMDT takes frames again");
+                }
+                continue;
+            }
+            if (w < 0 && errno == EINTR) continue;
+            if (w < 0 && errno != EAGAIN && errno != EWOULDBLOCK) return -1;
+            struct pollfd pf = {fd, POLLOUT, 0};
+            poll(&pf, 1, FIFO_SLICE_MS);
+            drop_late();
+            const auto waited = steady::now() - last_taken;
+            // a restart of FMDT is asked: a reader that still takes bytes gets this frame to its end, as always (FMDT
+            // ends on a whole frame, and no frame is counted as dropped); one that takes nothing is not waited for
+            if (g_fmdt_restart && waited >= chrono::seconds(FIFO_STOP_S)) return 0;
+            if (q.closed()) {   // the acquisition stops: FMDT gets the frames that wait, not for long
+                if (!stopping) {
+                    stopping = true;
+                    stop_seen = steady::now();
+                }
+                if (waited >= chrono::seconds(FIFO_STOP_S) ||
+                    steady::now() - stop_seen >= chrono::seconds(FIFO_STOP_MAX_S))
+                    return 0;
+            }
+            if (!stuck_said && waited >= chrono::seconds(FIFO_STUCK_S)) {
+                stuck_said = true;
+                logmsg("(WW) FMDT has taken no frame for " + to_string(FIFO_STUCK_S) +
+                       " s (stuck?): its frames are dropped, the recording goes on");
+            }
+        }
+        return 1;
+    };
+
+    size_t i;
+    while (q.pop(i)) {
+        if (i == SIZE_MAX) continue;
+        drop_late();
         Slot& s = pool[i];
 
         // FMDT restart requested (SIGUSR1): close our end so that FMDT sees EOF. Do not reconnect for a while: the
@@ -776,22 +889,12 @@ static void fmdt_thread(const Options& o, Pool& pool, Queue& q) {
             ::close(fd);
             fd = -1;
             g_stats.fmdt_connected = false;
-            if (idx) fflush(idx);
-            logmsg("(II) FMDT restart requested (SIGUSR1): FIFO closed, waiting for a new reader");
-            // The runner announces the next run once the old one has ended: waited for, whatever the time FMDT takes
-            // to end. Without a runner that announces, a fixed wait as before
-            if (announced_run(o.fifo) > 0) {
-                held = session;
-                hold_said = steady::now() + chrono::seconds(FMDT_HOLD_S);
-                hold_tell = true;
-                last_try = steady::now() - chrono::seconds(10);
-            } else {
-                last_try = steady::now() + chrono::milliseconds(1500);
-            }
+            restart_asked();
         }
 
-        // (re)connect to the FIFO without blocking: open() fails with ENXIO while no reader is there
-        if (fd < 0 && steady::now() - last_try > chrono::milliseconds(held ? 100 : 500)) {
+        // (re)connect to the FIFO without blocking: open() fails with ENXIO while no reader is there. Not while the
+        // acquisition stops: what is left of the queue is for nobody
+        if (fd < 0 && !q.closed() && steady::now() - last_try > chrono::milliseconds(held ? 100 : 500)) {
             last_try = steady::now();
             int run = announced_run(o.fifo);
             // never the FIFO again while the run that ends is the one announced, however long: its reader may still
@@ -808,10 +911,11 @@ static void fmdt_thread(const Options& o, Pool& pool, Queue& q) {
                 fd = ::open(o.fifo.c_str(), O_WRONLY | O_NONBLOCK);
             }
             if (fd >= 0) {
-                fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) & ~O_NONBLOCK);
 #ifdef F_SETPIPE_SZ
                 fcntl(fd, F_SETPIPE_SZ, 1 << 20);
 #endif
+                last_taken = steady::now();
+                stuck_said = false;
                 hdr_w = s.width;
                 hdr_h = s.height;
                 uint8_t hdr[16] = {'F', 'M', 'D', 'T', 'R', 'A', 'W', '1'};
@@ -819,7 +923,8 @@ static void fmdt_thread(const Options& o, Pool& pool, Queue& q) {
                     hdr[8 + b] = (uint8_t)(hdr_w >> (8 * b));
                     hdr[12 + b] = (uint8_t)(hdr_h >> (8 * b));
                 }
-                if (write_all(fd, hdr, sizeof(hdr))) {
+                const int hdr_sent = write_fifo(hdr, sizeof(hdr));
+                if (hdr_sent == 1) {
                     // the session is the run of FMDT when the runner tells it: the Viewer places the tracks of run N
                     // with the frames of session N, also after a run that ended before it read anything. Read again
                     // now: the reader that just took the FIFO was announced before it started
@@ -831,6 +936,9 @@ static void fmdt_thread(const Options& o, Pool& pool, Queue& q) {
                 } else {
                     ::close(fd);
                     fd = -1;
+                    // 16 bytes only wait in a FIFO that is full: the reader of before still holds it, stuck. A
+                    // restart, or the end, was asked meanwhile
+                    if (hdr_sent == 0 && g_fmdt_restart.exchange(false)) restart_asked();
                 }
             }
         }
@@ -862,19 +970,28 @@ static void fmdt_thread(const Options& o, Pool& pool, Queue& q) {
                 if (!warned_fmt) logmsg("(EE) frame format not supported for FMDT conversion (pixel type or size)");
                 warned_fmt = true;
                 g_stats.fmdt_offline++;
-            } else if (write_all(fd, gray.data(), gray.size())) {
-                if (idx)
-                    fprintf(idx, "%d,%lld,%lld,%lld,%s,%llu,%d\n", session, fmdt_frame, s.index, s.block_id,
-                            fmt_ut(s.ut).c_str(), s.cam_ts, black);
-                fmdt_frame++;
-                g_stats.fmdt_sent++;
             } else {
-                logmsg(string("(WW) FMDT pipe closed (") + strerror(errno) + "), waiting for a new reader");
-                ::close(fd);
-                fd = -1;
-                g_stats.fmdt_connected = false;
-                g_stats.fmdt_offline++;
-                if (idx) fflush(idx);
+                const int sent = write_fifo(gray.data(), gray.size());
+                if (sent == 1) {
+                    if (idx)
+                        fprintf(idx, "%d,%lld,%lld,%lld,%s,%llu,%d\n", session, fmdt_frame, s.index, s.block_id,
+                                fmt_ut(s.ut).c_str(), s.cam_ts, black);
+                    fmdt_frame++;
+                    g_stats.fmdt_sent++;
+                } else {
+                    if (sent < 0)
+                        logmsg(string("(WW) FMDT pipe closed (") + strerror(errno) + "), waiting for a new reader");
+                    ::close(fd);
+                    fd = -1;
+                    g_stats.fmdt_connected = false;
+                    if (sent < 0) {
+                        g_stats.fmdt_offline++;
+                    } else {   // given up on a reader that takes nothing: this frame is one more it did not get
+                        g_stats.fmdt_dropped++;
+                        if (g_fmdt_restart.exchange(false)) restart_asked();
+                        else logmsg("(WW) FMDT does not take its last frames while the acquisition stops: FIFO closed");
+                    }
+                }
             }
         } else {
             g_stats.fmdt_offline++;
@@ -1029,6 +1146,14 @@ static void write_session_json(const Options& o, CInstantCamera& cam, size_t fra
       << "  \"start_utc\": " << json_str(fmt_iso_now()) << ",\n"
       << "  \"driver\": \"basler\",\n"
       << "  \"driver_contract\": 1,\n"
+      << "  \"driver_features\": [";
+    bool first_feature = true;   // (those in effect in this session: no segment line with --no-segment-lines)
+    for (const char* f : FEATURES) {
+        if (!o.segment_lines && string(f) == "segment_lines") continue;
+        j << (first_feature ? "" : ", ") << json_str(f);
+        first_feature = false;
+    }
+    j << "],\n"
       << "  \"camera_id\": " << json_str(cam.GetDeviceInfo().GetSerialNumber().c_str()) << ",\n"
       << "  \"camera_model\": " << json_str(cam.GetDeviceInfo().GetModelName().c_str()) << ",\n"
       << "  \"camera_serial\": " << json_str(cam.GetDeviceInfo().GetSerialNumber().c_str()) << ",\n"
@@ -1080,7 +1205,7 @@ int main(int argc, char** argv) {
             return 1;
         }
     } catch (const exception& e) {
-        cerr << "(EE) " << e.what() << endl;
+        refuse(e.what());
         usage(argv[0]);
         return 1;
     }
@@ -1088,16 +1213,16 @@ int main(int argc, char** argv) {
     {   // refused before the camera is opened: a night must not start with a codec it cannot write
         segz::Codec c;
         if (!segz::codec_from_name(o.compress, c)) {
-            cerr << "(EE) --compress " << o.compress << ": unknown codec (none, zstd, lz4)" << endl;
+            refuse("--compress " + o.compress + ": unknown codec (none, zstd, lz4)");
             return 1;
         }
         if (!segz::codec_available(c)) {
-            cerr << "(EE) --compress " << o.compress << ": this program was built without it (libzstd-dev / liblz4 "
-                 << "missing when 'make' ran)" << endl;
+            refuse("--compress " + o.compress + ": this program was built without it (libzstd-dev / liblz4 "
+                   "missing when 'make' ran)");
             return 1;
         }
         if (o.compress_level < 1 || o.compress_level > 19) {
-            cerr << "(EE) --compress-level " << o.compress_level << ": 1 to 19" << endl;
+            refuse("--compress-level " + to_string(o.compress_level) + ": 1 to 19");
             return 1;
         }
     }
@@ -1220,7 +1345,7 @@ int main(int argc, char** argv) {
     if (!o.config.empty()) {
         ifstream src(o.config, ios::binary);
         if (!src) {
-            cerr << "(EE) cannot read " << o.config << endl;
+            refuse("cannot read " + o.config);
             return 1;
         }
         ofstream dst(out_file(o, "config", "camera_config.pfs"), ios::binary);
@@ -1287,51 +1412,10 @@ int main(int argc, char** argv) {
             auto last_status = steady::now();
             long long last_written = 0, last_block = -1;
 
-            cam.StartGrabbing(GrabStrategy_OneByOne);
-            CGrabResultPtr r;
-            while (cam.IsGrabbing() && !time_is_up()) {
-                if (!cam.RetrieveResult(2000, r, TimeoutHandling_Return)) {
-                    if (cam.IsCameraDeviceRemoved()) throw RUNTIME_EXCEPTION("camera device removed");
-                    logmsg("(WW) no frame for 2 s");
-                    continue;
-                }
-                auto ut = sys_clock::now();
-                auto mono = steady::now();
-                if (!r->GrabSucceeded()) {
-                    g_stats.grab_errors++;
-                    continue;
-                }
-                long long bid = (long long)r->GetBlockID();
-                if (last_block >= 0 && bid > last_block + 1) g_stats.block_gaps += bid - last_block - 1;
-                last_block = bid;
-                g_stats.grabbed++;
-
-                size_t si;
-                if (!pool.acquire(si)) {
-                    g_stats.pool_overflow++;
-                    index++;
-                    continue;
-                }
-                Slot& s = pool[si];
-                s.size = min(frame_bytes, (size_t)r->GetPayloadSize());
-                memcpy(s.data.data(), r->GetBuffer(), s.size);
-                s.index = index++;
-                s.block_id = bid;
-                s.cam_ts = r->GetTimeStamp();
-                s.ut = ut;
-                s.mono = mono;
-                s.pixel_type = r->GetPixelType();
-                s.width = r->GetWidth();
-                s.height = r->GetHeight();
-                s.padding_x = r->GetPaddingX();
-                r.Release(); // give the buffer back to Pylon as soon as possible
-
-                const bool to_fmdt = th_fmdt.joinable();
-                s.refs = to_fmdt ? 2 : 1;
-                q_disk.push(si);
-                if (to_fmdt) q_fmdt.push(si);
-
-                // camera clock <-> UTC pairing at least every minute, whatever the segment duration
+            // The camera clock <-> UTC pairing (at least every minute, whatever the segment duration) and the status
+            // line, at every frame the camera gave: also at those that got no place in the RAM pool, when the status
+            // line is what says that nothing is written any more
+            auto periodic = [&](steady::time_point mono) {
                 if (mono - last_sync >= chrono::seconds(min(o.segment_s, 60))) {
                     clock_sync(cam, fsync_csv);
                     last_sync = mono;
@@ -1354,6 +1438,55 @@ int main(int argc, char** argv) {
                     last_written = w;
                     last_status = mono;
                 }
+            };
+
+            cam.StartGrabbing(GrabStrategy_OneByOne);
+            CGrabResultPtr r;
+            while (cam.IsGrabbing() && !time_is_up()) {
+                if (!cam.RetrieveResult(2000, r, TimeoutHandling_Return)) {
+                    if (cam.IsCameraDeviceRemoved()) throw RUNTIME_EXCEPTION("camera device removed");
+                    logmsg("(WW) no frame for 2 s");
+                    continue;
+                }
+                auto ut = sys_clock::now();
+                auto mono = steady::now();
+                if (!r->GrabSucceeded()) {
+                    g_stats.grab_errors++;
+                    periodic(mono);
+                    continue;
+                }
+                long long bid = (long long)r->GetBlockID();
+                if (last_block >= 0 && bid > last_block + 1) g_stats.block_gaps += bid - last_block - 1;
+                last_block = bid;
+                g_stats.grabbed++;
+
+                size_t si;
+                if (!pool.acquire(si)) {
+                    g_stats.pool_overflow++;
+                    index++;
+                    periodic(mono);
+                    continue;
+                }
+                Slot& s = pool[si];
+                s.size = min(frame_bytes, (size_t)r->GetPayloadSize());
+                memcpy(s.data.data(), r->GetBuffer(), s.size);
+                s.index = index++;
+                s.block_id = bid;
+                s.cam_ts = r->GetTimeStamp();
+                s.ut = ut;
+                s.mono = mono;
+                s.pixel_type = r->GetPixelType();
+                s.width = r->GetWidth();
+                s.height = r->GetHeight();
+                s.padding_x = r->GetPaddingX();
+                r.Release(); // give the buffer back to Pylon as soon as possible
+
+                const bool to_fmdt = th_fmdt.joinable();
+                s.refs = to_fmdt ? 2 : 1;
+                q_disk.push(si);
+                if (to_fmdt) q_fmdt.push(si);
+
+                periodic(mono);
             }
             cam.StopGrabbing();
             cam.Close();

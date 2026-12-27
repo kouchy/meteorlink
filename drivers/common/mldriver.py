@@ -47,9 +47,19 @@ import tomllib
 
 CONTRACT = 1
 EXIT_OK, EXIT_REFUSED, EXIT_FAILED = 0, 1, 2
+# What the program that records does beyond the files of contract 1, said by itself in the answer of check and in
+# session_*.json (docs/dev/camera-drivers.md, "check"). Nothing in Campaign asks for one yet: they are for what it
+# may only do with a driver that says more than its files.
+#   fmdt_run       FMDT_Session of fmdt_index.csv is the run the night runner announces in <fifo>.run
+#   segment_lines  each segment opened is a line of the log, "(II) segment <file> first=<Frame_Index>"
+FEATURES = ("fmdt_run", "segment_lines")
 
 CSV_HEADER = "Local_UT,Hardware_BlockID,Status,Frame_Index,Camera_Timestamp\n"
 FMDT_HOLD_S = 300   # after a restart of FMDT, the run announced by the runner (<fifo>.run) is waited for: said once after this long
+FIFO_SLICE_S = 0.2    # a full FIFO is waited for in slices of this long
+FIFO_STUCK_S = 30     # a reader of the FIFO that took nothing for this long is said stuck, once
+FIFO_STOP_S = 2       # when FMDT restarts or the acquisition stops, a reader that took nothing for this long is left
+FIFO_STOP_MAX_S = 10  # ...and a slow one gets the frames that wait for it this long at most
 FMDT_INDEX_HEADER = "FMDT_Session,FMDT_Frame,Frame_Index,Hardware_BlockID,Local_UT,Camera_Timestamp,FMDT_Black\n"
 # bytes per pixel of the pixel formats (PFNC names) a frame driver may write; the readers of MeteorLink read Mono8,
 # Mono12p, Mono12 and Mono16
@@ -360,6 +370,12 @@ class Driver:
         """The codecs of the manifest this machine can write now. Default: those of meteorlink/recording/segz.py (this library)."""
         return available_codecs(manifest)
 
+    def features(self, manifest):
+        """What the program that records does beyond the files (FEATURES), as check says it. Default: what acquire()
+        of this library does, and nothing for a driver whose own program records (it gives its own acquire()): that
+        driver asks its program, since nothing else knows what the program built on this machine does."""
+        return list(FEATURES) if type(self).acquire is Driver.acquire else []
+
     def acquire(self, args, manifest, preview):
         """acquire and preview. Default: the frames of camera(), written by this library. A driver whose own program
         records (basler_meteor_night) runs it here instead."""
@@ -564,9 +580,10 @@ class SegmentWriter(threading.Thread):
     """Writes the frames of its queue into recording/seg_<UTC>.bin (or .binz) + seg_<UTC>.csv, a new segment every
     segment_s seconds of frames. keep > 0 (preview): only the newest keep segments are left on the disk."""
 
-    def __init__(self, out, segment_s, min_free_gb, stats, pool, geo, codec="none", level=1, keep=0):
+    def __init__(self, out, segment_s, min_free_gb, stats, pool, geo, codec="none", level=1, keep=0, lines=True):
         super().__init__(daemon=True)
         self.out, self.segment_s, self.min_free, self.stats, self.keep = out, segment_s, min_free_gb, stats, keep
+        self.lines = lines   # each segment opened is a line of the log (not those of a preview)
         self.folder = os.path.join(out, RECORDING)
         self.geo, self.codec, self.level = geo, codec, level
         self.q = queue.Queue(maxsize=pool)
@@ -627,6 +644,8 @@ class SegmentWriter(threading.Thread):
                 seg_start = fr.mono
                 self.made.append(name)
                 self._prune()
+                if self.lines:   # the segment opened, once the one before is closed: one line, written at once
+                    log("(II) segment %s first=%d" % (os.path.basename(name) + seg.ext, fr.index))
             try:
                 self.stats.bytes_written += seg.write(fr.data)
                 self.stats.bytes_raw += len(fr.data)
@@ -652,8 +671,8 @@ class SegmentWriter(threading.Thread):
 class FmdtFeed(threading.Thread):
     """8-bit frames to FMDT through a FIFO, in the RAW-STREAM format of FMDT: a 16-byte header ('FMDTRAW1', width,
     height as u32 little endian), then width * height bytes per frame. Never slows the recording: when FMDT is too
-    slow the oldest waiting frames are dropped; when it is gone, the feed waits for a new reader. Each frame sent is
-    a row of fmdt_index.csv (FMDT frame -> acquired frame)."""
+    slow, or stops reading without ending, the oldest waiting frames are dropped; when it is gone, the feed waits for
+    a new reader. Each frame sent is a row of fmdt_index.csv (FMDT frame -> acquired frame)."""
 
     def __init__(self, fifo, out, width, height, pixel_format, shift, black, black_period, backlog, stats, restart,
                  black_offset=0, black_sigma=2.0, black_noise_free=8.0):
@@ -669,6 +688,7 @@ class FmdtFeed(threading.Thread):
         self.q = collections.deque()
         self.cv = threading.Condition()
         self.closed = False
+        self.taken, self.stuck, self.stop_seen = 0.0, False, None   # of _send(): when the reader last took bytes
         self.idx_path = os.path.join(out, FMDT_LIVE, "fmdt_index.csv")
         self.tables = {}
         stats.fmdt_black = self.black
@@ -722,6 +742,40 @@ class FmdtFeed(threading.Thread):
         except (OSError, ValueError):
             return None
 
+    def _send(self, fd, data):
+        """Bytes into the FIFO, which stays non-blocking: a reader that stops reading without ending (FMDT stuck) holds
+        neither this thread, nor a restart of FMDT, nor the end of the acquisition. While the FIFO is full the wait is
+        cut in slices. True: all written. False: given up on a reader that takes nothing (a restart is asked, or the
+        acquisition stops); part of a frame may be in the FIFO, which must be closed. OSError: the reader is gone."""
+        view = memoryview(data)
+        while view:
+            try:
+                view = view[os.write(fd, view):]
+            except BlockingIOError:
+                pass
+            else:
+                self.taken = time.monotonic()
+                if self.stuck:
+                    self.stuck = False
+                    log("(II) FMDT takes frames again")
+                continue
+            select.select([], [fd], [], FIFO_SLICE_S)
+            now = time.monotonic()
+            # a restart of FMDT is asked: a reader that still takes bytes gets this frame to its end, as always (FMDT
+            # ends on a whole frame, and no frame is counted as dropped); one that takes nothing is not waited for
+            if self.restart.is_set() and now - self.taken >= FIFO_STOP_S:
+                return False
+            if self.closed:   # the acquisition stops: FMDT gets the frames that wait, not for long
+                if self.stop_seen is None:
+                    self.stop_seen = now
+                if now - self.taken >= FIFO_STOP_S or now - self.stop_seen >= FIFO_STOP_MAX_S:
+                    return False
+            if not self.stuck and now - self.taken >= FIFO_STUCK_S:
+                self.stuck = True
+                log("(WW) FMDT has taken no frame for %d s (stuck?): its frames are dropped, the recording goes on"
+                    % FIFO_STUCK_S)
+        return True
+
     def run(self):
         fd, session, n = -1, 0, 0
         next_try, last_black, smooth = 0.0, -1e9, -1.0
@@ -729,6 +783,19 @@ class FmdtFeed(threading.Thread):
         os.makedirs(os.path.dirname(self.idx_path), exist_ok=True)
         idx = open(self.idx_path, "a", buffering=1)
         idx.write(FMDT_INDEX_HEADER)   # at every start: the header separates the starts (their sessions count from 1)
+
+        def restart_asked():
+            """The FIFO was just closed for a restart of FMDT: when it may be opened again."""
+            nonlocal held, hold_said, next_try
+            log("(II) FMDT restart requested (SIGUSR1): FIFO closed, waiting for a new reader")
+            # the old FMDT still holds the FIFO until it exits: reopening now would give it the new stream.
+            # The runner announces the next run once the old one has ended: waited for, whatever the time
+            # FMDT takes to end. Without a runner that announces, a fixed wait as before
+            if self.announced() is None:
+                next_try = time.monotonic() + 1.5
+            else:
+                held, hold_said, next_try = session, time.monotonic() + FMDT_HOLD_S, 0.0
+
         while True:
             with self.cv:
                 while not self.q and not self.closed:
@@ -742,15 +809,9 @@ class FmdtFeed(threading.Thread):
                     os.close(fd)
                     fd = -1
                     self.stats.fmdt_connected = False
-                    log("(II) FMDT restart requested (SIGUSR1): FIFO closed, waiting for a new reader")
-                    # the old FMDT still holds the FIFO until it exits: reopening now would give it the new stream.
-                    # The runner announces the next run once the old one has ended: waited for, whatever the time
-                    # FMDT takes to end. Without a runner that announces, a fixed wait as before
-                    if self.announced() is None:
-                        next_try = time.monotonic() + 1.5
-                    else:
-                        held, hold_said, next_try = session, time.monotonic() + FMDT_HOLD_S, 0.0
-            if fd < 0 and time.monotonic() >= next_try:
+                    restart_asked()
+            # (not while the acquisition stops: what is left of the queue is for nobody)
+            if fd < 0 and not self.closed and time.monotonic() >= next_try:
                 run = self.announced()
                 # never the FIFO again while the run that ends is the one announced, however long: its reader may still
                 # hold it, and a session given to it would shift every session after it. The runner ends an FMDT that
@@ -767,8 +828,14 @@ class FmdtFeed(threading.Thread):
                     if wait:
                         raise OSError(errno.ENXIO, "the next run of FMDT is not announced yet")
                     fd = os.open(self.fifo, os.O_WRONLY | os.O_NONBLOCK)   # ENXIO while no reader is there
-                    os.set_blocking(fd, True)
-                    os.write(fd, struct.pack("<8sII", b"FMDTRAW1", self.w, self.h))
+                    self.taken, self.stuck = time.monotonic(), False
+                    if not self._send(fd, struct.pack("<8sII", b"FMDTRAW1", self.w, self.h)):
+                        # 16 bytes only wait in a FIFO that is full: the reader of before still holds it, stuck. A
+                        # restart, or the end, was asked meanwhile
+                        if self.restart.is_set():
+                            self.restart.clear()
+                            restart_asked()
+                        raise OSError(errno.EPIPE, "given up")
                     # the session is the run of FMDT when the runner tells it: the Viewer places the tracks of run N
                     # with the frames of session N, also after a run that ended before it read anything. Read again
                     # now: the reader that just took the FIFO was announced before it started
@@ -792,15 +859,25 @@ class FmdtFeed(threading.Thread):
                 self.stats.fmdt_offline += 1
                 continue
             try:
-                view = memoryview(self._gray(fr.data))
-                while view:
-                    view = view[os.write(fd, view):]
+                sent = self._send(fd, self._gray(fr.data))
             except OSError as e:
                 log("(WW) FMDT pipe closed (%s), waiting for a new reader" % e.strerror)
                 os.close(fd)
                 fd = -1
                 self.stats.fmdt_connected = False
                 self.stats.fmdt_offline += 1
+                continue
+            if not sent:   # given up on a reader that takes nothing: this frame is one more it did not get
+                os.close(fd)
+                fd = -1
+                self.stats.fmdt_connected = False
+                with self.cv:   # (put() counts the frames it drops there too, from the thread of the camera)
+                    self.stats.fmdt_dropped += 1
+                if self.restart.is_set():
+                    self.restart.clear()
+                    restart_asked()
+                else:
+                    log("(WW) FMDT does not take its last frames while the acquisition stops: FIFO closed")
                 continue
             idx.write("%d,%d,%d,%d,%s,%d,%d\n" % (session, n, fr.index, fr.block_id, fmt_ut(fr.ut_ns), fr.cam_ts,
                                                    self.black))
@@ -895,6 +972,8 @@ def acquire(args, manifest, driver, preview=False):
     log("(II) allocating RAM pool: %d frames of %d bytes" % (pool, fb))
     session = {
         "start_utc": iso_now(), "driver": manifest["name"], "driver_contract": CONTRACT,
+        # (those in effect in this session: a preview, which keeps its newest segments only, writes no segment line)
+        "driver_features": [f for f in FEATURES if f != "segment_lines" or not preview],
         "camera_id": cam.public_id or args.camera or "", "camera_model": cam.model, "camera_serial": cam.serial,
         "simulated": cam.simulated, "config": CONFIG + "/camera_config.toml" if args.settings else "",
         "settings": cam.applied(),
@@ -911,7 +990,7 @@ def acquire(args, manifest, driver, preview=False):
                  json.dumps(session, indent=2) + "\n")
     disk = SegmentWriter(args.out, args.segment_s, args.min_free_gb, stats, pool,
                          {"width": w, "height": h, "pixel_format": pix, "frame_bytes": fb}, args.compress,
-                         args.compress_level, keep=getattr(args, "keep", 0))
+                         args.compress_level, keep=getattr(args, "keep", 0), lines=not preview)
     disk.start()
     fmdt = None
     if fifo:
@@ -925,6 +1004,15 @@ def acquire(args, manifest, driver, preview=False):
     def time_is_up():
         return stop.is_set() or (stop_at is not None and time.monotonic() >= stop_at) or (
             end is not None and time.time() >= end)
+
+    def status(now):
+        """The status line, every status_s seconds: for each frame the camera gave, the ones that are not kept too."""
+        nonlocal last_status, last_written
+        if now - last_status >= args.status_s:
+            el = now - last_status
+            log(status_line(stats, (stats.written - last_written) / el, free_gb(args.out), pool - disk.q.qsize(), pool,
+                            fmdt, black == "auto"))
+            last_written, last_status = stats.written, now
 
     while not time_is_up():
         got = cam.read(1.0)
@@ -966,6 +1054,7 @@ def acquire(args, manifest, driver, preview=False):
         last_frame = now
         if len(data) != fb:
             stats.errors += 1
+            status(now)
             continue
         bid = index if bid is None else bid
         if last_block >= 0 and bid > last_block + 1:
@@ -978,11 +1067,7 @@ def acquire(args, manifest, driver, preview=False):
             stats.overflow += 1
         if fmdt:
             fmdt.put(fr)
-        if now - last_status >= args.status_s:
-            el = now - last_status
-            log(status_line(stats, (stats.written - last_written) / el, free_gb(args.out), pool - disk.q.qsize(), pool,
-                            fmdt, black == "auto"))
-            last_written, last_status = stats.written, now
+        status(now)
     log("(II) stopping, flushing queues...")
     cam.close()
     disk.q.put(None)
@@ -990,7 +1075,7 @@ def acquire(args, manifest, driver, preview=False):
         fmdt.close()
     disk.join(timeout=60)
     if fmdt:
-        fmdt.join(timeout=10)   # a reader that stopped reading must not keep the driver alive
+        fmdt.join(timeout=FIFO_STOP_MAX_S + 2)   # (it leaves a reader that does not take its last frames by itself)
     txt = summary_text(stats, time.monotonic() - t0, fmdt, args.compress)
     sys.stdout.write(txt)
     sys.stdout.flush()
@@ -1069,7 +1154,7 @@ def run_check(args, manifest, driver):
     if unknown:
         raise DriverError("checks not in the manifest: %s" % ", ".join(sorted(unknown)))
     print(json.dumps({"contract": CONTRACT, "driver": manifest["name"], "codecs": driver.codecs(manifest),
-                      "checks": out}, indent=2))
+                      "features": driver.features(manifest), "checks": out}, indent=2))
     return EXIT_REFUSED if any(c["level"] == "error" for c in out) else EXIT_OK
 
 

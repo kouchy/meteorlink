@@ -255,7 +255,7 @@ A driver whose manifest has an error is never used: Start lists it with its erro
 | `Driver.check(args, settings)` | return `{name: (passed, detail)}` for checks declared in `[[checks]]`; a name the manifest does not have is refused | no check |
 | `Driver.configure(cam_id, settings)` | apply the settings of `applies = "camera"`, return what the camera took | nothing to set |
 | `Driver.reset(cam_id)`, `Driver.save(cam_id, settings, path)` | `configure --reset`, `configure --save` (manifest: `reset = true`, `save_file`) | refused |
-| `Driver.codecs(manifest)`, `Driver.acquire(args, manifest, preview)` | for a camera that comes with its own recording program (as `drivers/basler/meteorlink-basler`) | those of `mldriver` |
+| `Driver.codecs(manifest)`, `Driver.features(manifest)`, `Driver.acquire(args, manifest, preview)` | for a camera that comes with its own recording program (as `drivers/basler/meteorlink-basler`) | those of `mldriver` |
 | `Camera.open()` | open the camera, apply the settings, return `{"width", "height", "pixel_format", "fps"}`; called again after a lost camera | required |
 | `Camera.read(timeout)` | return `(frame bytes, camera timestamp or None, block id or None)`, with a fourth value, the UTC of the frame in ns, when the camera knows it; `TIMEOUT` when no frame came in `timeout` seconds (return it promptly when `stop` is set); `None` when the camera is lost, or the input over (`self.input_over = True`) | required |
 | `Camera.applied()`, `Camera.describe()`, `Camera.close()` | the settings in use; the text of the line `camera settings:`; release the camera | empty |
@@ -455,10 +455,26 @@ The checks of the manifest, run now, in JSON. Each result has the shape of the p
 codecs of the manifest this machine can write now, the choices Campaign offers for the compression of the segments.
 
 ```json
-{"contract": 1, "driver": "demo", "codecs": ["none", "zstd"], "checks": [
+{"contract": 1, "driver": "demo", "codecs": ["none", "zstd"], "features": ["fmdt_run", "segment_lines"], "checks": [
   {"name": "ffmpeg", "level": "ok", "detail": "/usr/bin/ffmpeg"},
   {"name": "playlist", "level": "error", "detail": "c.mkv is 48x24, the first video is 32x24: ..."}]}
 ```
+
+`features`: what the program that records does beyond the files of contract 1. A driver that says none is a driver
+of contract 1, as before.
+
+| Feature | The program that records |
+|---|---|
+| `fmdt_run` | gives `FMDT_Session` the number of the run announced (**The run announced**, under [FMDT](#fmdt)) |
+| `segment_lines` | writes a line of the log for each segment it opens ([the log](#the-log)) |
+
+**The program says them itself**, and so does the session file (`driver_features`): `mldriver.py` for the drivers
+it records for; `basler_meteor_night` in its `--help`, where `meteorlink-basler` reads them. A list written in the
+manifest would say what the files of the repository do, not what the program built on this machine does: a
+`basler_meteor_night` built before a feature existed must not be given it. For the same reason a driver of
+`mldriver.py` that gives its own `acquire` (its own program records) says none until it gives its own `features`.
+Nothing in Campaign asks for a feature yet; they are there for what it may only do with a driver that says more
+than its files.
 
 A check at `error` refuses the start of the night; one at `warn` is shown and the operator decides. When `check`
 gives no JSON at all, Campaign shows one check `driver` at `error`, with the last line the driver wrote.
@@ -588,7 +604,11 @@ Three rules keep the files readable while they are written:
 - **Every frame reaches its file at once.** The live view of a night reads the newest frame of the segment being
   written: a driver that keeps frames in a buffer of its own shows a live image that jumps (on a disk with large
   blocks, frames that compress well reached the file 30 at a time: one image per second). `mldriver.py` writes a
-  `.bin` without a buffer, and flushes a `.binz` after each frame and the `.csv` after each row.
+  `.bin` without a buffer, and flushes a `.binz` after each frame and the `.csv` after each row. The rows of
+  `fmdt_index.csv` are written the same way: the files of a program that was killed say every frame that was
+  written and every frame that was sent to FMDT. Both programs do it (`basler_meteor_night` left the rows of the
+  `.csv` and of the index in the buffer of the C library until the end of 2026). Nothing is synced row by row:
+  after a power cut the last rows may be missing, as the last frames may be.
 - **A state file is whole or absent.** `mldriver.py` writes the session file, the summary and
   `camera_config_applied.toml` under a hidden temporary name, then renames them. A `.binz` that was never closed (a
   crash) stays readable: its index is missing, the readers scan its frames.
@@ -615,6 +635,7 @@ contract adds, for every driver:
 |---|---|
 | `start_utc` | ISO time of the start |
 | `driver`, `driver_contract` | the name of the driver, `1` |
+| `driver_features` | the features of [check](#check) in effect in this session, as the program that wrote the file says them (absent: none; a preview writes no segment line) |
 | `camera_id`, `camera_model`, `camera_serial` | as `probe` gives them; an id that is a path outside the night (a playlist of the demo) is written as its file name |
 | `simulated` | of the camera (`Camera.simulated` in `mldriver.py`; the manifest gives the default of `probe`): a demo night says it here |
 | `config` | the settings file as given, relative to the folder of the camera (`config/camera_config.toml`; `config/camera_config.pfs` for the Basler program) |
@@ -632,12 +653,14 @@ exposure, gain, gamma).
 
 The driver writes its log on **stderr**; whoever starts it appends stdout and stderr to
 `<out>/acquisition/acquisition.log` (the night runner does, in the folder of the camera, after a line of its own
-that gives the whole command; Campaign does for a preview). Campaign parses two kinds of lines
-(`meteorlink/campaign/acqlog.py`):
+that gives the whole command; Campaign does for a preview). **Each line of the log is written whole, in one
+write**: the file is appended to by the runner too, and a line cut in two is read as two lines that mean nothing.
+Campaign parses two kinds of lines (`meteorlink/campaign/acqlog.py`):
 
 ```text
 [2026-12-13T21:30:15Z] (II) camera HD Pro Webcam C920 SN A1B2C3D4 opened
 [2026-12-13T21:30:15Z] (II) camera settings: HD Pro Webcam C920 SN A1B2C3D4 | 1280x720 Mono8 | ...
+[2026-12-13T21:30:15Z] (II) segment seg_20261213_213015.412630.bin first=0
 [2026-12-13T21:30:25Z] grabbed=250 gaps=0 err=0 overflow=0 | disk: written=250 (25.0 fps) free=812.4GB pool_free=1137/1137 | fmdt: on sent=250 dropped=0 queue=0 black=3(auto)
 [2026-12-13T21:31:02Z] (EE) camera error: ffmpeg ended (exit 1) -> retry in 5 s
 ```
@@ -650,7 +673,18 @@ that gives the whole command; Campaign does for a preview). Campaign parses two 
   `written` frames written, the write rate, `DISABLED ` when segments are no longer written, `free` GB on the disk of
   `--out`, `pool_free/pool` free places in the RAM queue; with an FMDT feed, `fmdt: on|OFF sent dropped queue
   black[(auto)] [noise]`. Counters count from the start of `acquire`. Campaign expects one every 10 s: with none for
-  35 s it raises the error *no status line for N s (camera lost? acquisition stuck?)*.
+  35 s it raises the error *no status line for N s (camera lost? acquisition stuck?)*. A frame that got no place
+  in the RAM queue, or that came broken, still counts for the period: when every frame overflows, the status line
+  is what says so.
+- A **segment line** (feature `segment_lines`), a message of its own: `(II) segment <file> first=<Frame_Index>`, once
+  for each segment `acquire` opens. `<file>` is the name of the segment with its extension (`.bin` or `.binz`),
+  `first` the `Frame_Index` of its first frame. It is written once the pair before is closed and the two new files
+  exist, before the second frame of the segment. It is the word of the program on which segments are its own, and
+  in which order: a file of the folder that no line names holds no frame of this launch of the driver (a pair
+  whose creation failed, which stops the recording, is left without a line), and a segment that a line names may
+  hold none (the write of its first frame failed). A preview, which keeps its newest segments only, writes none
+  (`basler_meteor_night --no-segment-lines`), and its session file does not list the feature. Monitor leaves these
+  lines out of its messages; the Logs tab shows them.
 - Anything else (the summary block, messages of a library) is shown as it is.
 
 ### Signals
@@ -692,6 +726,19 @@ costs nothing more than the frames already in memory and never slows the recordi
 - **Never slows the recording.** The driver opens the FIFO without blocking: no reader, no feed (`fmdt: OFF`, the
   frames count as offline). When FMDT is slower than the camera, the oldest waiting frames are dropped beyond
   `--fmdt-backlog` (`dropped`). When FMDT dies, the driver waits for a new reader and writes a new header.
+- **Never waits for a reader that stopped reading.** An FMDT that is stuck still holds the FIFO: it is neither slow
+  nor gone. The FIFO stays non-blocking for the whole night, and a full FIFO is waited for in slices of 0.2 s,
+  between which the driver goes on dropping the frames beyond `--fmdt-backlog` and sees SIGUSR1 and the end of the
+  acquisition. In `basler_meteor_night` the frames that wait for FMDT hold places of the RAM pool of the disk: a
+  write that blocked there emptied the pool (in under a minute with the 4 GB of a night), the recording stopped for
+  a detection that was not running, and the program never ended (until the end of 2026). After 30 s without a byte
+  taken the driver says it once, `(WW) FMDT has taken no frame for 30 s (stuck?): its frames are dropped, the
+  recording goes on`, then `(II) FMDT takes frames again` if it does. On SIGUSR1 a reader that still takes bytes
+  gets the frame being written to its end, as always (FMDT ends on a whole frame); one that took nothing for 2 s
+  is left at once. When the acquisition ends, FMDT gets the frames that wait for it, but a reader that takes
+  nothing for 2 s is left, and so is a slow one after 10 s: `(WW) FMDT does not take its last frames while the
+  acquisition stops: FIFO closed`. A row of `fmdt_index.csv` is written only for a frame that went whole into the
+  FIFO.
 - **The mapping.** Each frame sent is a row of `fmdt/live/fmdt_index.csv`:
   `FMDT_Session,FMDT_Frame,Frame_Index,Hardware_BlockID,Local_UT,Camera_Timestamp,FMDT_Black`. `FMDT_Session` is the
   run of FMDT that reads (the run announced, below; else the readers are counted). A restart is a new session, its
@@ -928,6 +975,8 @@ SIGINT, SIGUSR1, prunes the segments of a preview, and writes `config/camera_con
 | `acquire --out NIGHT ...` | `--night-dir NIGHT`, and the options of `acquire` under the same names (there is no `--retry-s`) |
 | `--camera ID` | `--serial ID`; `emulator`: the pylon camera emulator (`PYLON_CAMEMU=1`, serial `0815-0000`, Mono8, no `.pfs`), for trying the driver without a camera |
 | `codecs` | `none`, and `zstd`, `lz4` when built in (`--help` says `Codecs built in:`): zstd needs `libzstd-dev` when the program is built |
+| `features` | the line `Contract features:` of `--help`; a program built before that line says none: build it again (`make -C drivers/basler`) |
+| `preview` (segment lines) | `--no-segment-lines`, given only to a program that says `segment_lines` |
 | `dedicated_core` | `true`: the program reads `METEORLINK_DEDICATED_CPUS` ([a core for the camera](#a-core-for-the-camera)) |
 
 **Its settings:**

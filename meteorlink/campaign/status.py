@@ -718,7 +718,9 @@ def camera_status(now, night, procs, state, fl, disks, internal, many, alert):
             acq["dropped_5min"] = delta_since(status, "dropped", 300)
             acq["sent_5min"] = delta_since(status, "sent", 300)
         acq["history"] = history(status)
-        acq["messages"] = [{"t": iso(m["t"]), "msg": m["msg"]} for m in msgs if not m["msg"].startswith("grabbed=")][-40:]
+        # (not the line a driver writes for each segment it opens: one every two minutes, they would be all there is)
+        acq["messages"] = [{"t": iso(m["t"]), "msg": m["msg"]} for m in msgs
+                           if not m["msg"].startswith(("grabbed=", "(II) segment "))][-40:]
         settings = [m for m in msgs if m["msg"].startswith("(II) camera settings")]
         acq["camera_settings"] = settings[-1]["msg"] if settings else None
         recent_err = [m for m in msgs if m["msg"].startswith("(EE)") and m["t"] and now - m["t"] < 600]
