@@ -237,6 +237,10 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- **Machine, Network**: the table of the interfaces no longer goes past the right edge of its section in a window
+  of medium width. When room is short, the marks *Internet* and *you* go under the name of the interface and the
+  buttons one under the other; an address is no longer cut in the middle (`10.42.` above `0.1/24`). With a large
+  interface size in a small window, the table scrolls sideways in its section.
 - **Logs**: what is written right of *live* (the service whose journal is shown, or whether the FMDT run is over)
   is on the line of the fields beside it, no longer a little under.
 - **Start, Duration**: the section is as high with *Multiple nights* as with *Single night*. The row of *Multiple

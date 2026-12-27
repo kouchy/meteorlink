@@ -46,13 +46,23 @@ table.chk .dt .vl { color: var(--text-strong); font-weight: 500; overflow-wrap: 
 #netSta tr.you td { background: var(--surface-3); }
 #netVia ui-icon { vertical-align: -.15em; }
 #wifiBox { overflow: auto; padding: var(--sp-4); }   /* the details of the Wi-Fi: a dialog that scrolls when the page is small */
-#netIf td.act { white-space: nowrap; text-align: right; }
+#netIf td.act { text-align: right; }   /* (its buttons go one under the other when the table is narrow) */
+#netIf td.act .btn { margin-block: 1px; } #netIf td.act .note { white-space: nowrap; }   /* ("way back in" stays whole) */
 #netIf td.act > * { vertical-align: middle; }   /* a button with an icon has another baseline than one without */
 /* Network: the summary (Internet, this page, name.local), one line per interface, the devices of an Ethernet that serves */
 .netsum { list-style: none; margin: var(--sp-2) 0 var(--sp-3); padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .netsum li.ok ui-icon { color: var(--ok); } .netsum li.warn ui-icon { color: var(--warn); } .netsum ui-icon { vertical-align: -.15em; }
-#netIf { width: 100%; } #netIf td, #netIf th { padding: var(--sp-2) var(--sp-3); vertical-align: top; }
-#netIf td:first-child { white-space: nowrap; } #netIf td ui-icon { vertical-align: -.15em; color: var(--accent-strong); }
+/* The table of the interfaces stays inside its section. When room is short, the marks (Internet, you) go under the
+   name of the interface and the buttons one under the other; an address stays whole. In a narrow section (measured
+   on the box of the table, in rem: it follows the interface size, and it holds for the cards of a phone) the
+   columns are tighter and the name of the interface may go under its kind (the icon stays with the kind). Beyond
+   that (a large interface size in a small window) the table scrolls sideways in its box instead of going past
+   the section */
+#netIfBox { container-type: inline-size; overflow-x: auto; }
+#netIf { width: 100%; } #netIf td, #netIf th { padding: var(--sp-2); vertical-align: top; }
+#netIf .ifn, #netIf .ifk { white-space: nowrap; } #netIf td ui-icon { vertical-align: -.15em; color: var(--accent-strong); }
+#netIf td.mono { overflow-wrap: break-word; }   /* cut only when longer than its column: never 10.42. above 0.1/24 */
+@container (max-width: 58rem) { #netIf td, #netIf th { padding-inline: var(--sp-1); } #netIf .ifn { white-space: normal; } }
 #netIf tr.you td { background: var(--surface-3); } #netIf tr.idle td { color: var(--text-muted); }
 #netDev h3 { margin: var(--sp-4) 0 var(--sp-2); font-size: var(--fs-sm); color: var(--text-muted); text-transform: none; }
 #netIf .btn.sm { height: var(--ctl-h-sm); padding: 0 var(--sp-2); font-size: var(--fs-sm); }
