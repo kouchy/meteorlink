@@ -824,18 +824,20 @@ class Acq:
 
 def disks(w, now, acq=None):
     """The disks holding a writable folder of the nights, as the Monitor shows them, and the mount of the night."""
-    cur = (w.last[0].disk if w.last else None) or (stor_default() or {}).get("at") or DISK
+    df = next((f for f in STOR["folders"] if f["default"] and f["write"]), None)
+    cur = (w.last[0].disk if w.last else None) or ((stor_mount_of(df["disk"]) if df["disk"] else HOME) if df else None) or DISK
     free = stor_free(w, now, acq)
     out, seen = [], set()
     for f in stor_folders(w, now, acq):
         if not f["write"]:
             continue
         if f["state"] == "ok":
-            if f["at"] in seen:
+            at = f["at"] if f["disk"] else HOME   # a folder that is on no external disk is on the internal one
+            if at in seen:
                 continue
-            seen.add(f["at"])
-            out.append({"mount": f["at"], "name": f["label"], "mounted": True, "fs": "exfat", "ro": False,
-                        "free_gb": free.get(f["at"]), "total_gb": f["total_gb"]})
+            seen.add(at)
+            out.append({"mount": at, "name": f["label"] if f["disk"] else "Internal", "mounted": True, "fs": "exfat" if f["disk"] else "ext4",
+                        "ro": False, "free_gb": free.get(at), "total_gb": f["total_gb"], "internal": not f["disk"]})
         else:
             out.append({"mount": f["name"], "name": f["label"], "mounted": False, "free_gb": None, "state": f["state"]})
     return out, cur
@@ -865,7 +867,7 @@ def stor_mount_of(uuid):
 
 
 def stor_free(w, now, acq=None):
-    free = {DISK: 3620.0, DISK2: 12950.0, "/demo/media/KINGSTON": 28.4, HOME: 61.3}
+    free = {DISK: 3620.0, DISK2: 12950.0, "/demo/media/KINGSTON": 28.4, HOME: 17.6 if w.scenario == "finished" else 61.3}
     if acq and acq.count and acq.n.live:
         free[acq.n.disk] = acq.line(acq.count - 1)["free_gb"]
     elif w.live and not w.run and w.last and w.last[0] is w.live:   # the night that was stopped: its data stays on the disk
@@ -1471,8 +1473,9 @@ def build_status(w, now):
 
     dl, dmount = disks(w, now, a if running else None)
     cur = next((d for d in dl if d["mount"] == dmount), {"free_gb": None, "total_gb": None})
-    disk = {"mount": dmount, "name": os.path.basename(dmount), "label": os.path.basename(dmount), "mounted": True,
-            "free_gb": cur["free_gb"], "total_gb": cur["total_gb"], "int_free_gb": 17.6 if w.scenario == "finished" else 61.3,
+    dname = "Internal" if dmount == HOME else os.path.basename(dmount)
+    disk = {"mount": dmount, "name": dname, "label": dname, "mounted": True, "internal": dmount == HOME,
+            "free_gb": cur["free_gb"], "total_gb": cur["total_gb"], "int_free_gb": stor_free(w, now, a if running else None)[HOME],
             "int_total_gb": 467.9, "folders": stor_folders(w, now, a if running else None)}
     rate = last["disk_fps"] * n.frame_bytes() * 3600 / 1e9 if running and last and last["disk_fps"] > 0 else None
     disk["rate_gb_h"] = rate

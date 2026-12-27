@@ -162,19 +162,21 @@ export function render(s) {
   tA.push(tile('Disk write', L ? (off ? 'stopped' : num(L.disk_fps, 1) + ' fps') : '—',
     L ? `${was}written ${L.written}` + (L.raw_disabled ? ' · DISABLED' : '') + (d.rate_gb_h && !off ? ` · ${num(d.rate_gb_h)} GB/h` + (d.compress_ratio ? ` (${d.compression} ÷${num(d.compress_ratio, 2)}, ${num(d.rate_raw_gb_h)} raw)` : '') : '') : '',
     L && !off ? (L.raw_disabled ? 'error' : 'ok') : ''));
-  // Disk free: one regular table, one line per disk (the disk of the night first, bold and coloured by its level)
+  // Disk free: one regular table, one line per disk (the disk of the night first, bold and coloured by its level).
+  // The internal disk has a line of its own unless it holds a folder of the nights: then it is one of the disks.
   const intLow = d.int_free_gb != null && d.int_free_gb < 10;   // the internal disk holds the FMDT per-frame logs and the dashboard files
   const DL = [...(d.disks || [])].filter(x => x.mounted || x.current).sort((a, b) => (b.current ? 1 : 0) - (a.current ? 1 : 0));
   const noDisk = !DL.length && !d.mount && !(d.folders || []).length;   // a new machine: nowhere to record yet
-  const main = DL[0] || {name: noDisk ? 'Nights' : d.name || 'Disk of the nights', mounted: d.mounted, free_gb: d.free_gb, hours_left: d.hours_left, current: true};
+  const main = DL[0] || {name: noDisk ? 'Nights' : d.name || 'Disk of the nights', mounted: d.mounted, free_gb: d.free_gb, hours_left: d.hours_left, current: true, internal: !noDisk && d.internal};
+  const INT_T = 'FMDT per-frame logs, console logs, dashboard files', alsoInt = x => x.internal ? `; the internal disk of the machine, which holds also: ${INT_T}` : '';
   const dlvl = noDisk ? 'warn' : !main.mounted ? 'error' : (main.hours_left != null && main.hours_left < 1 ? 'error' : (d.enough_until_end === false || intLow ? 'warn' : 'ok'));
   // state: why a disk has no numbers, next to its name (the columns of the numbers are too narrow for words)
   const drow = (name, state, free, hrs, cls, title) => `<tr class="${cls || ''}" title="${esc(title)}"><td${state ? ' class="st"' : ''}>${esc(name)}${state ? ': ' + esc(state) : ''}</td><td>${free}</td><td>${hrs}</td></tr>`;
   const rows = [drow(main.name, main.mounted ? '' : noDisk ? 'no folder chosen' : main.state || 'not mounted', main.mounted ? num(main.free_gb) : '—', main.mounted && main.hours_left != null ? num(main.hours_left, 1) : '',
-      'lvl ' + dlvl, noDisk ? 'Choose the folder of the nights in Machine > Disks and folders' : `${main.mount ? main.mount + ': ' : ''}disk of the night (raw segments, clips, ground truth)`)]
+      'lvl ' + dlvl, noDisk ? 'Choose the folder of the nights in Machine > Disks and folders' : `${main.mount ? main.mount + ': ' : ''}disk of the night (raw segments, clips, ground truth)${alsoInt(main)}`)]
     .concat(DL.slice(1).map(x => drow(x.name, x.mounted ? '' : x.state || 'not mounted', x.mounted ? num(x.free_gb) : '—', x.mounted && x.hours_left != null ? num(x.hours_left, 1) : '',
-      x.mounted ? '' : 'lvl error', `${x.mount}: another disk with a folder of the nights (Machine > Disks and folders)`)))
-    .concat(drow('Internal', '', num(d.int_free_gb), '', intLow ? 'lvl warn' : '', 'Internal disk of the machine: FMDT per-frame logs, console logs, dashboard files'));
+      !x.mounted ? 'lvl error' : x.internal && intLow ? 'lvl warn' : '', `${x.mount}: another disk with a folder of the nights (Machine > Disks and folders)${alsoInt(x)}`)))
+    .concat(main.internal || DL.some(x => x.internal) ? [] : drow('Internal', '', num(d.int_free_gb), '', intLow ? 'lvl warn' : '', `Internal disk of the machine: ${INT_T}`));
   const dnote = [d.enough_until_end === false ? 'full before the end of the night!' : '', intLow ? 'internal disk almost full!' : ''].filter(Boolean).join(' · ');
   tM.unshift(`<div class="tile wide ${dlvl}"><div class="k">Disk free${lvlIcon(dlvl)}</div><table class="dktab"><colgroup><col><col style="width:3.4em"><col style="width:3em"></colgroup><tr><th>disk</th><th>GB</th><th title="hours of recording left at the current rate">h</th></tr>${rows.join('')}</table>` +
     (dnote ? `<div class="s lvl warn">${dnote}</div>` : '') + '</div>');

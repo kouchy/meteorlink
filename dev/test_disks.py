@@ -347,6 +347,47 @@ with mock.patch.object(disks, "default_folder", lambda: None):
     check("custom output: without any folder of the nights, a name is refused, and a path too",
           disks.custom_out("test")[0] is None and disks.custom_out("/data/try")[0] is None)
 
+# ---- the internal disk (the one of the home folder), and the lines of the disks of Monitor ----
+from meteorlink.campaign import status  # noqa: E402
+with mock.patch.dict(os.environ, {"HOME": os.path.join(TMP, "home")}):
+    os.makedirs(os.path.join(TMP, "home"), exist_ok=True)
+    check("internal disk: a folder on the file system of the home folder is on it, made or not yet; /dev is not; no path is not",
+          disks.on_internal(os.path.join(TMP, "nights")) is True and disks.on_internal(os.path.join(TMP, "not", "made", "yet")) is True
+          and disks.on_internal("/dev") is False and disks.on_internal("") is False and disks.on_internal(None) is False)
+    with mock.patch.dict(os.environ, {"HOME": os.path.join(TMP, "no", "home")}):
+        check("... and with a home folder that is not there, the question is put to its nearest parent",
+              disks.on_internal(os.path.join(TMP, "nights")) is True and disks.on_internal("/dev") is False)
+
+
+def folder(path, **kw):
+    return dict({"key": path, "path": path, "name": path, "label": "", "write": True, "state": "ok", "free_gb": 24.0, "total_gb": 60.0}, **kw)
+
+
+SSD = "/media/SSD"
+with mock.patch.object(status, "on_internal", lambda p: not p.startswith(SSD)), \
+        mock.patch.object(status, "disk_of", lambda p: SSD if p.startswith(SSD) else None), \
+        mock.patch.object(status, "fs_root", lambda p: "/"):
+    L = status.disk_lines([folder(SSD + "/a", label="SSD", free_gb=900.0), folder("/home/u/nights"), folder("/srv/more"),
+                           folder(SSD + "/b", label="SSD"), folder("/home/u/closed", write=False),
+                           folder(None, key="OFF/x", name="OFF/x", label="OFF", state="not mounted", free_gb=None)])
+    check("Monitor, the disks: one line per disk; the internal disk is named Internal and marked, with its free space; an external one is not",
+          [(x["mount"], x["name"], x["internal"], x["mounted"], x["free_gb"]) for x in L] ==
+          [(SSD, "SSD", False, True, 900.0), ("/", "Internal", True, True, 24.0), ("OFF/x", "OFF", False, False, None)])
+    check("... no line for the internal disk when no folder that can be written is on it (the page then adds its own)",
+          [x["internal"] for x in status.disk_lines([folder(SSD + "/a", label="SSD"), folder("/home/u/closed", write=False)])] == [False])
+    gone = status.disk_lines([folder(None, key="OFF:x", name="OFF/x", label="OFF", state="not plugged in", free_gb=None),
+                              folder(None, key="OFF:y", name="OFF/y", label="OFF", state="not plugged in", free_gb=None),
+                              folder(None, key="/gone", name="/gone", state="missing", free_gb=None),
+                              folder(None, key="SSD:lost", name="SSD/lost", label="SSD", state="missing", free_gb=None),
+                              folder(None, key="TWIN:x", name="OFF/x", label="OFF", state="not plugged in", free_gb=None)])
+    check("... the alert when no folder can be used names each folder once, with what is wrong: a folder missing on a disk that is there too",
+          status.nowhere_msg(gone) == "no folder of the nights can be used now: OFF/x (not plugged in), OFF/y (not plugged in), "
+          "/gone (missing), SSD/lost (missing)")
+with mock.patch.object(status, "on_internal", lambda p: False), mock.patch.object(status, "disk_of", lambda p: None), \
+        mock.patch.object(status, "fs_root", lambda p: "/data"):
+    check("... a disk that is not the one of the home folder keeps the name of its mount point",
+          [(x["name"], x["internal"]) for x in status.disk_lines([folder("/data/nights")])] == [("data", False)])
+
 import shutil  # noqa: E402
 shutil.rmtree(TMP)
 print("%d failure(s)" % FAIL)

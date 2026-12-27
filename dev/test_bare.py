@@ -138,6 +138,10 @@ def main(tmp):
         said = [a for a in st.get("alerts") or [] if not a["key"].startswith("int-") and not (GPS_SET_UP and a["key"].startswith("gps-"))]
         check("nothing wrong is said of a machine that only lacks what is optional", said == [], said)
         check("the GPS is shown only where one is set up", st.get("gps", {}).get("here") is GPS_SET_UP, st.get("gps"))
+        dk = st.get("disk") or {}
+        check("the folder of the nights is on the disk of the home folder: one line for both, named Internal",
+              [(x["name"], x["internal"], x["current"]) for x in dk.get("disks") or []] == [("Internal", True, True)]
+              and dk.get("internal") is True and dk.get("name") == "Internal" and abs(dk.get("free_gb") - dk.get("int_free_gb")) < 1, dk)
         for path in ("/api/defaults", "/api/cameras", "/api/preflight", "/api/clock", "/api/machine", "/api/storage", "/api/machine/checks",
                      "/api/machine/net", "/api/machine/cpu", "/api/machine/cores", "/api/machine/timesource", "/api/machine/clock", "/api/sounds", "/api/units",
                      "/api/fmdt/presets", "/api/camera/presets", "/api/replay/sources", "/api/log", "/", "/app/main.js"):

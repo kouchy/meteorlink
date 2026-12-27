@@ -14,7 +14,7 @@ from meteorlink.campaign.acqlog import LogParser
 from meteorlink.campaign.camera import preview_state
 from meteorlink.campaign.checks import CLOCK, GPS, camera_seen, gps_set_up
 from meteorlink.core import CFG, GB_PER_HOUR, SHARE_DIR, STATE_DIR, STATUS_PERIOD_S, disk_free_gb, iso, read_json, tail_lines
-from meteorlink.campaign.disks import config_path, default_folder, disk_of, folders, fs_root, night_dir, unclean_disks
+from meteorlink.campaign.disks import config_path, default_folder, disk_of, folders, fs_root, night_dir, on_internal, unclean_disks
 from meteorlink.campaign.fmdt import fmdt_info
 from meteorlink.recording.fmdtparams import FMDT_PARAMS
 from meteorlink.campaign.live import black_clip
@@ -531,6 +531,42 @@ def clock_alerts(clock, running=False, gps_here=False):
     return out + clock_rtc_alert(clock)
 
 
+INTERNAL = "Internal"   # the name of the internal disk in Monitor (Disk free) and in the alerts
+
+
+def nowhere_msg(lines):
+    """The alert when no folder of the nights can be written: each of them (the lines of disk_lines that are not
+    mounted, whose mount is the name of the folder as Machine shows it) once, with what is wrong: a folder missing on
+    a disk that is there is not a disk that is missing.
+    (Not the disk of the last night: that one may be another disk, or the internal one.)"""
+    return "no folder of the nights can be used now: " + ", ".join(dict.fromkeys(
+        "%s (%s)" % (d["mount"], d.get("state") or "not mounted") for d in lines if not d["mounted"]))
+
+
+def disk_lines(fl):
+    """The lines of Disk free in Monitor: one per disk that holds a writable folder of the nights (its free space is
+    shared by its folders). internal: the disk is the internal one (the one of the home folder), which Monitor then
+    shows on this line only, under its name, and not a second time below the others."""
+    lines, seen = [], set()
+    for f in fl:
+        if not f["write"]:
+            continue
+        if f["state"] in ("ok", "read-only"):
+            m = disk_of(f["path"]) or fs_root(f["path"])
+            if m in seen:
+                continue
+            seen.add(m)
+            inner = on_internal(f["path"])
+            lines.append({"mount": m, "name": INTERNAL if inner else f["label"] or os.path.basename(m.rstrip("/")) or m,
+                          "mounted": True, "free_gb": f["free_gb"], "total_gb": f["total_gb"], "current": False,
+                          "internal": inner})
+        elif f["key"] not in seen:
+            seen.add(f["key"])
+            lines.append({"mount": f["name"], "name": f["label"] or f["name"], "mounted": False, "free_gb": None,
+                          "current": False, "state": f["state"], "internal": False})
+    return lines
+
+
 def build_status():
     """What Monitor, Start and the header show: the machine (clock, GPS, system, disks) and, in cameras, a block per
     camera Monitor shows (the night of its runner: night, acq, fmdt, meteors, disk...). The keys of the first block
@@ -551,21 +587,7 @@ def build_status():
     fl = folders()
     r["paths_machine"] = machine_paths(fl)
     ifree, itotal = disk_free_gb(os.path.expanduser("~"))  # internal disk: FMDT per-frame logs, dashboard state, console logs
-    disks, seen_m = [], set()
-    for f in fl:   # one line per disk that holds a writable folder of the nights (its free space is shared)
-        if not f["write"]:
-            continue
-        if f["state"] in ("ok", "read-only"):
-            m = disk_of(f["path"]) or fs_root(f["path"])
-            if m in seen_m:
-                continue
-            seen_m.add(m)
-            disks.append({"mount": m, "name": f["label"] or os.path.basename(m.rstrip("/")) or m, "mounted": True,
-                          "free_gb": f["free_gb"], "total_gb": f["total_gb"], "current": False})
-        elif f["key"] not in seen_m:
-            seen_m.add(f["key"])
-            disks.append({"mount": f["name"], "name": f["label"] or f["name"], "mounted": False, "free_gb": None,
-                          "current": False, "state": f["state"]})
+    disks = disk_lines(fl)
 
     many = len(shown) > 1
     blocks = [camera_status(now, night, procs, state, fl, disks, (ifree, itotal), many, alert)
@@ -636,8 +658,7 @@ def build_status():
                                             ": a night cannot start on it (Start refuses it, even forced)"),
               key="camera-problem|%s" % c["key"])
     if not running and disks and not any(d["mounted"] for d in disks):
-        alert("warn", "disk %s not mounted (%s)" % (blocks[0]["disk"]["label"], blocks[0]["disk"]["mount"]),
-              key="disk-unmounted")
+        alert("warn", nowhere_msg(disks), key="disk-unmounted")
     for d in unclean_disks():
         alert("error", "disk %s was not properly unmounted: its files may be damaged; it is mounted %s (Machine, Disks and folders)"
               % (d["label"] or d["uuid"], "READ-ONLY" if d["ro"] else "FOR WRITING: unmount it, then mount it again to protect it"), key="disk-unclean|%s" % d["uuid"])
@@ -742,8 +763,9 @@ def camera_status(now, night, procs, state, fl, disks, internal, many, alert):
         next((f for f in fl if f["write"] and f["state"] == "ok"), None)
     where = out or (df or {}).get("path")
     dmount = (disk_of(where) or fs_root(where)) if where else None
-    disk = {"mount": dmount, "name": os.path.basename(dmount.rstrip("/")) or dmount if dmount else "",
-            "label": os.path.basename(dmount.rstrip("/")) or dmount if dmount else "", "mounted": bool(dmount)}
+    inner = bool(dmount) and on_internal(where)   # the night is on the internal disk: named as its line of Monitor
+    dname = "" if not dmount else INTERNAL if inner else os.path.basename(dmount.rstrip("/")) or dmount
+    disk = {"mount": dmount, "name": dname, "label": dname, "mounted": bool(dmount), "internal": inner}
     free, total = disk_free_gb(where) if where else (None, None)
     disk.update(free_gb=free, total_gb=total, int_free_gb=internal[0], int_total_gb=internal[1])
     rate = None

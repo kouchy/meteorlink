@@ -263,6 +263,12 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- **Monitor, Disk free: the internal disk is no longer shown twice.** With a folder of the nights on the internal
+  disk, the tile had a line named after its mount point (`/`) and the line *Internal*, for the same disk and the same
+  free space. There is now one line, *Internal*, with the hours of recording left; the alerts name this disk the same
+  way (*disk Internal: about … of recording left*). The line *Internal* stays apart when no folder of the nights that
+  can be written is on the internal disk. The alert said when none of these folders can be used now names them, with
+  what is wrong (*ExtremePro/meteors (not plugged in)*), where it named the disk of the last night.
 - **An FMDT that stops reading without ending no longer stops the recording** (Basler driver). The frames that
   waited for FMDT held places of the RAM queue of the disk: with a detection that was stuck, the queue was empty in
   under a minute, the raw frames were lost (`overflow`), the status line stopped and the program could not be

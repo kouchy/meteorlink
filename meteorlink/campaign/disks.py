@@ -350,6 +350,23 @@ def disk_of(path):
     return best
 
 
+def on_internal(path):
+    """True when `path` (or its nearest existing parent: a folder not made yet) is on the file system of the home
+    folder: what Monitor calls the internal disk, where the per-frame logs of FMDT, the console logs and the files of
+    the dashboard go. A folder of the nights kept there shares its free space with them.
+    (By the number of the file system: with btrfs, a folder in another subvolume than the home folder is not seen as
+    on the internal disk, and keeps a line of its own in Monitor.)"""
+    def dev(p):
+        p = os.path.realpath(p)
+        while not os.path.exists(p) and p != os.path.dirname(p):
+            p = os.path.dirname(p)
+        return os.stat(p).st_dev
+    try:
+        return bool(path) and dev(path) == dev(os.path.expanduser("~"))
+    except OSError:
+        return False
+
+
 def fs_root(path):
     """Mount point of the file system holding `path` (or its nearest existing parent)."""
     p = os.path.realpath(path or "/")

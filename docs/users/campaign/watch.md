@@ -56,7 +56,7 @@ Mark 5 of the picture.
 
 | Tile | All is well when |
 |---|---|
-| **Disk free** | the hours left on the disk of the night go beyond the end of the night, and the internal disk has 10 GB or more. An octagon: less than 1 h left |
+| **Disk free** | the hours left on the disk of the night go beyond the end of the night, and the internal disk has 10 GB or more. An octagon: less than 1 h left. One line per mounted disk that holds a folder of the nights open for writing, the disk of the night first. *Internal* is the disk of the machine: a line of its own, without hours, unless such a folder is on it |
 | **Clock** | it says *sync*, on the source chosen in Machine → Time. With the manual source: *set by hand*, set less than 7 days ago, and no more than 1 s from a source that is only watched. *NOT SET*: [set the time](../time.md#the-clock-set-by-hand) |
 | **GPS** | it has a 3D fix: it knows its position and the time. Without a fix, it is an error only when the clock follows the GPS. No receiver: no tile |
 | **CPU** | under 90 %, and not too hot |
