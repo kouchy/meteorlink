@@ -322,14 +322,18 @@ def settings_file(path, d, values):
 
 
 def check(d, cam_id, settings_path):
-    """<driver> check: {"codecs": [...], "checks": [...]} (an error check when the driver gives nothing)."""
+    """<driver> check: {"codecs": [...], "checks": [...], "features": [...]} (an error check when the driver gives
+    nothing). features: what the driver says it does beyond the files of the contract (camera-drivers.md, check);
+    none for a driver that says nothing of it."""
     cmd = [d["binary"], "check"] + (["--camera", cam_id] if cam_id else []) + \
         (["--settings", settings_path] if settings_path else []) + search_args(d["manifest"]["name"])
     rc, js, out = _json_of(cmd, 60)
     if js and isinstance(js.get("checks"), list):
-        return {"codecs": js.get("codecs") or ["none"], "checks": js["checks"]}
-    return {"codecs": ["none"], "checks": [{"name": "driver", "level": "error",
-                                           "detail": last_line(out) or "check failed (exit %s)" % rc}]}
+        said = js.get("features")
+        return {"codecs": js.get("codecs") or ["none"], "checks": js["checks"],
+                "features": sorted({f for f in said if isinstance(f, str) and f}) if isinstance(said, list) else []}
+    return {"codecs": ["none"], "features": [], "checks": [{"name": "driver", "level": "error",
+                                                           "detail": last_line(out) or "check failed (exit %s)" % rc}]}
 
 
 def configure(d, cam_id, settings_path, save=None, reset=False):

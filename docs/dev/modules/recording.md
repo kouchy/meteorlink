@@ -13,6 +13,7 @@ where the application says the night is read only (`host.read_only`).
 | [`meteorlink.recording.frames`](#meteorlink.recording.frames) | Frames: unpacking of the pixel formats, display image, PNG, latest frame of a folder, pixels at 0. |
 | [`meteorlink.recording.groundtruth`](#meteorlink.recording.groundtruth) | Ground truth of the meteor dashboard: objects labelled by a person on the replay timeline. |
 | [`meteorlink.recording.host`](#meteorlink.recording.host) | What recording/ asks of the application that embeds it. |
+| [`meteorlink.recording.launches`](#meteorlink.recording.launches) | The launches of the folder of a camera: what the night runner writes of each one, and what can be told from it. |
 | [`meteorlink.recording.layout`](#meteorlink.recording.layout) | The folder of a night: layout 3 (`night.json`, a folder per camera), the paths inside the folder of a camera, the name of a night, and the migration of the nights of layout 1 and 2 (`tools/night.py migrate`). |
 | [`meteorlink.recording.logz`](#meteorlink.recording.logz) | Per-frame logs of FMDT in one compressed file (frame_logs.logz): reference reader / writer and command line tool. |
 | [`meteorlink.recording.native`](#meteorlink.recording.native) | The optional C module of the decoding (fastpix.c), built on the machine by the installer (step decoder). |
@@ -573,6 +574,11 @@ the labels of two files in the same spirit (its docstring says the rules).
       heading_level: 3
 
 ::: meteorlink.recording.host
+    options:
+      show_root_heading: true
+      heading_level: 3
+
+::: meteorlink.recording.launches
     options:
       show_root_heading: true
       heading_level: 3

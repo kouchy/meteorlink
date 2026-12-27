@@ -194,7 +194,7 @@ def plan_of(p):
     plan = {"out": out, "night": nightn or os.path.basename(out), "layout": layout.NIGHT_LAYOUT if night_root else None,
             "until": until or None, "duration_min": dur or None,
             "driver": {"name": m["name"], "binary": d["binary"], "probe_args": drivers.search_args(m["name"]),
-                       "dedicated_core": bool(m.get("dedicated_core"))}, "camera": cam["id"],
+                       "dedicated_core": bool(m.get("dedicated_core")), "features": chk.get("features") or []}, "camera": cam["id"],
             "camera_label": "%s%s" % (cam.get("model") or cam["id"], " SN %s" % cam["serial"] if cam.get("serial") else ""),
             "camera_name": cam_name, "camera_key": key,
             "camera_model": cam.get("model"), "camera_serial": cam.get("serial"),

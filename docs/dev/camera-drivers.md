@@ -653,8 +653,11 @@ exposure, gain, gamma).
 
 The driver writes its log on **stderr**; whoever starts it appends stdout and stderr to
 `<out>/acquisition/acquisition.log` (the night runner does, in the folder of the camera, after a line of its own
-that gives the whole command; Campaign does for a preview). **Each line of the log is written whole, in one
+that names the launch and gives the whole command, `(II) night runner: launch <n> <name> <mode>: <command>`;
+Campaign does for a preview). **Each line of the log is written whole, in one
 write**: the file is appended to by the runner too, and a line cut in two is read as two lines that mean nothing.
+A line that a power cut left without end is ended by the runner before the next start of the driver, with
+` [cut short]`: what it says is not read as if it had been written whole.
 Campaign parses two kinds of lines (`meteorlink/campaign/acqlog.py`):
 
 ```text
@@ -1055,6 +1058,24 @@ session of its own. The runner is the only parent of the night's programs: a cra
 nothing. Two runners never share a file: their FIFOs and the units that pack the FMDT logs carry the runner id;
 `night.json` at the root of the night is written by the first one (an atomic rename, a temporary file each). With
 the processor mode *Performance during nights*, Campaign sets the processor just before it starts the runner.
+
+**Each start of the driver is a launch, and has its record.** Before it starts the driver, the runner writes
+`acquisition/launch_<n>.json` (whole under another name, given to the disk, then put in place): the number of the
+launch, its name, its mode (`full`: everything recorded is kept, the only one for now), the id of the boot of the
+machine, and the sizes of `acquisition.log` and of `fmdt/live/fmdt_index.csv` at that moment (a last line of the log
+that has no end is ended first). Then it writes the
+start line of the launch in the log, starts the driver in a process session of its own, and completes the record:
+the session of the driver, the runs of FMDT (the first 500 of a launch: when the runner started each one and saw
+it ended, by the clock that never steps, and how: `ended`, `killed` by the runner, `not started`), whether FMDT is
+asked to look (`on`, `off`, `paused`, `given_up`), and the end of the launch (`closed`) once nothing of that session
+is left. The record of a launch before is closed then too. A driver that still lives, or of which nothing says it
+ended, is named in the new record (`alive_before`); so is, with `unrecorded_before`, a driver that was started in
+this folder without a record (a launch whose record could not be written, a night started by a version before
+these records) and that no restart of the machine is known to have ended. Nothing written during such a launch is
+taken as proven. Nothing that is wrong with these records keeps a night from recording.
+`meteorlink/recording/launches.py` reads them: the segments of a launch are those its driver announced in its part
+of the log ([the log](#the-log)), when that part holds its start and no other, and no driver started before may
+still have been writing. What cannot be told is never taken as proven. A driver has nothing to do for it.
 
 The picture shows a night from the click on Start to its end, with the states of the runner:
 

@@ -32,9 +32,12 @@ Restarts: when this program itself ends without its night being over (a crash: s
 the night in the same folder (a new launch); after a restart of the machine, only when the plan says so
 ("Restart acquisition automatically after reboot", plan["restart_after_reboot"]) and the end is still to come.
 
-Standard library only; meteorlink.recording.layout for the folders, meteorlink.machine.timesource for the time source
-chosen (the files of chrony, read), meteorlink.campaign.disks for the folders of the nights that are read only (asked
-at each start).
+Each start of the driver is a launch, and has its record, acquisition/launch_<n>.json, written before the driver
+starts (meteorlink/recording/launches.py): what tells, later, which launch wrote a segment.
+
+Standard library only; meteorlink.recording.layout for the folders, meteorlink.recording.launches for the records of
+the launches, meteorlink.machine.timesource for the time source chosen (the files of chrony, read),
+meteorlink.campaign.disks for the folders of the nights that are read only (asked at each start).
 """
 
 import datetime as dt
@@ -48,9 +51,10 @@ import sys
 import time
 
 from meteorlink.machine import cores, timesource
-from meteorlink.recording import layout
+from meteorlink.recording import launches, layout
 
 STATUS_FINAL = ("finished", "refused", "failed")
+FMDT_RUNS_NOTED = 500      # runs of FMDT the record of a launch holds; the ones after are counted only (fmdt_dropped)
 FMDT_QUICK_S = 60          # an FMDT run shorter than this, not asked for, is a quick failure
 FMDT_GIVE_UP = 5           # quick failures in a row: FMDT is given up for the night (the recording goes on)
 CLIPENC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "clipenc")   # its ffmpeg: clips encoded aside
@@ -180,12 +184,15 @@ def boot_id():
     try:
         with open("/proc/sys/kernel/random/boot_id") as f:
             return f.read().strip()
-    except OSError:   # macOS: the time of the boot
-        try:
-            out = subprocess.run(["sysctl", "-n", "kern.boottime"], capture_output=True, text=True, timeout=5).stdout
-            return out.split("}")[0].strip() or "?"
-        except (OSError, subprocess.SubprocessError):
-            return "?"
+    except OSError:   # macOS: the id of the boot session (the time of the boot moves when the clock is set), else that time
+        for key in ("kern.bootsessionuuid", "kern.boottime"):
+            try:
+                out = subprocess.run(["sysctl", "-n", key], capture_output=True, text=True, timeout=5).stdout
+            except (OSError, subprocess.SubprocessError):
+                return "?"
+            if out.strip():
+                return out.split("}")[0].strip()
+        return "?"
 
 
 def utc_tag(t=None):
@@ -374,6 +381,9 @@ class Runner:
         self.pack_queue = []       # runs of FMDT ended, whose per-frame logs are to be packed (fmdt/live/<run>/frame_logs.logz)
         self.packer = None         # the packing running (one at a time, at a low priority), and its run
         self.packing = None
+        self.launch_rec = None     # the record of this launch (recording/launches.py); None: it could not be written
+        self.launch_said = False   # ... that it cannot be completed was said
+        self.fmdt_killed = 0       # the run of FMDT this runner ended itself (it did not end when asked)
 
     # --- what is written -------------------------------------------------------------------------------------------
     def say(self, msg):
@@ -956,7 +966,127 @@ class Runner:
         except OSError as e:
             self.say("(WW) GPS log not started: %s" % e)
 
-    def start_driver(self, out, fifo):
+    # --- the record of the launch (recording/launches.py) ----------------------------------------------------------
+    def open_launch(self, out, launch):
+        """Writes the record of this launch, acquisition/launch_<n>.json, before its driver is started: its number,
+        the boot of the machine, and where the log of the driver and the index of FMDT stand (given to the disk
+        first). The record of a launch before is closed when nothing of its driver is left; a driver that lives, or
+        may, is named in the new record (alive_before), and a driver started in this folder without a record, of
+        which nothing says it ended, is noted too (unrecorded_before): what is written during this launch then
+        proves nothing, and the night records all the same. Returns the record; None when it could not be written:
+        a night is never kept from recording by its records, whatever is wrong with them."""
+        acq = os.path.join(out, "acquisition")
+        try:
+            log = os.path.join(acq, launches.LOG)
+            if not launches.end_last_line(log):   # the part of the log of this launch starts on a line of its own
+                raise OSError("the last line of the log of the driver could not be ended")
+            boot = boot_id()
+            told = launches.Launches(acq).refresh()
+            seen = told.list
+            n = max([e["n"] for e in seen] or [0]) + 1
+            alive = []
+            for e in seen:
+                rec = e["record"]
+                if rec.get("closed") and not rec.get("unreadable"):
+                    continue
+                over = launches.driver_over(rec, boot)
+                if over is None and not rec.get("unreadable") and not rec.get("driver") and e["starts"] == 0:
+                    over = True   # its driver was never started: its runner ended between the record and the start
+                if not over:
+                    alive.append(e["n"])
+                    continue
+                try:
+                    launches.write(acq, dict(rec, closed={"t": iso(time.time()), "by": n,
+                                                         "why": "nothing of its driver was left when launch %d started" % n}))
+                except (OSError, ValueError):   # left open: the next launch looks again
+                    pass
+            rec = {"version": launches.VERSION, "n": n, "launch": launch, "mode": launches.FULL, "boot_id": boot,
+                   "t": iso(time.time()), "mono": round(time.monotonic(), 3), "log_size": launches.synced_size(log),
+                   "index_size": launches.synced_size(layout.Paths(out, layout.LAYOUT).fmdt_index), "fmdt": [],
+                   # what the driver said it does when Campaign checked it (segment_lines: it announces its segments)
+                   "features": [f for f in (self.plan.get("driver") or {}).get("features") or [] if isinstance(f, str)]}
+            if rec["log_size"] is None or rec["index_size"] is None:
+                raise OSError("the size of the log of the driver or of the index of FMDT cannot be told")
+            if alive:
+                rec["alive_before"] = alive
+                self.say("(WW) the camera driver of launch %s of this folder lives, or may (nothing says it ended): what is "
+                         "written during this launch cannot be told from what it writes" % ", ".join(map(str, alive)))
+            if told.unrecorded(boot):
+                rec["unrecorded_before"] = True
+                self.say("(WW) a camera driver was started in this folder without a launch record (a launch whose record "
+                         "could not be written, a night started by a version before these records), and nothing says it "
+                         "ended: what is written during this launch cannot be told from what it writes")
+            launches.write(acq, rec, new=True)
+            return rec
+        except Exception as e:   # noqa: BLE001 (whatever is wrong with the records, the night records)
+            self.say("(WW) no record of this launch (%s): the night records all the same, and nothing says which "
+                     "segments this launch wrote" % (str(e) or type(e).__name__))
+            return None
+
+    def note_launch(self, **more):
+        """Completes the record of this launch (its driver, a run of FMDT, its end). Never in the way of the night."""
+        rec = self.launch_rec
+        if rec is None:
+            return
+        rec.update(more)
+        try:
+            launches.write(os.path.join(self.plan["out"], "acquisition"), rec)
+        except Exception as e:   # noqa: BLE001
+            if not self.launch_said:
+                self.launch_said = True
+                self.say("(WW) the record of launch %d could not be completed (%s)" % (rec["n"], str(e) or type(e).__name__))
+
+    def note_fmdt(self, state, **more):
+        """A run of FMDT in the record of the launch. "running": {"run", "pid", "t0" (time.monotonic()), "started"};
+        then how it ended ("ended", "killed" by this runner, "not started"), with "t1", "ended" and what `more` says.
+        t0 and t1 are when this runner started the run and when it saw it ended: FMDT looked at nothing before the
+        one nor after the other, and not at everything between them (it opens the frames after it started, and the
+        runner sees its end at its next turn). What it did look at is told by the index of FMDT, not by these."""
+        rec = self.launch_rec
+        if rec is None:
+            return
+        runs = rec.setdefault("fmdt", [])
+        now = {"t": round(time.monotonic(), 3), "at": iso(time.time())}
+        if state == "running" or state == "not started":
+            if len(runs) >= FMDT_RUNS_NOTED:
+                self.note_launch(fmdt_dropped=rec.get("fmdt_dropped", 0) + 1)
+                return
+            runs.append(dict({"run": self.fmdt_n, "state": state, "t0": now["t"], "started": now["at"]}, **more))
+        else:
+            for r in reversed(runs):
+                if r.get("run") == self.fmdt_n and r.get("state") == "running":
+                    r.update(more, state=state, t1=now["t"], ended=now["at"])
+                    break
+            else:
+                return
+        self.note_launch()
+
+    def note_detection(self, state, why=None, write=True):
+        """Whether FMDT is asked to look at the frames, in the record of the launch: "on", "off" (no detection for
+        this night), "paused" (stopped from Campaign), "given_up" (it failed too many times in a row). write False:
+        written with what is noted next (each writing of the record waits for the disk of the night)."""
+        rec = self.launch_rec
+        if rec is None or (rec.get("detection") or {}).get("state") == state:
+            return
+        rec["detection"] = {"state": state, "t": round(time.monotonic(), 3), "at": iso(time.time())}
+        if why:
+            rec["detection"]["why"] = str(why)[:200]
+        if write:
+            self.note_launch()
+
+    def close_launch(self, rc):
+        """The end of the launch in its record, once nothing of the session of its driver is left. Something left (the
+        program of a wrapper, a driver stuck in the kernel): the record stays open, and the next launch looks again."""
+        if self.launch_rec is None or self.driver is None:
+            return
+        left = launches.session_alive(self.driver.pid) if rc is not None else True
+        if left is False:
+            self.note_launch(closed={"t": iso(time.time()), "rc": rc})
+        else:
+            self.say("(WW) something of the camera driver of this launch still lives, or may: its record (launch %d) is "
+                     "left open" % self.launch_rec["n"])
+
+    def start_driver(self, out, fifo, launch):
         p = self.plan
         cmd = [p["driver"]["binary"], "acquire", "--out", out, "--settings", self.f["settings"]]
         if p.get("camera"):
@@ -978,17 +1108,33 @@ class Runner:
                     v = auto_shift((p.get("settings") or {}).get("pixel_format"))
                 if v not in (None, "", "auto") or (key == "fmdt_black" and v == "auto"):
                     cmd += [opt, str(v)]
-        log = open(os.path.join(out, "acquisition", "acquisition.log"), "ab")
-        log.write(("[%s] (II) night runner: %s\n" % (iso(time.time()), " ".join(cmd))).encode())
+        rec = self.launch_rec = self.open_launch(out, launch)
+        path = os.path.join(out, "acquisition", "acquisition.log")
+        # The start line of the launch, as its record names it: the part of the log of each launch is told by it
+        # (recording/launches.py). Without a record, the line of before: a start that proves nothing, on a line of its
+        # own all the same (with a record, the last line of the log was ended before its size was noted)
+        said = launches.start_line(rec["n"], launch, rec["mode"]) if rec else ""
+        head = "" if rec or launches.end_last_line(path) else launches.CUT.decode() + "\n"
+        log = open(path, "ab")
+        log.write(("%s[%s] (II) night runner: %s%s\n" % (head, iso(time.time()), said, " ".join(cmd))).encode())
         log.flush()
+        try:
+            os.fsync(log.fileno())
+        except OSError:
+            pass
         self.say("(II) camera driver: %s" % " ".join(cmd))
         env = dict(os.environ, **(p["driver"].get("env") or {}))
         env.pop(cores.ENV, None)
         if self.core:   # started on the other cores as everything else: it puts its thread that takes the frames there
             env[cores.ENV] = ",".join(map(str, self.core))
-        self.driver = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env,
-                                       cwd=os.path.dirname(p["driver"]["binary"]), start_new_session=True)
+        try:
+            self.driver = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env,
+                                           cwd=os.path.dirname(p["driver"]["binary"]), start_new_session=True)
+        except OSError:
+            self.note_launch(closed={"t": iso(time.time()), "why": "the driver could not be started"})
+            raise
         self.driver_t0 = time.monotonic()   # its own process group: killed whole (a wrapper and its program)
+        self.note_launch(driver={"pid": self.driver.pid, "sid": self.driver.pid})   # (a session of its own: its number)
 
     def start_fmdt(self, out, launch, fifo):
         fm = self.plan["fmdt"]
@@ -1035,6 +1181,8 @@ class Runner:
         self.fmdt = subprocess.Popen(cmd, stdout=open(os.path.join(d, "tracks.txt"), "wb"), env=env,
                                      stderr=open(os.path.join(d, "stderr.log"), "wb"), stdin=subprocess.DEVNULL)
         self.fmdt_started = time.monotonic()
+        self.note_detection("on", write=False)
+        self.note_fmdt("running", pid=self.fmdt.pid)
         self.save(fmdt={"state": "running", "run": self.fmdt_n, "started": time.time(), "dir": d, "params": vals, "opts": live.get("opts", ""),
                         "quick_failures": self.fmdt_quick, "preset": (fm.get("preset") or {}).get("name")})
 
@@ -1062,6 +1210,11 @@ class Runner:
         rc = self.fmdt.returncode if self.fmdt is not None else rc
         took = time.monotonic() - self.fmdt_started
         asked = time.monotonic() - self.restart_asked < 15 or self.periodic_run == self.fmdt_n or self.end_run == self.fmdt_n
+        if self.fmdt is None:
+            self.note_detection("on", write=False)   # asked for, though it could not start
+            self.note_fmdt("not started", why=str(rc)[:200])
+        else:
+            self.note_fmdt("killed" if self.fmdt_killed == self.fmdt_n else "ended", rc=rc)
         self.fmdt = None
         self.pack_queue.append("%s_run_%d" % (self.run.get("launch"), self.fmdt_n))
         self.say("(II) FMDT run %d ended (exit code %s, %.0f s)" % (self.fmdt_n, rc, took))
@@ -1077,6 +1230,7 @@ class Runner:
                        "for this night, the recording goes on (FMDT can run on the segments afterwards)"
                        % (self.fmdt_quick, FMDT_QUICK_S, rc))
                 self.say("(EE) " + msg)
+                self.note_detection("given_up")
                 self.save(fmdt=dict(self.run.get("fmdt") or {}, state="given_up", error=msg,
                                     error_id="fmdt-given-up-%s-%d" % (self.run.get("launch"), self.fmdt_n),
                                     quick_failures=self.fmdt_quick))
@@ -1334,7 +1488,9 @@ class Runner:
         self.tend_cores()
         self.start_gps(out, launch)
         self.usr1 = False   # asked while the runner waited: FMDT starts with the values of now anyway
-        self.start_driver(out, fifo)
+        self.start_driver(out, fifo, launch)
+        if not fifo:
+            self.note_detection("off", p["fmdt"].get("why_off") or "FMDT off")
         end = self.end()
         self.save(fifo=fifo, end=iso(end),   # "starting" until the driver has lived DRIVER_UP_S
                   fmdt={"state": "waiting" if fifo else "off", "why_off": p["fmdt"].get("why_off")})
@@ -1421,6 +1577,7 @@ class Runner:
                         self.end_sent = True
                         self.say("(EE) FMDT run %d is still there %d s after its end was asked, and does nothing: ended by the "
                                  "night runner (the tracks of this run it had not written are lost)" % (self.fmdt_n, end_max))
+                        self.fmdt_killed = self.fmdt_n
                         self.fmdt.terminate()
                     else:
                         self.say("(WW) FMDT run %d still works %d s after its end was asked: left running, with the values "
@@ -1434,6 +1591,7 @@ class Runner:
                 if (self.run.get("fmdt") or {}).get("state") == "given_up":
                     self.fmdt_quick, self.fmdt_next = 0, now
                     self.say("(II) FMDT tried again (asked from Campaign)")
+                    self.note_detection("on")
                     self.save(fmdt=dict(self.run["fmdt"], state="waiting", error=None, quick_failures=0))
             if fifo:
                 self.tend_fmdt(out, launch, fifo, now)
@@ -1466,6 +1624,7 @@ class Runner:
             if paused:
                 if state != "paused":
                     self.say("(II) FMDT stopped from Campaign: the recording goes on without detection")
+                    self.note_detection("paused")
                     self.save(fmdt=dict(self.run.get("fmdt") or {}, state="paused"))
             elif now >= self.fmdt_next:
                 try:
@@ -1504,6 +1663,7 @@ class Runner:
                 time.sleep(0.5)
             if self.fmdt.poll() is None:
                 self.say("(WW) FMDT did not end %d s after the camera: stopped" % FMDT_END_WAIT_S)
+                self.fmdt_killed = self.fmdt_n
                 self.fmdt.terminate()
                 try:
                     self.fmdt.wait(10)
@@ -1511,6 +1671,7 @@ class Runner:
                     self.fmdt.kill()
                     self.fmdt.wait()
             self.say("(II) FMDT run %d ended (exit code %s)" % (self.fmdt_n, self.fmdt.returncode))
+            self.note_fmdt("killed" if self.fmdt_killed == self.fmdt_n else "ended", rc=self.fmdt.returncode)
             self.pack_queue.append("%s_run_%d" % (launch, self.fmdt_n))
         if self.spool:   # the clips of the last meteors are still being encoded: the disk is not let go before them
             t0 = time.monotonic()
@@ -1529,6 +1690,10 @@ class Runner:
                 os.remove(f)
             except OSError:
                 pass
+        try:
+            self.close_launch(rc)
+        except Exception as e:   # noqa: BLE001 (never in the way of the status of the night)
+            self.say("(WW) the record of this launch could not be closed (%s)" % e)
         if self.time_log():
             self.log_clock(out, launch)   # the last line: the clock at the end
         if shutil.which("chronyc"):

@@ -27,6 +27,13 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
       that ignores it, or when `lsblk` does not answer.
     - The mark is a rule the programs of MeteorLink follow, not a lock: the disk stays mounted for writing.
       [Prepare the machine](docs/users/campaign/prepare.md#a-folder-that-is-read-only).
+- **Each start of the camera driver leaves its record in the night**: `acquisition/launch_<n>.json`, written by
+  the night runner before the driver starts, and completed with the runs of FMDT and the end of the launch. The
+  line of the runner that opens the part of the driver in `acquisition.log` now names the launch
+  (`(II) night runner: launch <n> <name> full: <command>`). With the segment lines of the drivers, they tell which
+  start wrote which segment, whatever the clock said when a night was resumed. A line of that log that a power cut
+  left without end is now ended with ` [cut short]` before the next start. Nothing changes for a driver, and the
+  nights recorded before are read as before. [Night layout](docs/users/night-layout.md).
 - **Camera drivers** (for who writes one): the program that records says in its log each segment it opens,
   `(II) segment <file> first=<Frame_Index>`, and says what it does beyond the files of the contract: `features` in
   the answer of `check`, `driver_features` in `session_*.json` (`fmdt_run`, `segment_lines`). Nothing in Campaign

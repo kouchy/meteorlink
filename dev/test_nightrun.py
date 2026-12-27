@@ -23,7 +23,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 from meteorlink.campaign import nightrun  # noqa: E402
 from meteorlink.machine import timesource  # noqa: E402
-from meteorlink.recording import logz  # noqa: E402
+from meteorlink.recording import launches, logz  # noqa: E402
 
 FAKE_FMDT = os.path.join(HERE, "fake_fmdt.py")
 VERBOSE = "-v" in sys.argv
@@ -58,6 +58,17 @@ if mode == "ignore-term":
 fifo, fd, n, t0 = opt("--fmdt-fifo"), -1, 0, time.time()
 late = float(os.environ.get("FAKE_DRIVER_LATE") or 0)   # seconds before the FIFO is opened for the first time
 log("(II) camera fake opened")
+if os.environ.get("FAKE_DRIVER_CHILD"):   # a wrapper whose program outlives it: in its session, its pid in this file
+    import subprocess
+    c = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    with open(os.environ["FAKE_DRIVER_CHILD"] + ".tmp", "w") as f:
+        f.write(str(c.pid))
+    os.rename(os.environ["FAKE_DRIVER_CHILD"] + ".tmp", os.environ["FAKE_DRIVER_CHILD"])
+if os.environ.get("FAKE_DRIVER_SEGMENTS"):   # it says the segment it opens, as a driver does (camera-drivers.md)
+    seg = "seg_%s.000.bin" % time.strftime("%Y%m%d_%H%M%S", time.gmtime())
+    open(os.path.join(out, "recording", seg), "ab").close()
+    log("(II) segment %s first=0" % seg)
 while not st["stop"] and (end is None or time.time() < end):
     if mode == "fail" and time.time() - t0 > 1.0:
         log("(EE) camera lost for good"); sys.exit(2)
@@ -612,6 +623,8 @@ def test_fmdt_crash_loop(tmp):
     assert len(os.listdir(os.path.join(out, "fmdt", "live"))) - 1 == runs, "FMDT started again after it was given up"
     ask_stop(state, pr)
     assert pr.wait(30) == 0 and run_of(state)["status"] == "finished"
+    rec = launches.read(os.path.join(out, "acquisition"))[0]   # the record of the launch: each run, and FMDT given up
+    assert [(x["state"], x["rc"]) for x in rec["fmdt"]] == [("ended", 3)] * old and rec["detection"]["state"] == "given_up", rec
 
 
 def test_fmdt_periodic_restart(tmp):
@@ -680,6 +693,8 @@ def test_fmdt_that_does_not_end(tmp):
         time.sleep(3)
         os.kill(r["pids"]["fmdt"], signal.SIGKILL)   # (run 2 hangs too: the runner would wait three minutes for it)
         assert pr.wait(40) == 0 and run_of(state)["status"] == "finished"
+        runs = launches.read(os.path.join(out, "acquisition"))[0]["fmdt"]   # the record tells a run the runner ended
+        assert [(x["run"], x["state"]) for x in runs] == [(1, "killed"), (2, "ended")] and runs[1]["rc"] == -signal.SIGKILL, runs
         assert not os.path.exists(ann) and not os.path.exists(ann[:-4])
     finally:
         if pr.poll() is None:   # an assertion failed: nothing of this night is left running
@@ -709,12 +724,18 @@ def test_fmdt_live_and_pause(tmp):
     open(f["paused"], "w").close()
     pr.send_signal(signal.SIGUSR1)
     wait_for(lambda: (run_of(state).get("fmdt") or {}).get("state") == "paused", what="FMDT paused")
+    acq = os.path.join(out, "acquisition")
+    assert launches.read(acq)[0]["detection"]["state"] == "paused", launches.read(acq)
     time.sleep(2.5)
     assert run_of(state)["fmdt"]["run"] == 2
     os.remove(f["paused"])
     wait_for(lambda: (run_of(state).get("fmdt") or {}).get("run") == 3, what="FMDT run 3 after the pause")
     ask_stop(state, pr)
     assert pr.wait(30) == 0
+    rec = launches.read(acq)[0]   # the record of the launch: the three runs, each with its start and its end
+    assert [(x["run"], x["state"]) for x in rec["fmdt"]] == [(1, "ended"), (2, "ended"), (3, "ended")], rec["fmdt"]
+    assert all(x["t1"] >= x["t0"] and x["pid"] > 1 for x in rec["fmdt"]) and rec["fmdt"][1]["t0"] >= rec["fmdt"][0]["t1"], rec["fmdt"]
+    assert rec["detection"]["state"] == "on" and rec["closed"]["rc"] == 0, rec
 
 
 def test_runner_crash_resumes(tmp):
@@ -814,6 +835,200 @@ def test_pack_handed_to_a_unit(tmp):
     assert os.path.isdir(os.path.join(state, "home", ".local", "state", "meteorlink", "writers")), "the packing never said that it writes"
 
 
+def launch_records(out):
+    acq = os.path.join(out, "acquisition")
+    return launches.read(acq), launches.Launches(acq).refresh()
+
+
+NO_FMDT = {"enabled": False, "why_off": "no detection in this test"}
+
+
+def test_launch_record(tmp):
+    """Each start of the driver has its record, written before the driver starts (recording/launches.py): its number,
+    the boot of the machine, where the log of the driver stood; then the session of the driver, each run of FMDT, and
+    its end. The part of the log of the launch starts with the line that names it, and the segments the driver
+    announces there are proven to be its own."""
+    state, out, p = setup(tmp)
+    p["driver"]["features"] = ["segment_lines", 7]   # what Campaign kept of the check of the driver, noted in the record
+    nightrun.write_json(nightrun.files(state)["plan"], p)
+    pr = start(state, {"FAKE_DRIVER_SEGMENTS": "1"})
+    r = wait_for(lambda: run_of(state).get("status") == "running" and run_of(state), what="running")
+    recs, _ = launch_records(out)
+    assert len(recs) == 1 and (recs[0]["n"], recs[0]["launch"], recs[0]["mode"]) == (1, r["launch"], "full"), recs
+    assert recs[0]["features"] == ["segment_lines"] and recs[0]["version"] == launches.VERSION, recs
+    assert recs[0]["boot_id"] == nightrun.boot_id() and (recs[0]["log_size"], recs[0]["index_size"]) == (0, 0), recs
+    assert recs[0]["driver"] == {"pid": r["pids"]["driver"], "sid": r["pids"]["driver"]} and not recs[0].get("closed"), recs
+    assert launches.driver_over(recs[0], nightrun.boot_id()) is False   # it records
+    ask_stop(state, pr)
+    assert pr.wait(30) == 0 and run_of(state)["status"] == "finished"
+    recs, L = launch_records(out)
+    rec = recs[0]
+    assert rec["closed"]["rc"] == 0 and launches.driver_over(rec, nightrun.boot_id()) is True, rec
+    assert [(x["run"], x["state"], x["rc"]) for x in rec["fmdt"]] == [(1, "ended", 0)] and rec["detection"]["state"] == "on", rec
+    first = open(os.path.join(out, "acquisition", "acquisition.log")).readline()
+    assert "] (II) night runner: launch 1 %s full: " % r["launch"] in first and " acquire --out " in first, first
+    e = L.list[0]
+    assert e["proven"] and e["starts"] == 1 and [f for _, f in e["segments"]] == [0], L.list
+    seg = e["segments"][0][0]
+    assert os.path.exists(os.path.join(out, "recording", seg + ".bin")) and L.of(seg + ".bin") == (1, 0), seg
+    assert sorted(x for x in os.listdir(os.path.join(out, "acquisition")) if "launch" in x) == ["launch_1.json"]
+
+
+def test_launch_records_of_a_resume(tmp):
+    """A runner that crashed: the launch that resumes the night has the next number, the record of the launch before
+    is closed once its driver is stopped, and each launch keeps the segments its driver announced."""
+    state, out, _ = setup(tmp, until=until_in(600), fmdt=NO_FMDT)
+    env = {"FAKE_DRIVER_SEGMENTS": "1"}
+    pr = start(state, env)
+    first = wait_for(lambda: run_of(state).get("status") == "running" and run_of(state), what="running")
+    pr.kill()
+    pr.wait()
+    recs, _ = launch_records(out)
+    assert nightrun.alive(first["pids"]["driver"]) and not recs[0].get("closed"), recs
+    assert launches.driver_over(recs[0], nightrun.boot_id()) is False   # the driver the crash left records
+    time.sleep(1.1)   # (the names of the segments go by the second)
+    pr = start(state, env)
+    r = wait_for(lambda: run_of(state).get("status") == "running" and run_of(state).get("launch") != first["launch"]
+                 and run_of(state), what="resumed")
+    recs, L = launch_records(out)
+    assert [(x["n"], x["launch"]) for x in recs] == [(1, first["launch"]), (2, r["launch"])] and "alive_before" not in recs[1], recs
+    assert recs[0]["closed"]["by"] == 2 and recs[1]["log_size"] > 0 and recs[1]["detection"]["state"] == "off", recs
+    assert [(e["n"], e["proven"], len(e["segments"])) for e in L.list] == [(1, True, 1), (2, True, 1)], L.list
+    assert L.list[0]["segments"] != L.list[1]["segments"] and L.list[0]["end"] == recs[1]["log_size"], L.list
+    ask_stop(state, pr)
+    assert pr.wait(30) == 0 and run_of(state)["status"] == "finished"
+    assert launches.read(os.path.join(out, "acquisition"))[1]["closed"]["rc"] == 0
+
+
+def test_launch_while_another_driver_lives(tmp):
+    """In a folder where the driver of a launch before lives, or where nothing says it ended (a record that cannot be
+    read), the night records all the same: the new launch names them (alive_before), the runner says it, and nothing
+    written during it is proven. A launch whose driver was never started (its part of the log holds no start) is
+    closed. A line a power cut left without end in the log of the driver is ended first: the part of the new launch
+    starts on a line of its own."""
+    state, out, _ = setup(tmp, fmdt=NO_FMDT)
+    acq = os.path.join(out, "acquisition")
+    os.makedirs(acq)
+    log = os.path.join(acq, "acquisition.log")
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], start_new_session=True)
+    try:
+        base = {"version": 1, "mode": "full", "boot_id": nightrun.boot_id(), "log_size": 0, "index_size": 0}
+        with open(log, "w") as f:
+            f.write("[t] (II) night runner: launch 1 20261220_180000 full: driver acquire\n[t] (II) segment seg_20261220_180000.000.bin first=0")
+        launches.write(acq, dict(base, n=1, launch="20261220_180000", driver={"pid": other.pid, "sid": other.pid}), new=True)
+        with open(os.path.join(acq, "launch_2.json"), "w") as f:
+            f.write("{")
+        launches.write(acq, dict(base, n=3, launch="20261220_180500", log_size=os.path.getsize(log)), new=True)
+        pr = start(state, {"FAKE_DRIVER_SEGMENTS": "1"})
+        wait_for(lambda: open(log).read().count(" (II) segment ") == 2, what="the segment of the new launch")
+        ask_stop(state, pr)
+        assert pr.wait(30) == 0 and run_of(state)["status"] == "finished", run_of(state)
+        recs, L = launch_records(out)
+        assert [x["n"] for x in recs] == [1, 2, 3, 4] and recs[3]["launch"] == run_of(state)["launch"], recs
+        assert not recs[0].get("closed") and recs[1].get("unreadable") and recs[2]["closed"]["by"] == 4, recs
+        assert recs[3]["alive_before"] == [1, 2] and recs[3]["closed"]["rc"] == 0, recs[3]
+        assert not L.list[3]["proven"] and "lived" in L.list[3]["why"] and L.list[3]["starts"] == 1, L.list[3]
+        assert not any(e["proven"] for e in L.list) and L.by_name == {}, (L.list, L.by_name)
+        assert "unrecorded_before" not in recs[3] and L.stray == [], (recs[3], L.stray)   # every start has its record
+        said = open(os.path.join(acq, "night_runner.log")).read()
+        assert "(WW) the camera driver of launch 1, 2 of this folder lives, or may" in said, said
+        data = open(log, "rb").read()
+        assert b"seg_20261220_180000.000.bin first=0 [cut short]\n[" in data, data[:400]   # the line cut short is ended, as such
+        assert b"] (II) night runner: launch 4 " in data[recs[3]["log_size"]:].split(b"\n")[0], data[:400]
+        assert launches.driver_over(recs[0], nightrun.boot_id()) is False
+    finally:
+        other.kill()
+        other.wait()
+    wait_for(lambda: launches.driver_over(launches.read(acq)[0], nightrun.boot_id()) is True, what="the session of the other driver gone")
+
+
+def test_launch_without_record(tmp):
+    """A record that cannot be written never keeps a night from recording: the driver is started with the line of
+    before in its log, the runner says it, and nothing of this launch is proven. Nor of the launch after it in this
+    folder: nothing says when the driver that has no record ended, the new record notes it (unrecorded_before) and
+    the runner says it."""
+    state, out, _ = setup(tmp, until=until_in(600), fmdt=NO_FMDT)
+    acq, env = os.path.join(out, "acquisition"), {"FAKE_DRIVER_SEGMENTS": "1"}
+    log, said = os.path.join(acq, "acquisition.log"), os.path.join(acq, "night_runner.log")
+    os.makedirs(os.path.join(acq, ".launch_1.json.tmp"))   # a folder where the record is written first
+    pr = start(state, env)
+    first = wait_for(lambda: run_of(state).get("status") == "running" and run_of(state), what="running")
+    wait_for(lambda: " (II) segment " in open(log).read(), what="the segment of the driver")
+    assert launches.read(acq) == [] and os.listdir(os.path.join(out, "recording")) != []
+    line = open(log).readline()
+    assert "] (II) night runner: " in line and " acquire --out " in line and "night runner: launch " not in line, line
+    assert "(WW) no record of this launch" in open(said).read()
+    L = launches.Launches(acq).refresh()
+    assert L.list == [] and L.by_name == {} and L.unrecorded(nightrun.boot_id()), (L.list, L.stray)
+    pr.kill()   # the runner crashes: the driver that has no record is left
+    pr.wait()
+    os.rmdir(os.path.join(acq, ".launch_1.json.tmp"))
+    time.sleep(1.1)   # (the names of the segments go by the second)
+    pr = start(state, env)
+    r = wait_for(lambda: run_of(state).get("status") == "running" and run_of(state).get("launch") != first["launch"]
+                 and run_of(state), what="resumed")
+    wait_for(lambda: open(log).read().count(" (II) segment ") == 2, what="the segment of the launch that resumes")
+    recs, L = launch_records(out)
+    assert [(x["n"], x["launch"], x.get("unrecorded_before")) for x in recs] == [(1, r["launch"], True)] and "alive_before" not in recs[0], recs
+    assert not L.list[0]["proven"] and "has no record" in L.list[0]["why"] and L.list[0]["starts"] == 1 and L.by_name == {}, L.list
+    assert "(WW) a camera driver was started in this folder without a launch record" in open(said).read()
+    ask_stop(state, pr)
+    assert pr.wait(30) == 0 and run_of(state)["status"] == "finished"
+    assert launches.read(acq)[0]["closed"]["rc"] == 0
+
+
+def test_launch_whatever_is_wrong_with_the_records(tmp):
+    """Nothing that is wrong with the records of the launches keeps a night from recording, nor ends its runner: a
+    record of a launch before that holds what a record cannot hold (damaged, or of another version) is one that
+    cannot be read; a plan that says of the driver what cannot be leaves the launch without a record."""
+    state, out, p = setup(tmp, fmdt=NO_FMDT)
+    acq = os.path.join(out, "acquisition")
+    os.makedirs(acq)
+    log, said = os.path.join(acq, "acquisition.log"), os.path.join(acq, "night_runner.log")
+    base = {"version": 1, "mode": "full", "boot_id": nightrun.boot_id(), "log_size": 0, "index_size": 0}
+    for n, more in ((1, {"alive_before": 1}), (2, {"driver": "x"}), (3, {"closed": [1]}), (4, {"version": 9})):
+        with open(os.path.join(acq, "launch_%d.json" % n), "w") as f:
+            json.dump(dict(base, n=n, launch="20261220_18000%d" % n, **more), f)
+    pr = start(state, {"FAKE_DRIVER_SEGMENTS": "1"})
+    wait_for(lambda: os.path.exists(log) and " (II) segment " in open(log).read(), what="the segment of the driver")
+    ask_stop(state, pr)
+    assert pr.wait(30) == 0 and run_of(state)["status"] == "finished", run_of(state)
+    recs, L = launch_records(out)
+    assert [x["n"] for x in recs] == [1, 2, 3, 4, 5] and all(x.get("unreadable") for x in recs[:4]), recs
+    assert recs[4]["alive_before"] == [1, 2, 3, 4] and recs[4]["closed"]["rc"] == 0 and not L.list[4]["proven"], recs[4]
+    # a new night in this folder, whose plan says what cannot be of the driver: it records, without a record
+    time.sleep(1.1)   # (another launch name, to the second)
+    setup(tmp, plan_id="p2", fmdt=NO_FMDT, driver=dict(p["driver"], features=7))
+    pr = start(state, {"FAKE_DRIVER_SEGMENTS": "1"})
+    wait_for(lambda: run_of(state).get("status") == "running" and run_of(state).get("plan_id") == "p2", what="the new start")
+    wait_for(lambda: open(log).read().count(" (II) segment ") == 2, what="the segment of the new start")
+    assert "(WW) no record of this launch" in open(said).read(), open(said).read()[-600:]
+    nightrun.write_json(nightrun.files(state)["stop"], {"plan_id": "p2", "t": time.time()})
+    pr.send_signal(signal.SIGTERM)
+    assert pr.wait(30) == 0 and run_of(state)["status"] == "finished", run_of(state)
+    assert [x["n"] for x in launches.read(acq)] == [1, 2, 3, 4, 5], launches.read(acq)
+    assert launches.Launches(acq).refresh().unrecorded(nightrun.boot_id())   # a launch after it would not be proven
+
+
+def test_launch_left_open(tmp):
+    """Something the driver started outlives it (the program of a wrapper that does not end): the record of the launch
+    stays open and the runner says it; the launch is over once nothing of the session of the driver is left."""
+    state, out, _ = setup(tmp, fmdt=NO_FMDT)
+    acq, pid = os.path.join(out, "acquisition"), os.path.join(tmp, "child.pid")
+    pr = start(state, {"FAKE_DRIVER_CHILD": pid})
+    wait_for(lambda: os.path.exists(pid), what="the program the driver starts")
+    try:
+        wait_for(lambda: run_of(state).get("status") == "running", what="running")
+        ask_stop(state, pr)
+        assert pr.wait(30) == 0 and run_of(state)["status"] == "finished", run_of(state)
+        rec = launches.read(acq)[0]
+        assert not rec.get("closed") and launches.driver_over(rec, nightrun.boot_id()) is False, rec
+        assert "(WW) something of the camera driver of this launch still lives" in open(os.path.join(acq, "night_runner.log")).read()
+    finally:
+        os.kill(int(open(pid).read()), signal.SIGKILL)
+    wait_for(lambda: launches.driver_over(launches.read(acq)[0], nightrun.boot_id()) is True, what="the program of the driver gone")
+
+
 def test_force_stop(tmp):
     """A driver that ignores SIGTERM (a camera stuck on USB): a second stop (Force the stop) kills it."""
     state, out, _ = setup(tmp)
@@ -887,6 +1102,9 @@ def test_fmdt_cannot_start(tmp):
         ask_stop(state, pr)
         assert pr.wait(30) == 0 and run_of(state)["status"] == "finished", run_of(state)
         assert "could not start" in open(os.path.join(out, "acquisition", "night_runner.log")).read()
+        rec = launches.read(os.path.join(out, "acquisition"))[0]
+        assert rec["fmdt"] and all(x["state"] == "not started" and "pid" not in x for x in rec["fmdt"]), rec
+        assert rec["detection"]["state"] in ("on", "given_up"), rec   # asked for, though it never started
     finally:
         os.chmod(logs, 0o700)
 
@@ -1646,7 +1864,9 @@ TESTS = [test_to_its_end, test_two_cameras, test_stopped, test_driver_fails, tes
          test_stop_during_the_end, test_without_fmdt, test_without_clips, test_fmdt_args, test_pack_handed_to_a_unit, test_force_stop,
          test_early_usr1, test_fmdt_periodic_restart, test_fmdt_that_does_not_end, test_usr1_before_fmdt_is_connected, test_fmdt_cannot_start, test_plan_of_another_boot, test_runner_lost,
          test_time_log, test_time_log_without_gps, test_time_log_off, test_manual_clock, test_folder_read_only,
-         test_stop_while_runner_down]
+         test_stop_while_runner_down, test_launch_record, test_launch_records_of_a_resume,
+         test_launch_while_another_driver_lives, test_launch_without_record,
+         test_launch_whatever_is_wrong_with_the_records, test_launch_left_open]
 
 
 def main():

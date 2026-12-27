@@ -69,6 +69,7 @@ The folder of a camera, file by file. `<time>` is the UTC time of the first fram
 | `session_<time>.json` | the driver, at each of its starts | the camera, the geometry of the frames, the settings |
 | `summary_<time>.txt` | the driver, when it ends | its summary: the frames grabbed, written, lost |
 | `acquisition.log` | the night runner | what the driver said |
+| `launch_<n>.json` | the night runner, before each start of the driver | the record of that start (a **launch**): its number and its name, where `acquisition.log` stood, then the runs of FMDT and its end. With the lines of the log, it tells which launch wrote a segment, whatever the clock said |
 | `night_runner.log` | the night runner | what the night runner did |
 
 **`config/`**: with which settings.
@@ -276,6 +277,7 @@ What a new launch does to the files of the folder:
 | `recording/seg_*`, `acquisition/session_*.json`, `summary_*.txt` | adds new files, named after their time |
 | `time/chrony_*_<launch>.*`, `time/gps_<launch>.json`, `fmdt/live/<launch>_run_<n>/` | adds new files, named after the launch |
 | `acquisition.log`, `night_runner.log`, `time/gps.log`, `time/clock_sync.csv`, `fmdt/live/fmdt_index.csv` | goes on at the end of the file |
+| `acquisition/launch_<n>.json` | adds a new file, with the next number; the one of the launch before is closed once nothing of its driver is left |
 | `config/camera.json`, `fmdt_preset.json`, `camera_config*` | rewrites them: they describe the last launch (the settings of each acquisition stay in its `session_<time>.json`) |
 | `ground_truth/` | untouched |
 

@@ -304,6 +304,9 @@ def test_demo_probe_check(tmp):
     rc, out, _ = run([DEMO, "check", "--camera", pl])
     assert rc == 0 and all(c["level"] == "ok" for c in json.loads(out)["checks"]), out
     assert json.loads(out)["features"] == ["fmdt_run", "segment_lines"], out   # what acquire() of the library does
+    chk = drivers.check(d, pl, None)   # ... as Campaign keeps it, for the plan of a night
+    assert chk["features"] == ["fmdt_run", "segment_lines"] and chk["codecs"] and all(c["level"] == "ok" for c in chk["checks"]), chk
+    assert drivers.check(dict(d, binary=os.path.join(tmp, "no such driver")), pl, None)["features"] == []
     make_video(os.path.join(tmp, "c.mkv"), "testsrc", w=48)
     with open(os.path.join(tmp, "two_sizes.toml"), "w") as f:
         f.write('[[video]]\npath = "a.mkv"\n[[video]]\npath = "c.mkv"\n')
