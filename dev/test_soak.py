@@ -4,6 +4,7 @@ nights of a few seconds through the real server.   python3 -B dev/test_soak.py""
 
 import io
 import os
+import re
 import sys
 import tempfile
 
@@ -128,7 +129,17 @@ def table(tmp):
 def nights(tmp):
     work = os.path.join(tmp, "bench")
     csv = os.path.join(tmp, "out.csv")
-    rc = soak.main(["--nights", "2", "--night-s", "5", "--dir", work, "--csv", csv, "--settle-s", "0.5"])
+    # The server answers a start once the runner says that the night runs, which it does when the driver has lived
+    # DRIVER_UP_S seconds; only then is the reader of the page told of the night. A night shorter than that is over
+    # when the reader hears of it, and it reads the timeline and the frame by luck or not at all: 6 s more, of which
+    # the start of the runner and the end time cut to a whole second take up to 3.
+    src = open(os.path.join(os.path.dirname(HERE), "meteorlink", "campaign", "nightrun.py")).read()
+    up = re.search(r"^DRIVER_UP_S = (\d+)\s*(?:#|$)", src, re.M)   # (a whole number of seconds, or the check below fails)
+    check("how long the runner waits before it says that a night runs is found in its source", up is not None)
+    if up is None:
+        return
+    night_s = int(up.group(1)) + 6 - 2   # (the bench adds 2 s to what it is asked)
+    rc = soak.main(["--nights", "2", "--night-s", str(night_s), "--dir", work, "--csv", csv, "--settle-s", "0.5"])
     rows = soak.read_csv(csv) if os.path.exists(csv) else []
     log = open(os.path.join(work, "campaign.log"), errors="replace").read() if os.path.exists(os.path.join(work, "campaign.log")) else ""
     check("two nights through the real server: both finished", rc == 0 and [r.get("status") for r in rows] == ["finished"] * 2,
