@@ -137,7 +137,9 @@ export function rList() {
     if (ev.target.closest('a')) return;
     const o = rows[+r.dataset.i]; R.listAt = +r.dataset.i; pick(o);
     if (ev.target.closest('.gotoviz')) {   // up to the image, under the sticky header
-      const y = $('#r_view').getBoundingClientRect().top + window.scrollY - ($('header').offsetHeight || 0) - 6;
+      // (on a phone the image stays in sight, static/ui/phone.css: up to the top of the tab then, where the timeline is)
+      const v = $('#r_view'), to = getComputedStyle(v).position === 'sticky' ? $('#r_srcRow') : v;
+      const y = to.getBoundingClientRect().top + window.scrollY - ($('header').offsetHeight || 0) - 6;
       window.scrollTo({top: Math.max(0, y), behavior: 'smooth'});
     }
   });

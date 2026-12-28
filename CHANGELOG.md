@@ -163,6 +163,12 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- **Viewer on a phone**: a layout of its own, upright and on its side. Upright, the image and the playback bar
+  stay at the top of the screen while the timeline, the labels and the list scroll under them; each bar is one
+  line, and the card of a label is one column. On its side, the image is on the left, as high as the screen, and
+  the rest scrolls on the right. The panels are under the timeline there, whatever place they have on a computer,
+  which keeps its own. Nothing changes on a wide screen.
+- **Viewer**: the *refresh* list is as wide as the choice shown, and no longer as its longest choice.
 - **Machine, Site**: the time zone of the site is chosen there, under the position, and no longer in *Disks and
   folders*. The setting is the same, kept in the same file. The section has two parts, *Position* and *Time zone*.
 - **Machine, Time**: *How to read the sources* is folded until it is clicked.

@@ -23,6 +23,8 @@
 .transport .tside.end { justify-content: flex-end; }
 .transport label { flex-direction: row; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--text-muted); }
 .transport select { height: var(--ctl-h-sm); font-size: var(--fs-sm); }
+/* refresh: as wide as the choice shown, not as the longest one of its list (a longer one is cut with an ellipsis) */
+#r_period { field-sizing: content; max-width: 11.6rem; }
 .transport .tside .btn { height: var(--ctl-h-sm); font-size: var(--fs-sm); }
 .transport .tgrp { grid-column: 2; display: inline-flex; align-items: center; gap: 2px; padding: 3px; background: var(--surface-2);
   border: 1px solid var(--border-strong); border-radius: var(--r-pill); }

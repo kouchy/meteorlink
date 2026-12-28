@@ -22,19 +22,33 @@ const PV_MIN = 320, COL_MIN = 220, PAN_MIN = 0.15, PAN_PX = 60;   // px left to 
 const dockIds = side => Object.keys(DOCK).filter(k => { const b = $(DOCK[k].bar); return b.parentElement === $(SIDES[side].dock) && b.style.display !== 'none' && !b.hidden; });
 const dockTop = ids => ids.includes(LAY.top) ? LAY.top : ids[0];   // the panel shown above the others
 const colWidth = (side, ids) => LAY[SIDES[side].w] || Math.max(...ids.map(k => US(DOCK[k].w)));
+// A phone (static/ui/phone.css, which says so with --one-column on the view) has one place for each thing: the panels
+// under the timeline, the playback bar under the image, the height of the view its own. The places and the height chosen
+// on a wide screen are kept as they are, and taken again when the screen is wide again.
+const small = () => getComputedStyle($('#r_view')).getPropertyValue('--one-column').trim() === '1';
+let wasSmall = false;
+function smallFit() {
+  if (small() === wasSmall) return;
+  wasSmall = !wasSmall;
+  Object.keys(DOCK).forEach(id => dockSet(id, store(DOCK[id].key)));
+  tpSet(store('r_tp'), true); dockLayout(); rFitCanvas();
+}
 function dockSet(id, where, init) {
   where = ['left', 'right'].includes(where) ? where : 'below';
+  const kept = where;
+  if (small()) where = 'below';
   const P = DOCK[id], bar = $(P.bar);
   const to = where === 'below' ? $(P.home) : $(SIDES[where].dock), moved = bar.parentElement !== to;
   if (moved) to.appendChild(bar);   // not moved when it only changes of rank in its column: the list keeps its scroll
   bar.classList.toggle('side', where !== 'below'); bar.dataset.dock = where;
   bar.querySelectorAll('.gt-docks [data-dock]').forEach(b => b.classList.toggle('primary', b.dataset.dock === where));
-  store(P.key, where); dockLayout(); rFitCanvas();
+  if (!small()) store(P.key, kept);
+  dockLayout(); rFitCanvas();
   if (id === 'ol' && !init && moved) rList();   // the columns shown depend on the place of the list
 }
 const gtDock = where => dockSet('gt', where);
 export function dockLayout() {
-  const view = $('#r_view'); view.style.height = LAY.h ? LAY.h + 'px' : '';
+  const view = $('#r_view'); view.style.height = LAY.h && !small() ? LAY.h + 'px' : '';
   const W = {}, shown = [];
   Object.keys(SIDES).forEach(side => { const S = SIDES[side], d = $(S.dock), ids = dockIds(side), top = dockTop(ids);
     d.style.display = $(S.split).style.display = ids.length ? '' : 'none';
@@ -108,10 +122,10 @@ function dropHide() { const h = $('#gt_dropHint'); h.style.cssText = ''; h.inner
 // The playback bar: under the image, or compact at the right of the toolbar above it (more height for the image).
 // Moved by its grip: dropped over the upper half of the image = above, lower half = under. Kept in localStorage r_tp.
 function tpSet(pos, init) {
-  const t = $('#r_transport'), top = pos === 'top', box = $('#r_pvBox');
+  const t = $('#r_transport'), top = pos === 'top' && !small(), box = $('#r_pvBox');
   if (top) box.querySelector('.pvhead').insertBefore(t, $('#r_srcbar')); else box.appendChild(t);
   t.classList.toggle('top', top);
-  if (!init) { store('r_tp', top ? 'top' : 'bottom'); dockLayout(); rFitCanvas(); }
+  if (!init) { store('r_tp', pos === 'top' ? 'top' : 'bottom'); dockLayout(); rFitCanvas(); }
 }
 // the three menus of the object list (Show, Columns, Stats): one open at a time
 const OLP = [['#ol_showBtn', '#ol_showPop'], ['#ol_colsBtn', '#ol_colsPop'], ['#ol_statsBtn', '#ol_statsPop']];
@@ -195,6 +209,7 @@ export function init() {
   Object.keys(DOCK).forEach(wire);
   Object.keys(DOCK).forEach(id => dockSet(id, store(DOCK[id].key), true));
   if (store('r_tp') === 'top') tpSet('top', true);
+  wasSmall = small(); addEventListener('resize', smallFit);
   OLP.forEach(([b, p], i) => $(b).onclick = e => { e.stopPropagation(); olPop(i, $(p).hidden); });
   // (the path of the click, not where its target is now: "all", "default" and "meteors only" write their panel again)
   document.addEventListener('click', e => { if (OLP.some(([b, p]) => !$(p).hidden) && !e.composedPath().some(x => x.matches && x.matches('#ol_bar .pop, #ol_bar .setw > .btn'))) olPop(-1, false); });

@@ -146,6 +146,12 @@ MeteorLink Campaign on a screen under 700 px wide (a phone):
 | two quick taps on the timeline | the whole timeline |
 | a tap on the line above the Start button | the whole line (what the start will do, cut to two lines); another tap cuts it again |
 
+The Viewer has its own layout on a phone. Held upright, the image stays at the top of the screen with the playback
+bar, and the timeline, the labels and the list of objects scroll under it. Held on its side, the image is on the
+left, as high as the screen, and the rest scrolls on the right. The panels are always under the timeline there:
+the places chosen on a computer (a panel beside the image, the height of the image) are kept for the computer.
+**Wheel zoom** is shown only when it is off, to turn it on again.
+
 ## Other parts of MeteorLink Campaign
 
 | Where | Keys or mouse | What |

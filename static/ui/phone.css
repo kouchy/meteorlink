@@ -176,3 +176,131 @@
   #dtPop .dttime { margin-top: 0; }
   #dtPop .dtfoot { flex-direction: column; align-items: stretch; }
 }
+
+/* ---- Viewer on a phone held upright ------------------------------------------------------------------------------
+   The image, with its toolbar and the playback bar, stays at the top of the screen while the rest of the tab scrolls
+   under it (timeline, labels, list): the object being labelled is in sight when its buttons are pressed. Each bar is
+   one line. What is of no use under a finger is not shown: where a panel is docked (there is one column here), the
+   grip that moves the playback bar, the zoom of the timeline with the wheel. */
+@media (max-width: 700px) and (orientation: portrait) {
+  #r_srcRow { flex-wrap: nowrap; gap: var(--sp-1); margin-bottom: var(--sp-1); }
+  #r_srcRow > label { flex: 1 1 0; min-width: 0; gap: 0; font-size: 0; }   /* (the word "Source": the list says what it is) */
+  #r_srcRow > label select { font-size: var(--fs-sm); }
+  #r_srcRow > .btn { flex: none; width: var(--ctl-h); padding: 0; }
+
+  #r_view { --one-column: 1; position: sticky; top: calc(var(--ctl-h-sm) + var(--sp-2) + 1px); z-index: 4; height: auto; min-height: 0;
+    background: var(--page); border-radius: var(--r-md); }
+  #r_pvBox { padding: var(--sp-1); }
+  #r_pvBox .pvhead { flex-wrap: nowrap; gap: var(--sp-1); margin-bottom: var(--sp-1); overflow-x: auto; scrollbar-width: none; }
+  #r_pvBox .pvhead > *, #r_ovrow { flex: none; flex-wrap: nowrap; }
+  #r_pvBox .pvtitle, #r_wheel.primary, #r_tpGrip, .gt-docks, #r_splitH { display: none !important; }   /* (the zoom is shown when it is off: two fingers on the timeline need it on) */
+  #r_imgBox { flex: none; height: min(62.5vw, 40dvh); }   /* (the frame of a 16:10 image; another one is centred in it) */
+  #r_transport .transport { grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-2); margin-top: var(--sp-1); }
+  #r_transport .transport label:not(#r_pvMin) { gap: 0; font-size: 0; }   /* (refresh, Speed: the lists say what they are) */
+  #r_transport .transport label:not(#r_pvMin) select { font-size: var(--fs-sm); }
+  #r_transport .transport .tgrp { grid-column: 1 / -1; grid-row: 1; justify-self: stretch; justify-content: space-between; }
+  #r_transport .transport .tgrp .btn { flex: 1 1 0; }
+  #r_transport .transport .tgrp #r_play { flex: 2 1 0; }
+  #r_transport .transport .tside { grid-row: 2; min-width: 0; }
+  /* the preview of a camera: its buttons have their own line, and what it says (no camera, ...) one more */
+  #r_transport .transport #r_pvgrp { grid-column: 1 / -1; grid-row: 1; justify-self: stretch; flex-wrap: wrap; }
+  #r_transport .transport #r_pvgrp .btn { flex: 1 1 auto; min-width: 0; padding: 0 var(--sp-2); }
+  #r_transport .transport .tside.end:has(#prevMsg:not(:empty)) { grid-column: 1 / -1; grid-row: 3; flex-wrap: wrap; }
+
+  #r_tl { margin-top: var(--sp-1) !important; }
+  #r_legend { flex-wrap: nowrap !important; gap: var(--sp-3) !important; overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
+  #r_legend > span { flex: none; }
+  #r_info { padding: var(--sp-1) var(--sp-2); font-size: var(--fs-xs); }
+
+  #gt_bar, #ol_bar { padding: var(--sp-2) !important; }
+  #gt_bar .gt-head, #ol_bar .ol-head, #r_right .cs-head { padding-right: 0; row-gap: var(--sp-2); }
+  #gt_bar .gt-head::after { margin-right: 0; }
+  #gt_bar .gt-head #gt_add { flex: 1 1 100%; justify-content: center; }
+  /* under it, one line: the video, a proposal, the file for fmdt-check */
+  #gt_bar .gt-head #gt_video, #gt_bar .gt-head #gt_prop, #gt_bar .gt-head #gt_export { order: 5; flex: 1 1 auto; min-width: 0; height: var(--ctl-h-sm);
+    margin-right: 0; padding: 0 var(--sp-1); justify-content: center; white-space: nowrap; font-size: var(--fs-xs); }
+  .gt-grip { display: none !important; }
+  #gt_bar .gt-head { column-gap: var(--sp-1); }
+  /* the card of a label: one column (it has three under the timeline of a wide screen); no key of a keyboard */
+  #gt_bar:not(.side) .gtcard { display: block; }
+  #gt_bar:not(.side) .gtcard > .gtsec + .gtsec { border-left: none; border-top: 1px solid var(--border); }
+  #gt_bar kbd { display: none; }
+  #gt_bar .gtclasses { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* the first and last frame of a label: its three buttons on one line under it (as in a panel docked on a side) */
+  #gt_bar .gtends { grid-template-columns: auto 1fr auto; }
+  #gt_bar .gtends .xy { text-align: right; }
+  #gt_bar .gtends .acts { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); margin-bottom: var(--sp-2); }
+  #gt_bar .gtends .acts:last-child { margin-bottom: 0; }
+  #gt_bar .gtends .acts .btn { padding: 0 var(--sp-1); }
+}
+/* a low screen held upright: a lower image, for the timeline and a label to be in sight under it */
+@media (max-width: 700px) and (orientation: portrait) and (max-height: 620px) {
+  #r_imgBox { height: min(62.5vw, 30dvh); }
+}
+
+/* ---- Viewer on a phone held on its side --------------------------------------------------------------------------
+   A low and wide screen: two columns. The image is on the left, as high as the screen, with its toolbar and the
+   playback bar, and stays there; the timeline, the labels and the list scroll on the right. The header of the page
+   scrolls away with the page here (it would take a sixth of the height). Not for a window of a computer: those are
+   driven with a mouse (pointer: coarse is a finger). */
+@media (max-height: 500px) and (max-width: 1024px) and (orientation: landscape) and (pointer: coarse) {
+  body:has(#tab-replay.active) header { position: relative; }
+  #tab-replay.active { display: grid; grid-template-columns: minmax(0, 58fr) minmax(0, 42fr); column-gap: var(--sp-2); align-items: start; padding: var(--sp-1); }
+  #tab-replay.active > * { grid-column: 2; min-width: 0; }
+  #tab-replay.active > #r_help { display: none; }   /* (the keys of a keyboard: of no use here) */
+  #r_view { --one-column: 1; }   /* (read by the page, whatever the tab shown: static/app/replay/panels.js) */
+  #tab-replay.active > #r_view { grid-column: 1; grid-row: 1 / span 40; position: sticky; top: 0; z-index: 4;
+    height: calc(100dvh - var(--vw-bottom, 0px) - 2px); min-height: 0; }
+  #r_srcRow { flex-wrap: nowrap; gap: var(--sp-1); margin: 0 0 var(--sp-1); }
+  #r_srcRow > label { flex: 1 1 0; min-width: 0; gap: 0; font-size: 0; }
+  #r_srcRow > label select { font-size: var(--fs-sm); }
+  #r_srcRow > .btn { flex: none; }
+  #r_pvBox { padding: var(--sp-1); }
+  #r_pvBox .pvhead { flex-wrap: nowrap; gap: var(--sp-1); margin-bottom: var(--sp-1); overflow-x: auto; scrollbar-width: none; }
+  #r_pvBox .pvhead > *, #r_ovrow { flex: none; flex-wrap: nowrap; }
+  #r_pvBox .pvtitle, #r_wheel.primary, #r_tpGrip, #r_fps, .gt-docks, .gt-grip, #r_splitH { display: none !important; }
+  /* the playback bar: one line, refresh on the left, the speed on the right, their words left out */
+  #r_transport .transport { grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--sp-1); margin-top: var(--sp-1); }
+  #r_transport .transport .tgrp { grid-column: 2; grid-row: 1; justify-self: stretch; }
+  #r_transport .transport .tside { grid-row: 1; flex-wrap: nowrap; gap: var(--sp-1); }
+  #prevMsg:empty { display: none; }
+  #r_transport .transport label:not(#r_pvMin) { font-size: 0; gap: 0; }
+  #r_transport .transport label:not(#r_pvMin) select { font-size: var(--fs-sm); }
+  #r_transport .transport #r_period { width: 4.6rem; }
+  #r_transport .transport #r_speed { width: 4.2rem; }
+  #r_transport .transport .tgrp .btn { flex: 1 1 0; min-width: 0; padding: 0; }
+  #r_transport .transport .tgrp #r_play { flex: 0 0 auto; padding: 0 var(--sp-2); }
+  /* the preview of a camera: its buttons have their own line, and what it says (no camera, ...) one more */
+  #r_transport .transport #r_pvgrp { grid-column: 1 / -1; grid-row: 2; justify-self: stretch; flex-wrap: wrap; }
+  #r_transport .transport #r_pvgrp .btn { flex: 1 1 auto; min-width: 0; padding: 0 var(--sp-2); }
+  #r_transport .transport .tside.end:has(#prevMsg:not(:empty)) { grid-column: 1 / -1; grid-row: 3; flex-wrap: wrap; }
+  #r_tl { margin-top: 0 !important; touch-action: pan-y; }
+  #r_legend { flex-wrap: nowrap !important; gap: var(--sp-3) !important; overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
+  #r_legend > span { flex: none; }
+  #r_info { padding: var(--sp-1) var(--sp-2); font-size: var(--fs-xs); }
+  #gt_bar, #ol_bar { padding: var(--sp-2) !important; }
+  #gt_bar .gt-head, #ol_bar .ol-head, #r_right .cs-head { padding-right: 0; row-gap: var(--sp-2); }
+  #gt_bar .gt-head::after { margin-right: 0; }
+  #gt_bar .gt-head #gt_add { flex: 1 1 100%; justify-content: center; }
+  #gt_bar .gt-head #gt_video, #gt_bar .gt-head #gt_prop, #gt_bar .gt-head #gt_export { order: 5; flex: 1 1 auto; min-width: 0; height: var(--ctl-h-sm);
+    margin-right: 0; padding: 0 var(--sp-1); justify-content: center; white-space: nowrap; font-size: var(--fs-xs); }
+  /* the card of a label: one column (it has three under the timeline of a wide screen) */
+  #gt_bar:not(.side) .gtcard { display: block; }
+  #gt_bar:not(.side) .gtcard > .gtsec + .gtsec { border-left: none; border-top: 1px solid var(--border); }
+  #gt_bar kbd { display: none; }
+  #gt_bar .gtclasses { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* the first and last frame of a label: its three buttons on one line under it (as in a panel docked on a side) */
+  #gt_bar .gtends { grid-template-columns: auto 1fr auto; }
+  #gt_bar .gtends .xy { text-align: right; }
+  #gt_bar .gtends .acts { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); margin-bottom: var(--sp-2); }
+  #gt_bar .gtends .acts:last-child { margin-bottom: 0; }
+  #gt_bar .gtends .acts .btn { padding: 0 var(--sp-1); }
+  #r_listBox { max-height: none; }
+  #r_right select, #r_right input { max-width: 100%; }   /* (the settings of a camera: no wider than their column) */
+}
+@media (max-height: 500px) and (max-width: 700px) and (orientation: landscape) and (pointer: coarse) {   /* (the tabs are a bar at the bottom there) */
+  #tab-replay.active { --vw-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom)); grid-template-columns: minmax(0, 60fr) minmax(0, 40fr); }
+  #r_transport .transport #r_period, #r_transport .transport #r_speed { width: 3.7rem; padding-left: var(--sp-1); }   /* (room for the five buttons under a finger) */
+  #r_live { width: var(--ctl-h-sm); padding: 0; font-size: 0; }   /* (a running night followed: the dot alone) */
+  #r_live::before { content: '●'; font-size: var(--fs-sm); }
+}
