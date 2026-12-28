@@ -17,8 +17,11 @@ FAKE_FMDT_SLOW=<s>: wait that long after each frame (to watch the live view of a
 --version, --help: as fmdt-detect writes them (a version line; the options, those that take a value ending with
 their default in brackets), for the runner that reads them.
 Each frame, on stderr: "(II) Frame n°N -- Tracks = ['meteor': M, ...]" ending with \r, as FMDT writes it.
---log-path FOLDER: one log per frame (00000.txt, ...) ending with the tracks table as FMDT writes it there
-(tracking_tracks_write_full: id | state || begin || end || type || reason): what the runner reads while it runs.
+--log-path FOLDER: one log per frame (00000.txt, ...), laid out as FMDT writes it: the objects of the frame before
+and of the frame (features_RoIs_write: each one with the track it belongs to and the type of that track, "-" for the
+first two frames of an object, before it is a track), the associations between the two, the motion; then the tracks
+table (tracking_tracks_write_full: id | state || begin || end || type || reason): what the runner reads while it
+runs. The objects of each frame are what the keeper of a night decides from (meteorlink/recording/keep.py).
 Standard library; numpy when it is there.
 """
 
@@ -114,6 +117,7 @@ def main(args):
                 if m >= hi:
                     i = fr.index(m)
                     at = (float(i % w), float(i // w))
+            before, tid0 = dict(cur) if cur else None, len(tracks) + 1   # (the object of the frame before, and its track)
             if at and cur and math.hypot(at[0] - cur["xend"], at[1] - cur["yend"]) <= knn:
                 cur.update(fend=n, xend=at[0], yend=at[1])
             else:
@@ -122,7 +126,7 @@ def main(args):
                 cur = {"fbeg": n, "xbeg": at[0], "ybeg": at[1], "fend": n, "xend": at[0], "yend": at[1]} if at else None
             if logs:
                 with open(os.path.join(logs, "%05d.txt" % n), "w") as lf:
-                    lf.write("# Frame n°%05d (cur)\n# Regions of interest [0]:\n#\n" % n)
+                    lf.write(log_rois(n, before, tid0, cur, len(tracks) + 1))
                     lf.write(log_table(tracks + ([cur] if cur else []), n))
             if slow:
                 import time
@@ -154,6 +158,31 @@ def main(args):
 def kind_of(t):
     moved = math.hypot(t["xend"] - t["xbeg"], t["yend"] - t["ybeg"])
     return "meteor" if t["fend"] - t["fbeg"] >= 2 and moved >= 2 else "noise"
+
+
+ROI = "%7d || %4s | %7s || %4d | %4d | %4d | %4d || %5d | %8d | %8d | %12d | %12d | %12d || %10.3f | %10.3f || %9s || %10s || %s"
+
+
+def log_rois(n, before, tid0, cur, tid):
+    """The first part of the log of frame n, as FMDT's features_RoIs_write and its writers of the associations and
+    of the motion lay it out: the one object of frame n-1 (before), the one of frame n (cur), and that the second
+    follows the first. An object is named with its track and the type of it from its third frame on."""
+    def rows(t, frame, tid):
+        if not t or t["fend"] != frame:
+            return []
+        named = frame - t["fbeg"] >= 2
+        x, y = t["xend"], t["yend"]
+        return [ROI % (1, "%4d" % tid if named else "-", kind_of(t) if named else "-", int(x), int(x), int(y), int(y), 1,
+                       int(x), int(y), 0, 0, 0, x, y, "-", "-", "         - |          - |          - ")]
+    old, new = rows(before, n - 1, tid0), rows(cur, n, tid)
+    out = ["# Frame n°%05d (t-1) -- Regions of interest (RoI) [%d]: " % (n - 1, len(old)), "#   RoI ||      Track     ||"] + old + ["#"] if n else []
+    out += ["# Frame n°%05d (t) -- Regions of interest (RoI) [%d]: " % (n, len(new)), "#   RoI ||      Track     ||"] + new
+    if not n:   # (the first frame has no frame before it: FMDT writes neither associations nor motion)
+        return "\n".join(out + ["#"]) + "\n"
+    follows = bool(old and new and before["fbeg"] == cur["fbeg"])
+    out += ["#", "# Associations [%d]:" % follows] + (["%6d | %4d ||    0.5 |    1 ||   0.1 |   0.1 |   0.5 ||       yes " % (1, 1)] if follows else [])
+    out += ["#", "# Motion:", "      0.00000 |    0.00000 ", "#"]
+    return "\n".join(out) + "\n"
 
 
 def log_table(tracks, n):

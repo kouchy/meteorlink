@@ -162,12 +162,41 @@ def nights(tmp):
     check("a folder that was given is kept", os.path.isdir(work))
 
 
+def keeper_night(tmp):
+    """A night of the bench with a keeper (a trial key), the stand-in for FMDT writing the logs the keeper decides
+    from: judged by soak.keeper_check, which reads what the night left and none of the code of the keeper."""
+    work, csv = os.path.join(tmp, "bench"), os.path.join(tmp, "out.csv")
+    rc = soak.main(["--nights", "1", "--night-s", "50", "--keeper", "--meteor-every-s", "23", "--dir", work, "--csv", csv, "--settle-s", "0.5"])
+    rows = soak.read_csv(csv) if os.path.exists(csv) else []
+    r = rows[0] if rows else {}
+    check("a night with a keeper, through the real server: finished, and after it only the server is left",
+          rc == 0 and r.get("status") == "finished" and r.get("procs") == 1, (rc, r))
+    check("the meteors of the camera of the bench (one every 23 s, the first after 11 s) are each in an event with its margin, written while the night ran; "
+          "the keeper would remove segments, and none while a frame to keep of it was in no event",
+          r.get("keeper") == "ok" and r.get("meteors") == 2 and r.get("events") == 2 and (r.get("live_events") or 0) >= 1
+          and (r.get("would_remove") or 0) >= 2, r)
+    night = os.path.join(work, "nights", "2031-01-01")
+    out = os.path.join(night, sorted(x for x in os.listdir(night) if os.path.isdir(os.path.join(night, x)))[0]) if os.path.isdir(night) else ""
+    if not os.path.isdir(os.path.join(out, "events")):
+        check("the folder of the night is found", False, out)
+        return
+    wide = soak.keeper_check(out, 3.0, 25)
+    check("the judge has teeth: asked for a margin the keeper did not keep, it tells the frames that are in no event",
+          "in no event" in wide["keeper"] and "not yet in an event" in wide["keeper"], wide)
+    segs = sorted(os.listdir(os.path.join(out, "recording")))
+    check("nothing was removed: every segment of the night is there", len([n for n in segs if n.endswith(".csv")]) >= 4, segs)
+    check("soak.csv says nothing of a keeper for a bench without one, and the report tells a keeper that failed",
+          soak.troubles([dict(r, keeper="it never ended")])[-1].startswith("the keeper of 1 night(s)") and not soak.troubles([dict(r, keeper="")]), soak.troubles([r]))
+
+
 def main():
     verdicts()
     with tempfile.TemporaryDirectory(prefix="mlsoakt.") as tmp:
         table(tmp)
     with tempfile.TemporaryDirectory(prefix="mlsoakn.") as tmp:
         nights(tmp)
+    with tempfile.TemporaryDirectory(prefix="mlsoakk.") as tmp:
+        keeper_night(tmp)
     print("%d checks, %d failed" % (CHECKS[0], CHECKS[1]))
     return 1 if CHECKS[1] else 0
 

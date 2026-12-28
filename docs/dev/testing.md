@@ -122,7 +122,7 @@ $PY dev/run_tests.py --list     # what each set holds
 | Set | What | How long | When |
 |---|---|---|---|
 | short | `check_names.py`, `check_page.py`, pyflakes, every `dev/test_*.py` that is not long, `dev/test_layer.mjs` | about 2 min 30 | at each change |
-| long | `test_nightrun.py` (13 min), `test_keeper_night.py` (1 min), `test_drivers.py`, `test_schedule.py`, `test_twilight.py`, `test_soak.py`, `test_install.sh` | about 18 min | before a push, and when the night runner, the drivers, the schedule or the installer are changed |
+| long | `test_nightrun.py` (13 min), `test_keeper_night.py` (1 min), `test_drivers.py`, `test_schedule.py`, `test_twilight.py`, `test_soak.py` (1 min 30), `test_install.sh` | about 18 min | before a push, and when the night runner, the drivers, the schedule or the installer are changed |
 
 The long suites are named in one place, `LONG` in `dev/run_tests.py`: a new suite is in the short set unless it
 is added there (more than half a minute: add it). `--python` may be given several times, to run the suites under
@@ -226,6 +226,15 @@ $PY -B dev/soak.py --nights 100 --dir ~/soak --nights-dir /mnt/disk/soak \
     --fmdt-bin ~/software/fmdt/build/bin/fmdt-detect-opt-no-fail
 $PY -B dev/soak.py --report ~/soak/soak.csv     # the verdict of a run again, nothing run
 ```
+
+With `--keeper` each night is given a keeper in witness mode (the bench writes the trial key of
+`campaign/keepkey.py` in its own configuration folder), and is judged once it is over by `soak.keeper_check`, which
+reads what the night left and none of the code of the keeper: every meteor of the final tracks table of FMDT is in an
+event with its margin, and the keeper never said it would remove a segment while a frame to keep of it was in no
+event yet. `--meteor-every-s` spaces the points that cross the sky of the camera of the bench, so that whole
+segments hold nothing to keep. The stand-in `dev/fake_fmdt.py` writes its per-frame logs as FMDT lays them out (the
+objects of the frame with their track and its type, the associations): what a keeper decides from. The preset of the
+bench has `--trk-all`, without which a keeper counts no frame as examined.
 
 **What it starts.** `campaign.py serve` in a folder of its own (`--dir`, kept; without it a temporary folder,
 removed; `--nights-dir` puts the nights elsewhere, on the disk to try: the folder of the bench itself needs a file

@@ -15,6 +15,7 @@ of the nights grows by design (one folder per night): it is said apart.
 
     python3 -B dev/soak.py --nights 200                      # the camera and the stand-in for FMDT of the bench
     python3 -B dev/soak.py --nights 100 --fmdt-bin ~/software/fmdt/build/bin/fmdt-detect-opt-no-fail
+    python3 -B dev/soak.py --nights 20 --night-s 46 --keeper --meteor-every-s 23   # each night with a keeper in witness mode, judged
     python3 -B dev/soak.py --nights 50 --dir ~/soak --nights-dir /mnt/disk/soak   # where to work, and the nights on a disk
                                                                                   # (both kept; a temporary folder is removed)
 
@@ -91,7 +92,7 @@ DRIVER = '''#!/usr/bin/env python3
 import os, sys, time
 sys.path.insert(0, %(common)r)
 import mldriver
-W, H, FPS = %(w)d, %(h)d, %(fps)d
+W, H, FPS, EVERY = %(w)d, %(h)d, %(fps)d, %(every)d
 class Cam(mldriver.Camera):
     model, simulated = "Bench camera", True
     def __init__(self):
@@ -103,11 +104,12 @@ class Cam(mldriver.Camera):
         self.t = (self.t or time.monotonic()) + 1.0 / FPS
         time.sleep(max(0.0, self.t - time.monotonic()))
         k, self.k = self.k, self.k + 1
-        ph = k %% (2 * FPS)            # every 2 s, a point crosses for 12 frames
+        ph = (k + EVERY // 2) %% EVERY   # every EVERY frames (2 s unless asked), a point crosses for 12 frames; the
+                                         # first one half a period in: FMDT has started to read by then
         if ph >= 12:
             return self.sky, None, None
         f = bytearray(self.sky)
-        x, y = 8 + 3 * ph, 10 + (k // (2 * FPS)) %% (H - 24) + ph
+        x, y = 8 + 3 * ph, 10 + ((k + EVERY // 2) // EVERY) %% (H - 24) + ph
         for dy in range(3):
             o = (y + dy) * W + x
             f[o:o + 3] = b"\\xdc\\xdc\\xdc"
@@ -119,7 +121,7 @@ sys.exit(mldriver.main(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 '''
 
 PRESET = {"format": 1, "name": "fmdt_soak", "label": "Bench", "description": "The preset of dev/soak.py.", "camera": "Bench camera",
-          "lens": "", "params": {"hyst_lo": "12", "hyst_hi": "22", "knn_d": "40", "trk_ddev": "7"}, "more": {}, "options": "",
+          "lens": "", "params": {"hyst_lo": "12", "hyst_hi": "22", "knn_d": "40", "trk_ddev": "7"}, "more": {}, "options": "--trk-all",   # (what a keeper needs)
           "ext_margin": 15, "clips": False, "fmdt_shift": "auto", "fmdt_black": "0"}
 
 # What is noted after each night: (column, what it is, how it should behave, its noise: the growth over the nights
@@ -147,7 +149,8 @@ COLUMNS = (
     ("nights_files", "files of the folder of the nights", "grows", 0.0),
     ("nights_kb", "size of the folder of the nights (kB)", "grows", 0.0),
 )
-EXTRA = ("night", "t", "status", "unpacked_runs", "status_max_ms", "sources_max_ms", "info_max_ms", "frame_max_ms", "errors")
+EXTRA = ("night", "t", "status", "unpacked_runs", "status_max_ms", "sources_max_ms", "info_max_ms", "frame_max_ms", "errors",
+         "meteors", "events", "live_events", "would_remove", "keeper")   # (with --keeper)
 
 
 # ------------------------------------------------------------------------------------------------------------------ #
@@ -209,7 +212,124 @@ def troubles(rows):
     n = sum(1 for r in rows if r.get("status") == "finished" and r.get("status_ms") is None)
     if n:
         out.append("%d night(s) without answer times" % n)
+    bad = [r for r in rows if r.get("keeper") not in (None, "", "ok")]
+    if bad:
+        out.append("the keeper of %d night(s) did not do what the night asked: %s"
+                   % (len(bad), "; ".join("%s (%s)" % (r.get("night"), r.get("keeper")) for r in bad[:5])))
     return out
+
+
+def _column(path, name):
+    """The whole numbers of one column of a .csv with a header line (the lines that are not a row are left out)."""
+    out = []
+    with open(path, errors="replace") as f:
+        head = f.readline().strip().split(",")
+        if name not in head:
+            return out
+        i = head.index(name)
+        for line in f:
+            c = line.rstrip("\n").split(",")
+            if len(c) == len(head) and c[i].isdigit():
+                out.append(int(c[i]))
+    return out
+
+
+def keeper_check(out, margin_s, fps):
+    """What the keeper of a night did, judged WITHOUT its code, from what the night left: the final tracks table of
+    each run of FMDT (tracks.txt, which the keeper never reads to decide: it follows the per-frame logs), the index
+    of FMDT, the .csv of the segments and of the events, and the journal of the keeper.
+
+    Returns {"meteors", "events", "would_remove", "keeper"}: keeper is "ok", or what is wrong. Wrong: a frame of a
+    meteor of FMDT, or one within the margin around it, that is recorded and in no event; a segment the keeper would
+    remove while such a frame of it was in no event yet (not judged: the frames FMDT never looked at, which a keeper
+    keeps too); a frame in two events; no meteor at all (the scenario of the bench has some)."""
+    import bisect
+    sys.path.insert(0, ROOT)
+    from meteorlink.recording import replay
+    j = os.path.join
+    rec, ev, margin = j(out, "recording"), j(out, "events"), int(round(margin_s * fps))
+    lines = []
+    try:
+        with open(j(ev, "keeper.jsonl")) as f:
+            lines = [json.loads(x) for x in f if x.strip()]
+    except (OSError, ValueError) as e:
+        return {"meteors": None, "events": None, "live_events": None, "would_remove": None, "keeper": "no journal (%s)" % e}
+    if not any(x.get("keeper") == "started" for x in lines):
+        return {"meteors": None, "events": None, "live_events": None, "would_remove": None, "keeper": "its journal has no start"}
+    seg = {n[:-4]: _column(j(rec, n), "Frame_Index") for n in sorted(os.listdir(rec)) if n.endswith(".csv")}
+    stored = sorted(x for v in seg.values() for x in v)
+    index = {}
+    with open(j(out, "fmdt", "live", "fmdt_index.csv"), errors="replace") as f:
+        for line in f:
+            c = line.split(",")
+            if len(c) >= 3 and c[0].isdigit() and c[1].isdigit() and c[2].isdigit():
+                index[(int(c[0]), int(c[1]))] = int(c[2])
+    need, meteors, lost = [], 0, 0
+    live = j(out, "fmdt", "live")
+    for d in sorted(os.listdir(live) if os.path.isdir(live) else []):
+        run = d.rpartition("_run_")[2]
+        for t in replay.parse_tracks(j(live, d, "tracks.txt")) if run.isdigit() else []:
+            if t["type"] != "meteor":
+                continue
+            a, b = index.get((int(run), t["fbeg"])), index.get((int(run), t["fend"]))
+            if a is None or b is None:
+                lost += 1
+                continue
+            meteors += 1
+            need.append((a - margin, b + margin))
+    names = sorted(n[:-4] for n in os.listdir(ev) if n.startswith("evt_") and n.endswith(".csv"))
+    of = {n: _column(j(ev, n + ".csv"), "Frame_Index") for n in names}
+    kept = [x for n in names for x in of[n]]
+    twice, kept = len(kept) - len(set(kept)), set(kept)
+    wanted = set()
+    for a, b in need:
+        wanted.update(stored[bisect.bisect_left(stored, a):bisect.bisect_right(stored, b)])
+    # a segment may go once what is to be kept of it is in an event: judged line by line, with the events the
+    # journal had told BEFORE the line (an event written after it would not have saved the frames)
+    # (a keeper stopped between the writing of an event and its line leaves an event without a line: the keeper
+    # that starts after it finds it on the disk, so it counts from that start on)
+    would, hit, safe, live = set(), [], set(), set()
+    told = {x["event"] for x in lines if x.get("event")}
+    starts = [i for i, x in enumerate(lines) if x.get("keeper") == "started"]
+    for i, x in enumerate(lines):
+        if x.get("keeper") == "started" and i != starts[0]:
+            for n in names:
+                if n not in told:
+                    safe.update(of[n])
+        if x.get("event"):
+            safe.update(of.get(x["event"], ()))
+            if i < starts[-1]:
+                live.add(x["event"])   # written while the night ran, not by the last turn handed over at its end
+        elif x.get("would_remove") is True and x.get("segment"):
+            would.add(x["segment"])
+            if wanted.intersection(seg.get(x["segment"], ())) - safe:
+                hit.append(x["segment"])
+    ended = [x for x in lines if x.get("keeper") == "ended"]
+    wrong = []
+    if not ended:
+        wrong.append("it never ended")
+    elif not ended[-1].get("ok") or not ended[-1].get("over"):
+        wrong.append("its last turn: %s" % (ended[-1].get("why") or "the launch is not over"))
+    if not meteors:
+        wrong.append("FMDT found no meteor")
+    if lost:
+        wrong.append("%d meteor(s) of FMDT are not in its index" % lost)
+    if wanted - kept:
+        wrong.append("%d frame(s) of a meteor or of its margin in no event (from Frame_Index %d)" % (len(wanted - kept), min(wanted - kept)))
+    if hit:
+        wrong.append("%d time(s) it would remove a segment that holds a frame of a meteor or of its margin not yet in an event: %s" % (len(hit), hit[0]))
+    if twice:
+        wrong.append("%d frame(s) in two events" % twice)
+    if kept - set(stored):
+        wrong.append("%d frame(s) of the events are in no segment" % len(kept - set(stored)))
+    def of_meteor(n):   # (an event may also hold frames FMDT did not look at: a short hole, kept as it is)
+        try:
+            with open(j(ev, n + ".json")) as f:
+                return "meteor" in (json.load(f).get("why") or [])
+        except (OSError, ValueError, AttributeError):
+            return True
+    return {"meteors": meteors, "events": sum(of_meteor(n) for n in names), "live_events": len(live), "would_remove": len(would),
+            "keeper": "; ".join(wrong) or "ok"}
 
 
 def report(rows, out=sys.stdout):
@@ -374,10 +494,15 @@ class Bench:
                 w, h = self.a.size
                 f.write(MANIFEST % {"w": w, "h": h, "fps": self.a.fps, "gbh": w * h * self.a.fps * 3600 / 1e9})
             with open(os.path.join(d, "meteorlink-soak"), "w") as f:
-                f.write(DRIVER % {"common": os.path.join(ROOT, "drivers", "common"), "w": w, "h": h, "fps": self.a.fps})
+                f.write(DRIVER % {"common": os.path.join(ROOT, "drivers", "common"), "w": w, "h": h, "fps": self.a.fps,
+                                  "every": max(13, int(round(self.a.meteor_every_s * self.a.fps)))})
             os.chmod(os.path.join(d, "meteorlink-soak"), 0o755)
         with open(os.path.join(self.config, "fmdt_presets", "fmdt_soak.json"), "w") as f:
             json.dump(PRESET, f)
+        if self.a.keeper:   # the trial key (campaign/keepkey.py): the nights of this camera, here, are given a keeper
+            with open(os.path.join(self.config, "keeper_trial.json"), "w") as f:
+                json.dump({"camera": self.a.camera, "folder": self.nights, "mode": "witness", "margin_s": self.a.keeper_margin_s,
+                           "buffer_s": 0}, f)
 
     def env(self):
         return {"PATH": self.bin, "HOME": self.home, "LANG": "C.UTF-8", "XDG_RUNTIME_DIR": self.runtime}
@@ -489,6 +614,22 @@ class Bench:
                 break
             time.sleep(0.5)
         row["unpacked_runs"] = len(unpacked)
+        if a.keeper:   # the last turn of the keeper, handed over at the end of the night as the packing is: waited for
+            limit, jl = time.monotonic() + a.pack_wait_s, os.path.join(out, "events", "keeper.jsonl")
+            while time.monotonic() < limit:
+                try:
+                    with open(jl) as f:
+                        last = f.read().strip().splitlines()[-1:]
+                    if last and json.loads(last[0]).get("keeper") == "ended" and not any("keeper.py" in r[2] for r in self.ours()):
+                        break
+                except (OSError, ValueError):
+                    pass
+                time.sleep(0.5)
+            try:
+                row.update(keeper_check(out, a.keeper_margin_s, a.fps))
+            except Exception as e:   # noqa: BLE001
+                row["keeper"] = "not checked (%s: %s)" % (type(e).__name__, e)
+            row["keeper"] = str(row.get("keeper") or "").replace(",", ";").replace("\n", " ")[:300]   # (one cell of soak.csv)
         time.sleep(a.settle_s)
         row.update(self.measure())
         row.update(poller.take())
@@ -607,6 +748,10 @@ def arguments(argv=None):
     ap.add_argument("--end-wait-s", type=float, default=120.0, help="time left to a night to end after its end")
     ap.add_argument("--pack-wait-s", type=float, default=60.0, help="time left to the packing of the logs of FMDT")
     ap.add_argument("--settle-s", type=float, default=1.0, help="wait before the measures of a night")
+    ap.add_argument("--keeper", action="store_true", help="each night with a keeper in witness mode (a trial key), judged after the night: "
+                    "every meteor of FMDT is in an event with its margin, no segment it would remove holds one")
+    ap.add_argument("--keeper-margin-s", type=float, default=2.0, help="the margin around a meteor, with --keeper (default 2)")
+    ap.add_argument("--meteor-every-s", type=float, default=2.0, help="the camera of the bench: a point crosses every that many seconds (default 2)")
     ap.add_argument("--strict", action="store_true", help="exit code 1 when a quantity that should be bounded grows, or something went wrong")
     return ap, ap.parse_args(argv)
 
