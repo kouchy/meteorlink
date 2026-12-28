@@ -25,6 +25,7 @@ meteorlink/               the Python package
     fastpix.c  native.py  the slow steps of the decoding, in C (optional)
   campaign/               drives a night: drivers, night runner, FMDT, checks, status
     clipenc/ffmpeg        encodes the clips of FMDT aside, so that FMDT does not wait
+    keepkey.py            the trial key of the keeper: the one night that is given a keeper, for now
   machine/                the computer: network, audio, time source, processor, power
   catalog/                MeteorLink Catalog: index, site, accounts, proposals, runner
 static/                   the browser side, served as it is (no build step)

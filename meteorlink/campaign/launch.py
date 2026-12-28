@@ -14,7 +14,7 @@ import tempfile
 import threading
 import time
 
-from meteorlink.campaign import camnames, drivers, nightctl, nightrun, presets
+from meteorlink.campaign import camnames, drivers, keepkey, nightctl, nightrun, presets
 from meteorlink.campaign.camera import stop_preview
 from meteorlink.core import CFG, SHARE_DIR, STATE_DIR, iso
 from meteorlink.campaign.disks import campaign_nights, config_path, custom_out, default_folder, folders, night_dir, refusal, write_folder
@@ -207,6 +207,12 @@ def plan_of(p):
             "simulated": bool(cam.get("simulated", m["simulated"])), "restart_after_reboot": bool(p.get("restart_after_reboot")),
             "fmdt": fm, "rate_gb_h": drivers.rate_gb_h(d, settings, cam)}
     plan.update(rec)
+    try:   # a keeper in witness mode: only for the night a trial key names (never in the way of a night)
+        keep, why = keepkey.for_plan(plan)
+    except Exception as e:   # noqa: BLE001
+        keep, why = None, "the trial key of the keeper could not be looked at (%s: %s)" % (type(e).__name__, e)
+    if keep or why:
+        plan["keep"] = keep or {"mode": "full", "why": why}
     if campaign:
         plan["campaign"] = campaign   # written in night.json (layout 3): what the night is part of
     return plan, None

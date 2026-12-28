@@ -94,6 +94,9 @@ SIGNAL_AFTER_S = 5         # SIGUSR1 to a driver only once it has lived this lon
 STOP_KILL_S = 240          # a driver still there this long after SIGTERM is killed (a camera stuck on USB)
 PACK_SAID_S = 120           # at its end the runner waits this long for the packing it hands over to say that it writes
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # the copy of MeteorLink
+KEEPER = os.path.join(ROOT, "tools/keeper.py")   # the keeper of a launch, witness mode (recording/keeper.py)
+KEEPER_LAST_S = 1800       # the last turn of a keeper, handed over at the end of a launch, gives up after that long
+KEEPER_RETRY_S = (30, 60, 120, 300, 600)   # a keeper that ended is started again after these delays, then no more
 LOGZ = os.path.join(ROOT, "tools/logz.py")   # packs the per-frame logs of a run of FMDT (docs/fmdt-log-format.md)
 TICK_S = 0.5
 EXIT_OK, EXIT_REFUSED, EXIT_FAILED = 0, 1, 2   # of a driver (contract 1)
@@ -380,6 +383,9 @@ class Runner:
         self.log_f = None
         self.pack_queue = []       # runs of FMDT ended, whose per-frame logs are to be packed (fmdt/live/<run>/frame_logs.logz)
         self.packer = None         # the packing running (one at a time, at a low priority), and its run
+        self.keeper = None         # the keeper of this launch (witness mode: it removes nothing), when a trial key asks for one
+        self.keeper_tries, self.keeper_next, self.keeper_off = 0, None, None   # its restarts; when the next; why none any more
+        self.keeper_cmd, self.keeper_busy = None, 0   # its command, once it was started; how often the folder had another keeper
         self.packing = None
         self.launch_rec = None     # the record of this launch (recording/launches.py); None: it could not be written
         self.launch_said = False   # ... that it cannot be completed was said
@@ -938,7 +944,7 @@ class Runner:
             if cpus == self.cpus or self.cpus is None and not cores.claims(self.state_dir):
                 return
             self.cpus = cpus
-            cores.move([os.getpid()] + [p.pid for p in (self.fmdt, self.gps, self.packer) if p is not None], cpus)
+            cores.move([os.getpid()] + [p.pid for p in (self.fmdt, self.gps, self.packer, self.keeper) if p is not None], cpus)
             if self.driver is not None:
                 cores.move(cores.session(self.driver.pid), cpus, but=self.core)
         except (OSError, ValueError) as e:
@@ -1135,6 +1141,7 @@ class Runner:
             raise
         self.driver_t0 = time.monotonic()   # its own process group: killed whole (a wrapper and its program)
         self.note_launch(driver={"pid": self.driver.pid, "sid": self.driver.pid})   # (a session of its own: its number)
+        self.keeper_tries, self.keeper_next, self.keeper_off = 0, time.monotonic(), None   # (started by tend_keeper)
 
     def start_fmdt(self, out, launch, fifo):
         fm = self.plan["fmdt"]
@@ -1270,6 +1277,127 @@ class Runner:
         except OSError as e:
             self.say("(WW) per-frame logs of FMDT run %s not packed: %s" % (self.packing, e))
             self.packer = self.packing = None
+
+    # --- the keeper of the launch (witness mode) ---------------------------------------------------------------------
+    # A program of its own (tools/keeper.py), at a low priority, when the plan asks for one (a trial key:
+    # campaign/keepkey.py). It writes the events of the launch and removes nothing. NOTHING here may stop the night:
+    # every step is inside a try, a keeper that ends is started again a few times and then left, and nobody waits
+    # for it while the driver records.
+    def tend_keeper(self, out):
+        try:
+            self._tend_keeper(out)
+        except Exception as e:   # noqa: BLE001 (never in the way of the night)
+            if self.keeper_off is None:
+                self.keeper_off = "an error of the night runner (%s: %s)" % (type(e).__name__, e)
+                self.say("(WW) keeper: %s: no keeper for this launch any more; the night records all the same" % self.keeper_off)
+
+    def _tend_keeper(self, out):
+        if self.keeper is not None:
+            rc = self.keeper.poll()
+            if rc is None:
+                return
+            self.keeper = None
+            if rc == 4 and self.keeper_busy < 60:   # another keeper works in this folder (the last turn of the launch before):
+                self.keeper_busy += 1               # not a failure; asked again every minute, for an hour
+                self.keeper_tries -= 1
+                self.keeper_next = time.monotonic() + 60
+                if self.keeper_busy == 1:
+                    self.say("(II) keeper: another keeper works in this folder (the last turn of a launch before): asked again every minute")
+                self.save(keeper=self.keeper_state())
+                return
+            if rc in (0, 3):   # 0: its launch is over; 3: nothing is written here (read only, not the folder of a camera)
+                self.keeper_off = "it ended (exit code %d)" % rc
+                self.keeper_next = None
+                if rc:
+                    self.say("(WW) keeper: it refuses this folder (exit code 3): no keeper for this launch")
+            elif self.keeper_tries > len(KEEPER_RETRY_S):
+                self.keeper_off, self.keeper_next = "it ended %d times (last exit code %s)" % (self.keeper_tries, rc), None
+                self.say("(WW) keeper: %s: not started again; the night records all the same. By hand, later: "
+                         "python3 tools/keeper.py '%s' --launch %s" % (self.keeper_off, out, (self.launch_rec or {}).get("n")))
+            else:
+                wait = KEEPER_RETRY_S[self.keeper_tries - 1]
+                self.keeper_next = time.monotonic() + wait
+                self.say("(WW) keeper: it ended (exit code %s): started again in %d s; the night records all the same" % (rc, wait))
+            self.save(keeper=self.keeper_state())
+        keep = self.plan.get("keep") or {}
+        if keep.get("mode") != "witness" and keep.get("why") and self.keeper_next is not None:   # a key that was refused: said once
+            self.keeper_next = None
+            self.say("(WW) keeper: %s" % keep["why"])
+        if (self.keeper_next is None or self.keeper_off or keep.get("mode") != "witness" or self.launch_rec is None
+                or time.monotonic() < self.keeper_next or self.driver is None or self.driver.poll() is not None):
+            return
+        self.keeper_next = None
+        # the key is read again (gone, or naming another place: no keeper). No disk is asked anything here, where a
+        # disk that hangs would hang the night: the keeper itself refuses a folder that is read only (exit code 3)
+        from meteorlink.campaign import keepkey
+        now, why = keepkey.names(self.plan)
+        if now is None or not os.path.isfile(KEEPER):
+            self.keeper_off = why or ("the trial key does not name this night any more" if os.path.isfile(KEEPER) else "tools/keeper.py is not there")
+            self.say("(WW) keeper: %s: no keeper for this launch" % self.keeper_off)
+            self.save(keeper=self.keeper_state())
+            return
+        nice = ["nice", "-n", "15"] if shutil.which("nice") else []
+        self.keeper_cmd = [sys.executable, "-B", KEEPER, out, "--launch", str(self.launch_rec["n"]), "--boot", str(self.launch_rec.get("boot_id") or ""),
+                           "--margin", "%g" % now["margin_s"], "--hole", "%g" % now["hole_s"], "--buffer", "%g" % now["buffer_s"]]
+        self.keeper_tries += 1
+        self.keeper = subprocess.Popen(nice + self.keeper_cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=self.log_f or subprocess.DEVNULL,
+                                       cwd=ROOT, env=dict(os.environ, **self.folders_env()))
+        self.say("(II) keeper started (witness mode: it writes the events of this launch and removes nothing), pid %d" % self.keeper.pid)
+        self.save(keeper=self.keeper_state())
+
+    def keeper_state(self):
+        k = self.keeper
+        return {"mode": "witness", "pid": k.pid if k is not None and k.poll() is None else None, "starts": self.keeper_tries,
+                "off": self.keeper_off}
+
+    def end_keeper(self, out, quick):
+        """At the end of the launch. The runner never waits for the keeper (the status of the night, and a night that
+        is tried again, do not wait): the keeper of the launch is stopped (what it wrote is whole), and its last turn,
+        which writes the events the end of the launch settled, is handed to a process that outlives this one (a
+        transient systemd unit when this runs in one, else a session of its own), as the packing of the logs is. It
+        ends by itself. quick: the machine shuts down, nothing is handed over."""
+        try:
+            k, self.keeper, self.keeper_next = self.keeper, None, None
+            if k is not None and k.poll() is None:
+                k.terminate()
+                try:
+                    k.wait(5)
+                except subprocess.TimeoutExpired:
+                    k.kill()
+            n = (self.launch_rec or {}).get("n")
+            cmd = self.keeper_cmd and self.keeper_cmd + ["--give-up", str(KEEPER_LAST_S)]   # (never there for ever, with the lock)
+            if cmd is None or (self.keeper_off and k is None):   # never started, or given up: nothing to finish
+                return
+            by_hand = "python3 tools/keeper.py '%s' --launch %s" % (out, n)
+            self.keeper_off = "the launch is over"
+            self.save(keeper=self.keeper_state())
+            if quick:
+                self.say("(WW) keeper: stopped with the machine, its last events are not written. By hand: " + by_hand)
+                return
+            log = os.path.join(out, "acquisition", "night_runner.log")
+            if os.environ.get("INVOCATION_ID") and shutil.which("systemd-run"):   # this runner is a systemd unit
+                unit = "meteorlink-keep-%s%s" % (self.rid + "-" if self.rid else "", self.run.get("launch") or utc_tag())
+                more = [x for kk, v in self.unit_env().items() for x in ("-E", "%s=%s" % (kk, v))]
+                busy = cores.claims(self.state_dir)   # another camera still records on a core of its own
+                stay = ["-p", "CPUAffinity=" + " ".join(map(str, sorted(cores.others(self.state_dir))))] if busy else []
+                r = subprocess.run(["systemd-run", "--user", "--collect", "--quiet", "--unit", unit, *stay, "-p", "Nice=15",
+                                    "-p", "IOSchedulingClass=idle", "-E", "MLKEEP_LOG=" + log, *more, "--",
+                                    "/bin/sh", "-c", 'exec "$@" >> "$MLKEEP_LOG" 2>&1', "sh"] + cmd,
+                                   capture_output=True, text=True, timeout=10)   # (the status of the night waits for it)
+                if r.returncode == 0:
+                    self.say("(II) keeper: its last turn is done by the unit %s" % unit)
+                else:
+                    self.say("(WW) keeper: its last events are not written (systemd-run: %s). By hand: %s"
+                             % (r.stderr.strip()[-200:] or r.returncode, by_hand))
+                return
+            with open(log, "ab") as lf:
+                subprocess.Popen((["nice", "-n", "15"] if shutil.which("nice") else []) + cmd, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=lf, cwd=ROOT, start_new_session=True,
+                                 env=dict(os.environ, **self.folders_env()))
+            self.say("(II) keeper: its last turn is done by a process of its own")
+        except Exception as e:   # noqa: BLE001 (never in the way of the end of the night)
+            self.say("(WW) keeper: its last events may not be written (%s). By hand: python3 tools/keeper.py '%s' --launch %s"
+                     % (e, out, (self.launch_rec or {}).get("n")))
 
     def hand_over_packing(self, out):
         """At the end of the night: the packing running and the runs not packed yet, in a process that outlives this
@@ -1596,6 +1724,7 @@ class Runner:
             if fifo:
                 self.tend_fmdt(out, launch, fifo, now)
                 self.tend_pack(out)
+            self.tend_keeper(out)
             self.tend_time_log(out, launch)
             self.tend_cores(now)
             if now - last_save >= 5:
@@ -1705,6 +1834,7 @@ class Runner:
                 pass
         stop = read_json(self.f["stop"], {}) or {}
         stop_asked = stop.get("plan_id") == self.plan["plan_id"]
+        self.end_keeper(out, quick=self.term and not stop_asked)   # (a shutdown: it is not waited for)
         asked = stop_asked and (by_us or rc == EXIT_OK)   # a stop after a failure of the driver hides nothing
         if asked and self.ended and not stop.get("force"):   # asked while the night ended at its end time (noted by
             asked = False                                    # Campaign without a signal): it ended by its end time

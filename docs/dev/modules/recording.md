@@ -376,6 +376,18 @@ learns which folders of this machine are read only). It follows one launch while
    followed, a log still to come or a run that gets killed (its last 2 s count as not examined) can reach is not
    settled.
 
+The night runner starts it for a launch only when a **trial key** names the night (`campaign/keepkey.py`: a file
+`keeper_trial.json` next to the configuration of Campaign, written by hand, naming one camera and one folder of nights;
+refused where the folder is read only, without detection, or when the driver does not say it announces its segments
+and follows the runs of FMDT). The key is asked when the plan of the night is made and again each time the keeper is
+started. The runner never waits for the keeper while the driver records, and nothing of it can stop the night: a
+keeper that ends is started again after 30 s, 1, 2, 5 and 10 minutes, then left. While the driver records the runner
+reads the key and asks no disk anything (a disk that hangs must not hang the night). At the end of the launch the
+runner does not wait either: it stops the keeper and hands its last turn, which writes the events the end settled, to
+a process that outlives it (a transient systemd unit, or a session of its own), as it does for the packing of the
+logs. That last turn gives up after 30 minutes if the launch is still not over. A keeper that finds
+another one at work in the folder (exit code 4) is asked again every minute, without counting as a failure.
+
 Nothing that counts is in memory only: a keeper that starts again reads the folder again and finds the events already
 written. One keeper per camera (`flock` on `events/keeper.lock`). The lines of the journal: `keeper` (`started`,
 `ended`), `event`, `event_failed`, `event_wrong`, `leftover_removed`, `segment` with `left_alone` or `would_remove`,

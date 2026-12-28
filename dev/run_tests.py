@@ -29,7 +29,7 @@ ROOT = os.path.dirname(HERE)
 # The long suites: more than half a minute each, most of it spent waiting (a night that runs, timeouts, a clock).
 # They are run with --full, before a push, and when what they check is changed: the night runner, the drivers,
 # the schedule, the installer. Everything else is the short set, run at each change.
-LONG = ("test_nightrun.py", "test_drivers.py", "test_schedule.py", "test_twilight.py", "test_soak.py", "test_install.sh")
+LONG = ("test_nightrun.py", "test_keeper_night.py", "test_drivers.py", "test_schedule.py", "test_twilight.py", "test_soak.py", "test_install.sh")
 
 PYFLAKES = ("campaign.py", "catalog.py", "nightrun.py", "tools", "meteorlink", "drivers", "dev")
 say_lock = threading.Lock()

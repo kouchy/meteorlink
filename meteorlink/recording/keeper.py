@@ -822,6 +822,7 @@ def main(argv=None):
     ap.add_argument("--once", action="store_true", help="one turn, then end")
     ap.add_argument("--boot", help="the boot of the machine, as the night runner notes it (to tell that a driver is over)")
     ap.add_argument("--grace", type=float, default=GRACE_S, help=argparse.SUPPRESS)
+    ap.add_argument("--give-up", type=float, default=0, help="end after that many seconds if the launch is still not over (default: never)")
     a = ap.parse_args(argv)
     say = lambda text: (sys.stderr.write("[%s] keeper: %s\n" % (iso(), text)), sys.stderr.flush())
     for v in (a.margin, a.hole, a.buffer, a.every):
@@ -859,7 +860,7 @@ def main(argv=None):
         print(json.dumps(got))
         return rc
 
-    bad, lost, tries = 0, None, 0
+    bad, lost, tries, t0 = 0, None, 0, time.monotonic()
     while True:
         try:
             got = k.step()
@@ -887,4 +888,7 @@ def main(argv=None):
                 return end(got, 1)
         else:
             lost = None
+        if a.give_up and time.monotonic() - t0 > a.give_up:
+            say("the launch is still not over after %g s: the keeper gives up" % a.give_up)
+            return end(got, 1)
         time.sleep(max(0.2, a.every))
