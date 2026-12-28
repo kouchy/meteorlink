@@ -169,6 +169,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- **Logs on a phone: the table of the services and the log scroll sideways.** The services were shown as cards and
+  the lines of a log were folded to the width of the screen, which made both hard to read. The table stays a table
+  and a log keeps its lines; each one scrolls in its own frame.
 - **Viewer on a phone**: a layout of its own, upright and on its side. Upright, the image and the playback bar
   stay at the top of the screen while the timeline, the labels and the list scroll under them; each bar is one
   line, and the card of a label is one column. On its side, the image is on the left, as high as the screen, and

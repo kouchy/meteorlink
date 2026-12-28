@@ -9,7 +9,7 @@
 const PH = {mq: null, t: null, press: null, tip: null, hide: null};
 // lists and grids that scroll in their frame instead; the table of a bubble (.pop: timings of an image, what the USB
 // devices ask) stays a table: it is small, and written again each second, which made it jump between the two shapes
-const KEEP = '#r_list, .setsnd, .tile table, .pop table, [style*="table-layout"], .nostack';
+const KEEP = '#r_list, #logUnits, .setsnd, .tile table, .pop table, [style*="table-layout"], .nostack';
 const CONTROL = 'button, a, input, select, textarea, label, summary, [role=button], canvas';
 
 function label() {   // gives the cells the title of their column

@@ -71,9 +71,12 @@
   table.stack td[data-th]::before { content: attr(data-th); display: block; color: var(--text-muted); font: 600 var(--fs-xs) var(--font);
     letter-spacing: .06em; text-transform: uppercase; }
   table.stack td[data-th=""]::before { content: none; }
-  #logUnitsSortL { display: flex; margin-bottom: var(--sp-2); }   /* the services as cards: sorted from a list */
+  /* the services stay a table, which scrolls sideways in its frame: a line each, read across */
+  #logUnits td, #logUnits th { white-space: nowrap; }
   table.stack tr.warn, table.stack tr.error { padding-inline: var(--sp-2); border-radius: var(--r-sm); }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  /* a log is read line by line: its lines are not folded, the box scrolls sideways */
+  #logOut { white-space: pre; overflow-wrap: normal; overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .two { grid-template-columns: 1fr; }
   td, th { padding: var(--sp-1) var(--sp-2); }
 

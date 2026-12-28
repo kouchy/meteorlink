@@ -94,6 +94,6 @@ h3.pathsH .sub { font-size: var(--fs-sm); font-weight: 400; color: var(--text-mu
 #logUnits th[aria-sort=descending] .dir::after { content: '▼'; }
 #logUnitsShow { align-items: center; gap: var(--sp-2) var(--sp-4); margin-bottom: var(--sp-2); }
 #logUnitsShow label.cb { font-size: var(--fs-sm); }
-#logUnitsSortL { display: none; }   /* (the heads sort; on a phone there is none: phone.css) */
+#logUnitsSortL { display: none; }   /* (the heads sort, on a phone too: the list is not shown) */
 #logUnits tr.unitrow { cursor: pointer; }
 #logUnits tr.unitrow.sel td { background: var(--accent-bg); }

@@ -224,8 +224,8 @@ the files the system keeps in memory. A memory that grows night after night is w
 Above the table, a box per state (*active (running)*, *active (exited)*, *inactive (dead)*, *failed*...) shows or
 hides the services in it, with their number; the title of the section says how many are not shown, and still counts
 the failed ones. **Click the head of a column** to sort by it: once one way, once more the other way, a third time
-the order of the list again (on a phone, the **Sort by** list). Sorted by CPU or memory, the lines stay where they are
-while the pointer is on them. The browser remembers both choices.
+the order of the list again. Sorted by CPU or memory, the lines stay where they are
+while the pointer is on them. The browser remembers both choices. On a phone the table and the log scroll sideways, each in its own frame.
 
 **Click a service** to read its journal in place of the log (not that of the network, which names the Wi-Fi networks
 around); *scheduler
