@@ -12,7 +12,15 @@ layout.Paths says where each file is) holds:
   fmdt/live/fmdt_index.csv  FMDT_Session,FMDT_Frame,Frame_Index,... (a header line per acquisition process)
   fmdt/meteor_clips/<launch>_run<N>_meteor_<mid>_track_<tid>.mp4   clips, written during the night
 
-Global frame number g: the frames of all segments, end to end, in time order. Standard library only.
+Global frame number g: the frames of all segments, end to end. The segments a launch of the night runner is proven
+to have written (its record acquisition/launch_<n>.json, launches.py) come launch after launch, each in the order
+of its Frame_Index, whatever the clock said when they were named; the others in the order of their names, as every
+night recorded before the records. A segment whose images were removed and that the register of the night names
+(events/removed.jsonl, removed.py) keeps its place and its numbers: its frames are "not kept" (NotKept).
+
+The numbers are given for one state of the folder. They stand as long as segments only come after the ones that
+are there: Index.gen() names the numbers a reader saw, Index.holds() says whether they still stand (a segment that
+came before others, went away without the register, or lost frames: they do not). Standard library only.
 """
 
 import array
@@ -20,6 +28,7 @@ import bisect
 import collections
 import datetime as dt
 import hashlib
+import itertools
 import json
 import operator
 import os
@@ -28,8 +37,10 @@ import threading
 import time
 
 from meteorlink.recording import host
+from meteorlink.recording import launches as records
 from meteorlink.recording import layout
 from meteorlink.recording import logz
+from meteorlink.recording import removed
 from meteorlink.recording import segz
 
 SEG_RE = re.compile(r"seg_(\d{8})_(\d{6})\.(\d+)\.binz?$")
@@ -72,26 +83,101 @@ def read_json(p):
         return {}
 
 
+class NotKept(ValueError):
+    """A frame that was recorded and whose image is not in the folder any more: its segment is in the register of
+    the segments removed (events/removed.jsonl). Its number, its time and its Frame_Index are still known."""
+
+
 class Segment:
-    __slots__ = ("path", "utc0", "size", "fb", "n", "w", "h", "fmt", "fps", "first_fi", "fis", "uts", "csv_size", "csv_t", "csv_pos")
+    """One segment of a night. gone: its images were removed (the register of the night says how many it held), its
+    .csv is read as before. launch: the number of the launch that is proven to have written it, else None."""
+    __slots__ = ("path", "stem", "utc0", "size", "fb", "n", "w", "h", "fmt", "fps", "first_fi", "fis", "uts", "csv_size", "csv_t",
+                 "csv_pos", "gone", "launch")
 
     def __init__(self, path, utc0):
-        self.path, self.utc0 = path, utc0
+        self.path, self.utc0, self.stem = path, utc0, segz.stem(path)
         self.size, self.fb, self.n, self.first_fi = -1, 0, 0, None
         self.fis, self.uts, self.csv_size, self.csv_t, self.csv_pos = None, None, -1, 0.0, 0
+        self.gone, self.launch = False, None
 
 
-def _by_stem(night):
-    """(segs, {stem: the indexes in segs of the segments of that name, in order}) of a night, kept until its segments are
-    listed again. The page asks for the labels of a night at every refresh: looking for the segment of each label through
-    the whole list took 0.2 s for a night of 335 segments and 269 labels on a small machine, during which no image left."""
-    memo = getattr(night, "_stems", None)
-    if memo is None or memo[0] is not night.segs:
-        segs, by = night.segs, {}
-        for i, s in enumerate(segs):
-            by.setdefault(segz.stem(s.path), []).append(i)
-        memo = night._stems = (segs, by)
-    return memo
+GEN_RE = re.compile(r"(\d{1,7})\.([0-9a-f]{1,16})\.(\d{1,12})")
+_EPOCH = itertools.count(1)   # Index.epoch: a number no other state of any night of this process has
+
+
+class Index:
+    """The segments of a night and the number of the first frame of each: one state of the folder, published whole
+    (Night.idx) and never changed afterwards, so that who takes it once reads segments, numbers and total that go
+    together. (The segments themselves are shared: the one being written grows in place.)
+
+    epoch: the same from one Index of a night to the next as long as no frame changed its number (segments came
+    after the others, the last one grew); what is kept with numbers in it (tracks placed on the timeline) is kept
+    for an epoch. It is a number of this process. gen() is its like for another process or another start of this
+    one: text that names the numbers of this state, and holds(text) says whether they still stand here."""
+    __slots__ = ("segs", "starts", "total", "epoch", "last_n", "_chain", "_stems", "_times")
+
+    def __init__(self, segs, starts, total, epoch):
+        self.segs, self.starts, self.total, self.epoch = segs, starts, total, epoch
+        self.last_n = segs[-1].n if segs else 0   # (the frames of its last segment when it was published)
+        self._chain, self._stems, self._times = None, None, None
+
+    def grown(self, total):
+        """This state with more frames in its last segment: the same segments, the same numbers."""
+        idx = Index(self.segs, self.starts, total, self.epoch)
+        idx._chain, idx._stems, idx._times = self._chain, self._stems, self._times
+        return idx
+
+    def by_time(self):
+        """[(start time, place in segs)] of the segments, by time, made once."""
+        t = self._times
+        if t is None:
+            t = self._times = sorted((s.utc0, i) for i, s in enumerate(self.segs))
+        return t
+
+    def by_stem(self):
+        """{stem: the places in segs of the segments of that name}, made once. The page asks for the labels of a night
+        at every refresh: looking for the segment of each label through the whole list took 0.2 s for a night of 335
+        segments and 269 labels on a small machine, during which no image left."""
+        by = self._stems
+        if by is None:
+            by = {}
+            for i, s in enumerate(self.segs):
+                by.setdefault(_stem(s), []).append(i)
+            self._stems = by
+        return by
+
+    def chain(self):
+        """One short digest per segment: of the names and first frame numbers of all the segments up to it."""
+        c = self._chain
+        if c is None:
+            h, c = hashlib.blake2b(digest_size=6), []
+            for s, g in zip(self.segs, self.starts):
+                h.update(("%s %d\n" % (_stem(s), g)).encode(errors="replace"))
+                c.append(h.hexdigest())
+            self._chain = c
+        return c
+
+    def gen(self):
+        """What names the numbers of the frames of this state: how many segments, the digest of their names and
+        first numbers, how many frames. Given to who reads numbers (the page), asked back with what it writes."""
+        c = self.chain()
+        return "%d.%s.%d" % (len(c), c[-1] if c else "0", self.total)
+
+    def holds(self, gen):
+        """Whether every frame numbered in the state `gen` names has the same number here: its segments are the
+        first ones of this state, at the same numbers, and none of its frames is missing. Segments that came after
+        them, and frames added to the last one, change nothing."""
+        m = GEN_RE.fullmatch(gen) if isinstance(gen, str) else None
+        if not m:
+            return False
+        k, total, c = int(m.group(1)), int(m.group(3)), self.chain()
+        if k > len(c) or m.group(2) != (c[k - 1] if k else "0"):
+            return False
+        return total <= (self.starts[k] if k < len(c) else self.total)   # (where its last segment ends now)
+
+
+def _stem(s):
+    return getattr(s, "stem", None) or segz.stem(s.path)
 
 
 def session_info(j):
@@ -110,18 +196,45 @@ WATCH_MAX = 8    # ... and the most segments, besides the last two, a short look
 
 
 class Night:
-    """Index of one night folder; refreshed cheaply (only the last segment grows)."""
+    """Index of one night folder; refreshed cheaply (only the last segment grows).
+
+    idx: its segments and their numbers as they are now (Index), replaced whole at each change. segs, starts, total
+    read it: who needs two of them for one answer takes idx once (look()), or the two may be of two states."""
 
     def __init__(self, folder):
         self.folder = folder
         self.lock = threading.Lock()
-        self.segs, self.starts, self.total, self.t = [], [], 0, 0.0
+        self.idx, self.t = Index([], [], 0, next(_EPOCH)), 0.0
         self.whole_t, self.known = 0.0, None   # the last whole look, and the dates of the folders it can be told by
         self.watch = ()                        # (path, size) of the segments a short look asks the size of, besides the last two
         self.sessions = []  # (utc, info)
         self.session_files = None   # the session files at the last refresh: {path: its content when it was read}
         self.paths = layout.Paths(folder)
         self.fidx = FmdtIndex(self.paths.fmdt_index)
+        self.recs = None            # the records of the launches of the folder (launches.Launches), read at each whole look
+        self.removed = ({}, None)   # the register of the segments removed: what it says, and what it was when it was read
+
+    segs = property(lambda self: self.idx.segs)
+    starts = property(lambda self: self.idx.starts)
+    total = property(lambda self: self.idx.total)
+
+    def look(self, max_age=1.0):
+        """The segments of the night and their numbers as they are now, as one object (refresh(), then idx)."""
+        self.refresh(max_age=max_age)
+        return self.idx
+
+    def _publish(self, segs, starts, total):
+        """The state of the night after a look (the lock is held). The epoch stays when no frame changed its number:
+        every segment of before is where it was, at the same number, and no frame is missing."""
+        old = self.idx
+        n = len(old.segs)
+        keep = total >= old.total and len(segs) >= n and starts[:n] == old.starts \
+            and all(_stem(a) == _stem(b) for a, b in zip(old.segs, segs)) and (not n or segs[n - 1].n >= old.last_n)
+        if keep and len(segs) == n and all(map(operator.is_, segs, old.segs)):   # the same segments: the same lists
+            if total != old.total:
+                self.idx = old.grown(total)
+            return
+        self.idx = Index(segs, starts, total, old.epoch if keep else next(_EPOCH))
 
     def _paths(self):
         """The folders of the night, looked at again: a night that starts gets its folders of layout 2 then."""
@@ -131,9 +244,11 @@ class Night:
                 self.fidx = FmdtIndex(self.paths.fmdt_index)
         return self.paths
 
-    def _sessions(self):   # [(utc, session_info)] of the session files of the night, in time order
+    def _sessions(self, names=None):
+        """[(utc, session_info)] of the session files of the night, in time order. names: what its acquisition folder
+        holds, when it was just listed."""
         out, files = [], {}
-        for p in self._paths().sessions():
+        for p in self._paths().sessions(names):
             m = SESSION_RE.search(p)
             if not m:
                 files[p] = None
@@ -157,18 +272,90 @@ class Night:
     def _frames(s, size):
         return segz.frame_count(s.path) if segz.is_compressed(s.path) else (size // s.fb if s.fb else 0)
 
+    def _session_of(self, s):
+        """The image of a segment: what the acquisition start that wrote it says (the last one before its name)."""
+        info = self.sessions[0][1]
+        for t0, inf in self.sessions:
+            if t0 <= s.utc0 + 5:
+                info = inf
+        s.fb, s.w, s.h, s.fmt, s.fps = info["fb"], info["w"], info["h"], info["fmt"], info["fps"]
+
+    def _removed(self):
+        """What the register of the segments removed says now ({stem: its line}, removed.py), read again when the
+        file changed. A register that cannot be read: what it said the last time (nothing, when it was never read)."""
+        path = self.paths.removed
+        try:
+            st = os.stat(path)
+            sig = (st.st_mtime_ns, st.st_size)
+        except FileNotFoundError:
+            self.removed = ({}, None)
+            return {}
+        except OSError:
+            return self.removed[0]
+        if sig != self.removed[1]:
+            try:
+                self.removed = (removed.read(path), sig)
+            except OSError:
+                pass
+        return self.removed[0]
+
+    def _owners(self, names):
+        """{stem: (the number of its launch, its first Frame_Index)} of the segments a launch is proven to have
+        written (launches.py); {} for a night without records, and when they cannot be read. names: what the
+        acquisition folder holds (None: it could not be listed)."""
+        acq = self.paths.acquisition
+        try:
+            if self.recs is None or self.recs.acq != acq:
+                self.recs = records.Launches(acq)
+            return self.recs.refresh([] if names is None else names).by_name
+        except (OSError, ValueError):
+            return {}
+
+    def _ordered(self, segs, gone, names):
+        """The segments in the order of their frames: those of a launch that is proven to have written them, launch
+        after launch and in the order of their Frame_Index (a clock put back between two starts, or during one, gives
+        an older name to a newer segment); the others by name, each before the first of the former whose name comes
+        after its own. A night without records: by name. gone: what the register says of the segments removed (the
+        launch and the first Frame_Index it wrote stand for a record that is not proven any more)."""
+        own, a, b = self._owners(names), [], []
+        for s in segs:
+            o = own.get(s.stem)
+            if o is None and s.gone:
+                r = gone.get(s.stem) or {}
+                if r.get("launch") is not None and r.get("first") is not None:
+                    o = (r["launch"], r["first"])
+            s.launch = o[0] if o else None
+            if o:
+                a.append((o, s.stem, s))
+            else:
+                b.append(s)
+        b.sort(key=operator.attrgetter("stem"))
+        if not a:
+            return b
+        a.sort(key=operator.itemgetter(0, 1))
+        out, j = [], 0
+        for _, stem, s in a:
+            while j < len(b) and b[j].stem < stem:
+                out.append(b[j])
+                j += 1
+            out.append(s)
+        return out + b[j:]
+
     def _look_tail(self):
         """The last two segments looked at again: the one being written, and the one before, which may have got its
         last frames since. False when one is gone or got shorter, or when a segment that is watched changed: a whole
-        look sorts that out."""
+        look sorts that out. (A segment whose images were removed has no file to look at: it is as it was.)"""
         for path, size in self.watch:
             try:
                 if os.path.getsize(path) != size:
                     return False
             except OSError:
                 return False
-        segs, moved = self.segs, False
+        idx, moved = self.idx, False
+        segs = idx.segs
         for s in segs[-2:]:
+            if s.gone:
+                continue
             try:
                 size = os.path.getsize(s.path)
             except OSError:
@@ -180,10 +367,11 @@ class Night:
                 moved = moved or n != s.n
                 s.size, s.n = size, n
         if moved:   # (new lists: who reads the ones of before meanwhile sees them whole)
-            starts = list(self.starts)
-            if len(segs) > 1:
+            starts = idx.starts
+            if len(segs) > 1 and starts[-1] != starts[-2] + segs[-2].n:   # the one before the last grew: the last one moves
+                starts = list(starts)
                 starts[-1] = starts[-2] + segs[-2].n
-            self.starts, self.total = starts, starts[-1] + segs[-1].n
+            self._publish(segs, starts, starts[-1] + segs[-1].n)
         return True
 
     def refresh(self, max_age=1.0):
@@ -198,24 +386,35 @@ class Night:
         stepped back) are watched, their size is asked too, and a change of one makes the look whole; more than
         WATCH_MAX of them, and every look is whole. A whole look is made anyway every WHOLE_S seconds (a segment that
         starts to grow again, a session file written again in place), and always with max_age=0: who asks for the
-        night as it is now gets all of it."""
+        night as it is now gets all of it.
+
+        A whole look also reads the records of the launches (the order of the segments) and the register of the
+        segments removed (those that keep their numbers without their images): a record is a file added to the
+        acquisition folder, and a segment is announced, and removed, by a change of the recording folder."""
         with self.lock:
             now = time.time()
-            if 0 <= now - self.t < max_age and self.segs:   # (a clock that stepped back: looked at again)
+            if 0 <= now - self.t < max_age and self.idx.segs:   # (a clock that stepped back: looked at again)
                 return
-            if max_age > 0 and self.segs and self.known is not None and 0 <= now - self.whole_t < WHOLE_S \
+            if max_age > 0 and self.idx.segs and self.known is not None and 0 <= now - self.whole_t < WHOLE_S \
                     and self._dirs() == self.known and self._look_tail():
                 self.t = now
                 return
             self._paths()
             dirs = self._dirs()   # (before the folders are listed: what comes after changes them)
             self.whole_t, self.known = now, None
-            self.sessions = self._sessions()
+            try:   # listed once: the session files, and the records of the launches
+                names = os.listdir(self.paths.acquisition)
+            except OSError:
+                names = None
+            self.sessions = self._sessions([] if names is None else names)
             if not self.sessions:
-                self.segs, self.starts, self.total, self.t = [], [], 0, time.time()
+                self._publish([], [], 0)
+                self.t = time.time()
                 return
-            known = {s.path: s for s in self.segs}
+            known = {s.path: s for s in self.idx.segs if not s.gone}
+            was_gone = {s.stem: s for s in self.idx.segs if s.gone}
             segs, gone, watch = [], False, []   # watch: the segments whose size changed (one without a frame is new at each look)
+            here = set()   # the names that have a file, whatever it holds
             for p in segz.list_segments(self.paths.recording):   # .bin or .binz, the raw one when both exist
                 m = SEG_RE.search(p)
                 if not m:
@@ -223,24 +422,43 @@ class Night:
                 s = known.get(p) or Segment(p, ts(*m.groups()))
                 try:
                     size = os.path.getsize(p)
-                except OSError:
-                    gone = True
-                    continue
+                except OSError:   # gone since the folder was listed
+                    try:   # (the raw file of a segment compressed, removed just now: its .binz is the segment)
+                        p = p + "z" if p.endswith(".bin") else p
+                        size = os.path.getsize(p)
+                        s = known.get(p) or Segment(p, ts(*m.groups()))
+                    except OSError:   # what the register says of it counts
+                        gone = True
+                        continue
+                here.add(s.stem)
                 if size != s.size:
                     watch.append(s)
-                    info = self.sessions[0][1]
-                    for t0, inf in self.sessions:  # the acquisition start that wrote this segment
-                        if t0 <= s.utc0 + 5:
-                            info = inf
-                    s.size, s.fb, s.w, s.h, s.fmt, s.fps = size, info["fb"], info["w"], info["h"], info["fmt"], info["fps"]
+                    self._session_of(s)   # the acquisition start that wrote this segment
+                    s.size = size
                     s.n = self._frames(s, size)
                 if s.n:
                     segs.append(s)
+            said = self._removed()
+            for stem, r in said.items():   # removed, and numbered as before; a file that is here is read, whatever the register says
+                if stem in here:
+                    continue
+                s = was_gone.get(stem)
+                if s is None or s.n != r["frames"]:
+                    m = SEG_RE.search(r["segment"])
+                    try:
+                        s = Segment(os.path.join(self.paths.recording, r["segment"]), ts(*m.groups()))
+                    except (AttributeError, ValueError):   # a name that is not the one of a segment, a date that is none
+                        continue
+                    s.gone, s.n = True, r["frames"]
+                    self._session_of(s)
+                segs.append(s)
+            segs = self._ordered(segs, said, names)
             starts, g = [], 0
             for s in segs:
                 starts.append(g)
                 g += s.n
-            self.segs, self.starts, self.total, self.t = segs, starts, g, time.time()
+            self._publish(segs, starts, g)
+            self.t = time.time()
             watch = [(s.path, s.size) for s in watch if not s.n or s not in segs[-2:]]   # (the last two are looked at anyway)
             if dirs is not None and not gone and len(watch) <= WATCH_MAX and now - max(dirs) / 1e9 > RACY_S:
                 self.known, self.watch = dirs, tuple(watch)
@@ -252,29 +470,33 @@ class Night:
         was added to its folders, else its last two segments. For the live image, asked up to the frame rate of the
         camera."""
         with self.lock:
-            s = self.segs[-1] if self.segs else None
-            if s is not None:
+            idx = self.idx
+            s = idx.segs[-1] if idx.segs else None
+            if s is not None and not s.gone:
                 try:
                     size = os.path.getsize(s.path)
                     n = s.n if size == s.size else self._frames(s, size)
                 except OSError:
                     n = -1
-                if n > s.n:   # (the same Segment as in self.segs: its start does not move, the total grows)
-                    self.total += n - s.n
+                if n > s.n:   # (the same Segment as in the lists: its start does not move, the total grows)
+                    total = idx.total + n - s.n
                     s.size, s.n = size, n
+                    self.idx = idx.grown(total)
                     return
         self.refresh(max_age=full_age)
 
-    def locate(self, g):
-        self.refresh()
-        if not self.total:
+    def locate(self, g, idx=None):
+        """(place in idx.segs, segment, frame in the segment) of frame g. idx: the state the caller works on (look());
+        default: the night as it is now."""
+        idx = idx or self.look()
+        if not idx.total:
             raise ValueError("no raw frame in %s" % self.folder)
-        g = max(0, min(self.total - 1, int(g)))
-        i = bisect.bisect_right(self.starts, g) - 1
-        return i, self.segs[i], g - self.starts[i]
+        g = max(0, min(idx.total - 1, int(g)))
+        i = bisect.bisect_right(idx.starts, g) - 1
+        return i, idx.segs[i], g - idx.starts[i]
 
     def frame(self, g):
-        """(bytes, meta) of frame g."""
+        """(bytes, meta) of frame g. NotKept: a frame whose image was removed."""
         return self._frame(g, segz.read_frame)
 
     def view(self, g):
@@ -282,7 +504,11 @@ class Night:
         return self._frame(g, segz.view_frame)
 
     def _frame(self, g, read):
-        i, s, k = self.locate(g)
+        idx = self.look()
+        i, s, k = self.locate(g, idx)
+        if s.gone:
+            raise NotKept("frame %d was not kept: only the frames around the meteors of this night were (segment %s)"
+                          % (idx.starts[i] + k, os.path.basename(s.path)))
         if segz.is_compressed(s.path):
             data = read(s.path, k)
         else:
@@ -290,7 +516,7 @@ class Night:
                 f.seek(k * s.fb)
                 data = f.read(s.fb)
         utc = self.frame_utc(s, k)
-        return data, {"g": self.starts[i] + k, "w": s.w, "h": s.h, "fmt": s.fmt, "segment": os.path.basename(s.path),
+        return data, {"g": idx.starts[i] + k, "w": s.w, "h": s.h, "fmt": s.fmt, "segment": os.path.basename(s.path),
                       "frame": k, "frames": s.n, "utc": utc}
 
     # --- per-frame CSV (UTC, Frame_Index) ----------------------------------------------------------------------- #
@@ -365,13 +591,13 @@ class Night:
                 return None
         return s.first_fi
 
-    def _launch_index(self, launch_utc, next_launch_utc):
-        """[(first Frame_Index, segment number)] of the segments written by one launch (cached)."""
-        key = (launch_utc, next_launch_utc, len(self.segs), self.segs[-1].n if self.segs else 0)
+    def _launch_index(self, launch_utc, next_launch_utc, idx):
+        """[(first Frame_Index, place in idx.segs)] of the segments written by one launch (cached)."""
+        key = (launch_utc, next_launch_utc, idx.epoch, len(idx.segs), idx.segs[-1].n if idx.segs else 0)
         c = getattr(self, "_li_cache", {})
         if key not in c:
             lst = []
-            for i, s in enumerate(self.segs):
+            for i, s in enumerate(idx.segs):
                 if s.utc0 >= launch_utc - 1 and (next_launch_utc is None or s.utc0 < next_launch_utc - 1):
                     f0 = self.first_fi(s)
                     if f0 is not None:
@@ -381,58 +607,69 @@ class Night:
             self._li_cache = c
         return c[key]
 
-    def g_from_fi(self, launch_utc, next_launch_utc, fi):
-        """Global frame of the acquisition frame index fi of the launch started at launch_utc (None if not stored)."""
-        self.refresh()
-        lst = self._launch_index(launch_utc, next_launch_utc)
+    def g_from_fi(self, launch_utc, next_launch_utc, fi, idx=None):
+        """Global frame of the acquisition frame index fi of the launch started at launch_utc (None if not stored).
+        idx: the state the caller works on (every frame of one answer placed with the same numbers)."""
+        idx = idx or self.look()
+        lst = self._launch_index(launch_utc, next_launch_utc, idx)
         j = bisect.bisect_right(lst, (fi, 1 << 60)) - 1
         if j < 0:
             return None
         i = lst[j][1]
-        s = self.segs[i]
+        s = idx.segs[i]
         self._load_csv(s)
         if s.fis:
             k = bisect.bisect_left(s.fis, fi)
             if k < len(s.fis) and s.fis[k] == fi:
-                return self.starts[i] + k
+                return idx.starts[i] + k
             return None
         k = fi - (s.first_fi or 0)
-        return self.starts[i] + k if 0 <= k < s.n else None
+        return idx.starts[i] + k if 0 <= k < s.n else None
 
-    def label_g(self, seg, k, utc):
-        """The frame of the timeline of a labelled frame: its segment and index, else its time when a segment of the
-        folder holds that time, else None. A label survives .bin -> .binz; a label whose frames are not here (night
-        being copied or compressed, segments removed) has no place: it must not land on the nearest frame."""
-        self.refresh()
+    def label_g(self, seg, k, utc, idx=None):
+        """The frame of the timeline of a labelled frame: its segment and index. A label survives .bin -> .binz, and
+        the removal of the images of its segment when the register of the night names it. A label whose frames are
+        not here (night being copied or compressed, segments removed by hand) has no place, None: it must not land
+        on the nearest frame, nor on the frame another segment has at that time (the name of a segment, or of a
+        file of another kind of night, says which frames are meant; the time of a frame in a neighbour is made from
+        the frame rate, a few frames off after two minutes). Only a label that names no segment is placed by its
+        time, when a segment holds that time."""
+        idx = idx or self.look()
         try:
             k = int(k)
         except (TypeError, ValueError, OverflowError):   # missing, written wrong, infinite
             k = -1
         seg = seg if isinstance(seg, str) else ""
-        segs, by = _by_stem(self)
-        for i in by.get(segz.stem(seg), ()):
-            if 0 <= k < segs[i].n:
-                return self.starts[i] + k
+        for i in idx.by_stem().get(segz.stem(seg), ()):
+            if 0 <= k < idx.segs[i].n:
+                return idx.starts[i] + k
+        if seg:   # it names its segment, which is not here, or not that long
+            return None
         if not isinstance(utc, (int, float)) or not utc or utc != utc or utc in (float("inf"), float("-inf")):
             return None
-        for s in self.segs:
+        for s in idx.segs:
             if s.utc0 - 0.5 <= utc <= s.utc0 + s.n / (s.fps or 25.0) + 0.5:
-                return self.g_from_utc(utc)
+                return self.g_from_utc(utc, idx)
         return None
 
-    def g_from_utc(self, utc):
-        self.refresh()
-        if not self.segs:
+    def g_from_utc(self, utc, idx=None):
+        """The frame of the timeline at that time: in the segment that starts last at or before it (the first one of
+        the night for a time before every segment). By the times of the segments, whatever their order in the
+        night: the segments of a launch that started with the clock put back come after segments named later."""
+        idx = idx or self.look()
+        if not idx.segs:
             return None
-        i = max(0, bisect.bisect_right([s.utc0 for s in self.segs], utc) - 1)
-        s = self.segs[i]
+        times = idx.by_time()
+        i = times[max(0, bisect.bisect_right(times, (utc, len(idx.segs))) - 1)][1]
+        s = idx.segs[i]
         k = int((utc - s.utc0) * (s.fps or 25.0) + 1e-3)   # the exact time of a frame is that frame, not the one before (epoch floats)
-        return self.starts[i] + max(0, min(s.n - 1, k))
+        return idx.starts[i] + max(0, min(s.n - 1, k))
 
-    def bands(self):
-        """Segments as [start, frames, utc0] for the timeline."""
-        self.refresh()
-        return [[self.starts[i], s.n, round(s.utc0, 3)] for i, s in enumerate(self.segs)]
+    def bands(self, idx=None):
+        """Segments as [start, frames, utc0] for the timeline; a fourth item, 1, when the images of the segment were
+        not kept."""
+        idx = idx or self.look()
+        return [[idx.starts[i], s.n, round(s.utc0, 3)] + ([1] if s.gone else []) for i, s in enumerate(idx.segs)]
 
     def launches(self, paths=None):
         """Launch ids of the night (from the FMDT run folders), sorted, with their UTC. paths: the folders of the night
@@ -444,12 +681,12 @@ class Night:
                 out[m.group(1) + "_" + m.group(2)] = ts(m.group(1), m.group(2))
         return sorted(out.items(), key=lambda x: x[1])
 
-    def fi_range(self, launch_utc, next_launch_utc):
-        self.refresh()
-        lst = self._launch_index(launch_utc, next_launch_utc)
+    def fi_range(self, launch_utc, next_launch_utc, idx=None):
+        idx = idx or self.look()
+        lst = self._launch_index(launch_utc, next_launch_utc, idx)
         if not lst:
             return None
-        last_seg = self.segs[lst[-1][1]]
+        last_seg = idx.segs[lst[-1][1]]
         self._load_csv(last_seg)
         last = last_seg.fis[-1] if last_seg.fis else None
         return (lst[0][0], last) if last is not None else None
@@ -1175,9 +1412,10 @@ EXACT_MAX = 2000   # runs: a night has about 150
 EXACT_LOCK = threading.Lock()
 
 
-def _exact_run(night, li, launch, lutc, nxt, d, run, clip_of):
-    """Tracks of a finished FMDT run (tracks.txt), placed on the timeline. Computed once, then cached: before, the
-    ~20 000 tracks of a long night were converted point by point every 5 s (about 3 min per pass)."""
+def _exact_run(night, li, launch, lutc, nxt, d, run, clip_of, idx):
+    """Tracks of a finished FMDT run (tracks.txt), placed on the timeline (idx: the state of the night they are
+    placed on). Computed once, then cached: before, the ~20 000 tracks of a long night were converted point by point
+    every 5 s (about 3 min per pass). Kept as long as no frame of the night changes its number (idx.epoch)."""
     tp = os.path.join(d, "tracks.txt")
     try:
         size = os.path.getsize(tp)
@@ -1188,11 +1426,11 @@ def _exact_run(night, li, launch, lutc, nxt, d, run, clip_of):
     rd = run_trajectories(d)  # trajectories from the per-frame logs once ALL are known (else: begin -> end only)
     night.fidx.update()
     fa = night.fidx.data.get((li, run))
-    key = (size, lutc, nxt, li, len(fa) if fa is not None else -1, rd.next if rd else -1, id(rd))
+    key = (size, lutc, nxt, li, len(fa) if fa is not None else -1, rd.next if rd else -1, id(rd), idx.epoch)
     with EXACT_LOCK:
         c = EXACT_CACHE.get(d)
         if c and c[0] == key:
-            return c[1]   # same run state (new segments do not move the frames of a finished run)
+            return c[1]   # same run state (segments that come after the others do not move the frames of a finished run)
     tracks = parse_tracks(tp)
     if not tracks:
         return None
@@ -1200,8 +1438,8 @@ def _exact_run(night, li, launch, lutc, nxt, d, run, clip_of):
     for t in tracks:
         fb = night.fidx.fi(li, run, t["fbeg"])
         fe = night.fidx.fi(li, run, t["fend"])
-        gb = night.g_from_fi(lutc, nxt, fb) if fb is not None else None
-        ge = night.g_from_fi(lutc, nxt, fe) if fe is not None else gb
+        gb = night.g_from_fi(lutc, nxt, fb, idx) if fb is not None else None
+        ge = night.g_from_fi(lutc, nxt, fe, idx) if fe is not None else gb
         if gb is None:
             continue
         t.update(gbeg=gb, gend=ge if ge is not None else gb, launch=launch, run=run, approx=False)
@@ -1213,7 +1451,7 @@ def _exact_run(night, li, launch, lutc, nxt, d, run, clip_of):
             pts = []
             for f, x, y in src:
                 fi = night.fidx.fi(li, run, f)
-                g = night.g_from_fi(lutc, nxt, fi) if fi is not None else None
+                g = night.g_from_fi(lutc, nxt, fi, idx) if fi is not None else None
                 if g is not None:
                     pts.append([g, round(x, 1), round(y, 1)])
             if t["type"] != "meteor":
@@ -1246,20 +1484,21 @@ def progress(folder):
     return {"frac": p[0], "what": p[1]} if p and time.time() - p[2] < 30 else None
 
 
-def _place(night, li, lutc, nxt, launch, run, t):
-    """One track read from the per-frame logs of a run still going on, placed on the timeline of the night: (track,
+def _place(night, li, lutc, nxt, launch, run, t, idx):
+    """One track read from the per-frame logs of a run still going on, placed on the timeline of the night (idx: the
+    state of the night it is placed on): (track,
     whole, ended), the track being None when its first frame is not stored. whole: its end and every one of its points
     were found. ended: its end is stored, or a later frame is: what is missing then (the first frame, some points, the
     end itself) is a frame that was never stored, or one of a segment whose csv was read a moment ago; the caller
     places the track again for a few seconds, then no more. Neither: the last frames of the track are not in the
     index of FMDT or in the segments yet, it is placed again later."""
     fb, fe = night.fidx.fi(li, run, t["f0"]), night.fidx.fi(li, run, t["f1"])
-    gb = night.g_from_fi(lutc, nxt, fb) if fb is not None else None
-    ge = night.g_from_fi(lutc, nxt, fe) if fe is not None else gb
+    gb = night.g_from_fi(lutc, nxt, fb, idx) if fb is not None else None
+    ge = night.g_from_fi(lutc, nxt, fe, idx) if fe is not None else gb
     end_found = fe is not None and ge is not None
     ended = end_found
     if fe is not None and not end_found:
-        stored = night.fi_range(lutc, nxt)   # (first, last) Frame_Index stored of the launch
+        stored = night.fi_range(lutc, nxt, idx)   # (first, last) Frame_Index stored of the launch
         ended = stored is not None and stored[1] > fe
     if gb is None:
         return None, False, ended
@@ -1267,7 +1506,7 @@ def _place(night, li, lutc, nxt, launch, run, t):
     pts = []
     for f, x, y in src:
         fi = night.fidx.fi(li, run, f)
-        g = night.g_from_fi(lutc, nxt, fi) if fi is not None else None
+        g = night.g_from_fi(lutc, nxt, fi, idx) if fi is not None else None
         if g is not None:
             pts.append([g, round(x, 1), round(y, 1)])
     whole = end_found and len(pts) == len(src) and not (pts and pts[-1][0] > ge)
@@ -1318,6 +1557,7 @@ class Listing:
 
     def __init__(self):
         self.lock = threading.Lock()   # one request at a time for a night
+        self.epoch = None    # the numbers of the frames what is kept was placed with (Index.epoch)
         self.reset()
 
     def reset(self):
@@ -1382,9 +1622,11 @@ class Listing:
         return st
 
 
-def detections(night, ext_margin=15, shared=False, paths=None):
+def detections(night, ext_margin=15, shared=False, paths=None, idx=None):
     """FMDT detections of a night, placed on its timeline, sorted by first frame.
     paths: the folders of the night as the request already looked at them (layout.Paths.looked), not to list them again.
+    idx: the state of the night they are placed on (Night.look(); default: the night as it is now): every track of
+    the list is placed with the numbers of that one state, which the caller gives with the list.
     shared: the tracks as they are kept with the night (Listing) and not copies of them: the caller reads them and
     never changes them. A track that did not change is then the object given the time before, and the list itself is
     the same object when nothing changed."""
@@ -1392,7 +1634,7 @@ def detections(night, ext_margin=15, shared=False, paths=None):
         keep = night.__dict__.get("_listing") or night.__dict__.setdefault("_listing", Listing())
         with keep.lock:
             try:
-                out = _detections(night, keep, paths)
+                out = _detections(night, keep, paths, idx)
             except BaseException:
                 keep.reset()   # what is kept may be half updated: the list is made from nothing the next time
                 raise
@@ -1401,17 +1643,20 @@ def detections(night, ext_margin=15, shared=False, paths=None):
         PROGRESS.pop(night.folder, None)
 
 
-def _detections(night, keep, paths=None):
+def _detections(night, keep, paths=None, idx=None):
     """Exact for the FMDT runs that ended (tracks.txt + fmdt_index.csv); approximate (from the clip file time) for the
     meteors of a run still going on that its frame logs do not give yet. paths: the folders of the night as the
     request already looked at them; the folder of the runs and the one of the clips are listed once."""
-    night.refresh()
+    idx = idx or night.look()
+    if keep.epoch != idx.epoch:   # frames changed their numbers: what was placed before is placed again
+        keep.reset()
+        keep.epoch = idx.epoch
     own = night._paths()   # (looked at again: a night that starts gets its folders then)
     if paths is None or paths.layout != own.layout:
         paths = own.looked()
     # the times of every frame (one CSV per segment): most of the time of a first opening, so read here, one segment
     # after the other, to tell how far it is (they were read anyway, when the tracks are placed on the timeline)
-    todo = [s for s in night.segs if s.fis is None]
+    todo = [s for s in idx.segs if s.fis is None]
     for i, s in enumerate(todo):
         if i % 4 == 0:
             _progress(night, 0.85 * i / len(todo), "frame times: segment %d / %d" % (i + 1, len(todo)))
@@ -1434,7 +1679,7 @@ def _detections(night, keep, paths=None):
             if todo:   # first opening only: not during the 5 s refresh of a running night
                 _progress(night, 0.85 + 0.15 * kruns / nruns, "FMDT tracks: run %d / %d" % (kruns + 1, nruns))
             kruns += 1
-            ex = _exact_run(night, li, launch, lutc, nxt, d, run, keep.clip_of)
+            ex = _exact_run(night, li, launch, lutc, nxt, d, run, keep.clip_of, idx)
             if ex is None:
                 continue
             exact_runs.add(run)
@@ -1462,7 +1707,7 @@ def _detections(night, keep, paths=None):
                     continue
                 st.made.pop(tid, None)
                 st.again.discard(tid)
-                tr, whole, ended = _place(night, li, lutc, nxt, launch, run, t) if t else (None, True, True)
+                tr, whole, ended = _place(night, li, lutc, nxt, launch, run, t, idx) if t else (None, True, True)
                 if not whole and ended:   # frames missing though its end is stored: looked for a few seconds more
                     since = st.short.get(tid)
                     if not since or since[0] != made:
@@ -1494,7 +1739,7 @@ def _detections(night, keep, paths=None):
                     mt = os.path.getmtime(p)
                 except OSError:
                     continue
-                ge = night.g_from_utc(mt - CLIP_LAG_S)
+                ge = night.g_from_utc(mt - CLIP_LAG_S, idx)
                 if ge is None:
                     continue
                 t = {"tid": tid, "mid": mid, "type": "meteor", "gbeg": max(0, ge - 10),

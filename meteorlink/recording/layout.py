@@ -49,6 +49,7 @@ import re
 import time
 
 from meteorlink.recording import host
+from meteorlink.recording import removed
 
 LAYOUT = 2                 # the folder of a camera (and a night of layout 2: the folder of its only camera)
 NIGHT_LAYOUT = 3           # a night: night.json and a folder per camera
@@ -95,7 +96,7 @@ class Paths:
 
         p = layout.Paths(night)
         p.recording, p.acquisition, p.config, p.time, p.runs, p.clips, p.ground_truth   (folders)
-        p.fmdt_index, p.gt_file                                                          (files)
+        p.fmdt_index, p.gt_file, p.removed                                               (files)
         p.sessions(), p.run_dirs(), p.clip_files()                                       (what is in them now)
         p.looked()        the same folders for one request: each is listed once, however many times it is asked
     """
@@ -115,11 +116,13 @@ class Paths:
             self.runs, self.clips = os.path.join(night, "fmdt"), os.path.join(night, "meteors")
         self.fmdt_index = os.path.join(self.runs if self.layout == LAYOUT else night, "fmdt_index.csv")
         self.gt_file = os.path.join(self.ground_truth, "ground_truth.json")
+        self.removed = os.path.join(night, removed.FOLDER, removed.FILE)   # (the register of the segments removed)
 
-    def sessions(self):
-        """The session_*.json of the night, sorted by name (time)."""
+    def sessions(self, names=None):
+        """The session_*.json of the night, sorted by name (time). names: what the acquisition folder holds, for who
+        listed it already."""
         try:
-            return sorted(os.path.join(self.acquisition, n) for n in os.listdir(self.acquisition)
+            return sorted(os.path.join(self.acquisition, n) for n in (os.listdir(self.acquisition) if names is None else names)
                           if n.startswith("session_") and n.endswith(".json"))
         except OSError:
             return []

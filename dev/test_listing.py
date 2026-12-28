@@ -123,6 +123,7 @@ class Index:
 class Night:
     """A night made of what replay._detections asks. `world`: what is stored now, the same for every night of a test."""
     segs, fidx = [], Index()
+    idx = replay.Index([], [], 0, 1)   # its segments and their numbers, as one state: the same for the whole test
 
     def __init__(self, run, world):
         self.folder, self.paths, self.world = os.path.dirname(run.dir), Paths(run), world
@@ -130,20 +131,23 @@ class Night:
     def refresh(self, max_age=1.0):
         pass
 
+    def look(self, max_age=1.0):
+        return self.idx
+
     def _paths(self):
         return self.paths
 
     def launches(self, paths=None):
         return [(L, 0.0)]
 
-    def g_from_fi(self, lutc, nxt, fi):
+    def g_from_fi(self, lutc, nxt, fi, idx=None):
         g = fi - 1000
         return g if g < self.world["stored"] and g % 53 != 17 else None   # some frames are never stored
 
-    def g_from_utc(self, utc):
+    def g_from_utc(self, utc, idx=None):
         return int((utc - 1000) * 25)
 
-    def fi_range(self, lutc, nxt):
+    def fi_range(self, lutc, nxt, idx=None):
         return (1000, 999 + self.world["stored"]) if self.world["stored"] > 0 else None
 
 
@@ -681,15 +685,16 @@ def the_folders(base):
                     self.clip = clip(ids[2], 2, 61, 15)
                     kept = review.DET_CACHE[cam]
                     other = layout.Paths(cam)
-                    sig = (tuple(other.tracks_files()), (len(other.clip_files()), replay.UPGRADE["done"]), int(clock[0] / 5), None)
+                    sig = (tuple(other.tracks_files()), (len(other.clip_files()), replay.UPGRADE["done"], review.get_night(cam).idx.epoch),
+                           int(clock[0] / 5), None)
                     review.DET_CACHE[cam] = (sig, kept[2].update(real_det(review.get_night(cam), 15, shared=True)), kept[2])
 
                 def __exit__(self, *a):
                     pass
 
-            def detections(n, margin, shared=False, paths=None):
+            def detections(n, margin, shared=False, paths=None, idx=None):
                 calls.append(paths.clip_files())
-                return real_det(n, margin, shared=shared, paths=paths)
+                return real_det(n, margin, shared=shared, paths=paths, idx=idx)
 
             clock[0] += 5
             with mock.patch.object(review, "DET_LOCK", Waited()), mock.patch.object(replay, "detections", detections):

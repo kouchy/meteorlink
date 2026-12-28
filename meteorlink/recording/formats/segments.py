@@ -64,16 +64,17 @@ class Session:
 
     def index_at(self, utc):
         """The frame nearest to this UTC time, within the segment that was being written then."""
-        segs = self.night.segs
-        i = max(0, bisect.bisect_right([x.utc0 for x in segs], utc + 0.5 / self.fps) - 1)
-        x = segs[i]
+        idx = self.night.idx   # (by the times of the segments: they are not always in that order in the night)
+        times = idx.by_time()
+        i = times[max(0, bisect.bisect_right(times, (utc + 0.5 / self.fps, len(idx.segs))) - 1)][1]
+        x = idx.segs[i]
         k = max(0, min(x.n - 1, round((utc - x.utc0) * (x.fps or 25.0))))
         # the .csv gives the real times: step to the neighbour when it is nearer
         while k + 1 < x.n and abs(self.night.frame_utc(x, k + 1) - utc) < abs(self.night.frame_utc(x, k) - utc):
             k += 1
         while k > 0 and abs(self.night.frame_utc(x, k - 1) - utc) < abs(self.night.frame_utc(x, k) - utc):
             k -= 1
-        return self.night.starts[i] + k
+        return idx.starts[i] + k
 
     def segments(self):
         """[(first frame, frames, UTC of the first frame, file name)]: recording stops between two segments show here."""

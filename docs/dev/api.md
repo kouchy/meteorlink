@@ -188,19 +188,47 @@ What is checked, and where: [Inside Campaign](campaign-internals.md#what-a-start
 | Route | Parameters | What |
 |---|---|---|
 | `GET /api/replay/sources` | | the nights that can be replayed, recorded or running: `{"running", "running_all", "nights": [...]}` |
-| `GET /api/replay/info` | `folder`, `all=1`, `since` | the timeline of a night: frames, segments, what FMDT detected (the meteors; `all=1`: every track); 404 for a folder that is not a night. With `since` (the `stamp` of the answer held, or `0`): [only the tracks that changed](#the-detections-of-a-night-being-followed) |
+| `GET /api/replay/info` | `folder`, `all=1`, `since`, `gen` | the timeline of a night: frames, segments, what FMDT detected (the meteors; `all=1`: every track); 404 for a folder that is not a night. With `since` (the `stamp` of the answer held, or `0`): [only the tracks that changed](#the-detections-of-a-night-being-followed). `gen` in the answer names the state of the night its frame numbers belong to; with the `gen` held in the request, `moved: true` says that [frames changed their numbers](#the-numbers-of-the-frames) since. `bands`: one `[first frame, frames, UTC]` per segment, with a fourth item `1` when the images of the segment were not kept |
 | `GET /api/replay/progress` | `folder` | how far the opening of a night is, while `info` is awaited |
-| `GET /api/replay/frame.png` | `folder`, `g`; the [display settings](#frames-png-or-packed) | frame `g` of the timeline; negative: the newest one (live) |
-| `GET /api/replay/video.mp4` | `folder`, `a`, `b`; the display settings, `x y w h`, `speed`, `ov`; `check=1` | a video of frames `a` to `b` (1500 at most), as an attachment. `scale` is 1 when absent. `x y w h`: a crop (all four); `speed`: 0.05 to 1; `ov`: what is drawn over it, among `gt,fmdt,time`. `check=1`: what it would be, or why it cannot be made. One video at a time (503); refused from another site |
-| `GET /api/gt` | `folder` | the ground truth: the labels, their history, whether undo and redo are possible. `readonly: true` and `note` (why) when the night is in a [folder that is read only](campaign-internals.md#a-folder-that-is-read-only): the four routes that change the labels then answer 403 `{error, readonly: true}` |
+| `GET /api/replay/frame.png` | `folder`, `g`, `gen`; the [display settings](#frames-png-or-packed) | frame `g` of the timeline; negative: the newest one (live). Its facts (`X-Frame-Meta`) carry `gen`, the state it has its number in, and `moved: true` when the `gen` of the request does not stand in it. 404 `{error, not_kept: true}` for a frame whose image was removed (its segment is in `events/removed.jsonl`) |
+| `GET /api/replay/video.mp4` | `folder`, `a`, `b`, `gen`; the display settings, `x y w h`, `speed`, `ov`; `check=1` | a video of frames `a` to `b` (1500 at most), as an attachment. `scale` is 1 when absent. `x y w h`: a crop (all four); `speed`: 0.05 to 1; `ov`: what is drawn over it, among `gt,fmdt,time`. `check=1`: what it would be, or why it cannot be made (among which: the `gen` given does not stand any more). One video at a time (503); refused from another site |
+| `GET /api/gt` | `folder`, `gen` | the ground truth: the labels, their history, whether undo and redo are possible; `gen` and `moved` as `/api/replay/info` gives them (the labels are placed in the state `gen` names). A label whose last frame is not in the folder is shown on its first frame, with `end_absent: true`. `readonly: true` and `note` (why) when the night is in a [folder that is read only](campaign-internals.md#a-folder-that-is-read-only): the four routes that change the labels then answer 403 `{error, readonly: true}` |
 | `GET /api/gt/export` | `folder` | the same as a file for `fmdt-check` (`--gt-path`), as an attachment |
-| `POST /api/gt/save` | `folder`, `entry` | add or change a label. `entry`: `{id?, class, gbeg, gend, xbeg, ybeg, xend, yend, note, links, unlinks, origin, fmdt}`, frames of the timeline |
+| `POST /api/gt/save` | `folder`, `entry`, `gen` | add or change a label. `entry`: `{id?, class, gbeg, gend, xbeg, ybeg, xend, yend, note, links, unlinks, origin, fmdt}`, frames of the timeline. `gen` (required): the `gen` of the answers these frames were read in, one or a list. 409 `{error, moved: true}` when one of them [does not stand any more](#the-numbers-of-the-frames). 409 too for a label whose first frame is not in the folder (any change), for a change of the frames of a label whose last frame is not in the folder, and for a label sent with `end_absent` whose last frame is in the folder again, unless it is sent as it was shown (first frame = last frame). Nothing is written then |
 | `POST /api/gt/delete` | `folder`, `id` | delete a label |
 | `POST /api/gt/undo`, `/api/gt/redo` | `folder`, `seq` | undo or redo one change; `seq` (optional): the change the page means |
-| `POST /api/gt/proposal` | `folder`, `file` | compare a file of labels with a night: `{rows: [{status, entry, id, num, changes, was}], missing, count, skipped, about}`, `status` being `new`, `changed` or `same`. Writes nothing |
+| `POST /api/gt/proposal` | `folder`, `file` | compare a file of labels with a night: `{rows: [{index, status, entry, id, num, changes, was, decision}], missing, count, skipped, about}`, `status` being `new`, `changed` or `same`, and `gen`, the state the frames of the rows are numbered in. Writes nothing |
 
 The author of a change of the ground truth is set by the server from the session of the operator; the name a
 page sends counts only in open mode.
+
+### The numbers of the frames
+
+A frame of a night is named by its number on the timeline (`g`, `gbeg`, `gend`): the frames of every segment, end
+to end. The segments a launch is proven to have written ([its record](camera-drivers.md#the-log)) come launch after
+launch, in the order of their `Frame_Index`; the others in the order of their names. A number is therefore true for
+one state of the folder. It stays true while segments only come after the others and the last one grows. It does
+not when a segment comes before others (a night being copied, a clock that was put back in a night without
+records), when one goes away, or when one loses frames.
+
+- Each answer that carries numbers says which state they belong to: `gen` in `/api/replay/info` (the timeline, the
+  tracks), in `/api/gt` (the labels), in `/api/gt/proposal` (its rows) and in the facts of a frame. It is text to
+  give back as it is.
+- A request that gives back the `gen` it holds is told `moved: true` when its numbers do not stand any more. The
+  page then lets go of what it holds (labels, selection, frames kept) and reads the night again.
+- `/api/gt/save` writes a label by segment, frame and time, from the numbers the page sends. It asks for the `gen`
+  of every answer these numbers come from, and writes nothing (409, `moved: true`) when one does not stand: the
+  same numbers would name other frames. A frame numbered at or after the total of every state named is refused the
+  same way: nothing says it is still that frame (the page gives the `gen` of the frame it shows with those of the timeline and of the labels). What is already
+  written for an end of a label the page did not move is kept as it is.
+- The page counts the times it was told `moved`, and the times a source was opened (`R.era`): a frame on its way, a label held by a field or a row of
+  a proposal read before are not taken afterwards.
+
+`gen` is made from the folder alone (how many segments, a digest of their names and first numbers, how many
+frames): it stands across a restart of the server, and from one server to another that reads the same folder.
+
+A segment whose images were removed keeps its place and its numbers when the register of the night names it
+(`events/removed.jsonl`, `meteorlink/recording/removed.py`); nothing writes that register yet.
 
 ### The detections of a night being followed
 

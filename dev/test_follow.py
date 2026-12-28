@@ -209,11 +209,15 @@ def the_request():
     try:
         class Night:
             segs, total, tracks = [], 500, []
+            idx = review.replay.Index([], [], 500, 1)   # its segments and their numbers, as one state
 
             def refresh(self, max_age=1.0):
                 pass
 
-            def bands(self):
+            def look(self, max_age=1.0):
+                return self.idx
+
+            def bands(self, idx=None):
                 return []
 
         class Clock:
@@ -226,7 +230,7 @@ def the_request():
         host = mock.Mock()
         host.host.return_value.running_night.return_value = {"running": True, "out": folder}
 
-        def detections(n, margin, shared=False, paths=None):
+        def detections(n, margin, shared=False, paths=None, idx=None):
             calls.append(shared)
             return computed(n.tracks)
 
@@ -261,6 +265,7 @@ def the_request():
             # a night of another kind (RMS, videos) is read once and never follows: always whole, with no stamp
             class Pieces(review.rmsnight.PiecesNight):
                 segs, total, detector = [], 10, "RMS"
+                idx = review.replay.Index([], [], 10, 1)
 
                 def __init__(self):
                     pass
@@ -268,7 +273,7 @@ def the_request():
                 def refresh(self, max_age=1.0):
                     pass
 
-                def bands(self):
+                def bands(self, idx=None):
                     return []
 
                 def tracks(self):

@@ -139,6 +139,7 @@ def placed_once():
 
     class Night:
         folder, segs, paths, fidx = "/none", [], Paths(), Index()
+        idx = replay.Index([], [], 0, 1)
 
         def __init__(self):
             self.calls, self.stored = 0, 1200    # Frame_Index below `stored` are in the segments
@@ -146,17 +147,20 @@ def placed_once():
         def refresh(self, max_age=1.0):
             pass
 
+        def look(self, max_age=1.0):
+            return self.idx
+
         def _paths(self):
             return self.paths
 
         def launches(self, paths=None):
             return [("L", 0.0)]
 
-        def g_from_fi(self, lutc, nxt, fi):
+        def g_from_fi(self, lutc, nxt, fi, idx=None):
             self.calls += 1
             return fi - 1000 if fi < self.stored else None
 
-        def fi_range(self, lutc, nxt):
+        def fi_range(self, lutc, nxt, idx=None):
             return (1000, self.stored - 1)
 
     class Reader:

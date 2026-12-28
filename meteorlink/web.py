@@ -391,6 +391,8 @@ class Handler(BaseHTTPRequestHandler):
         facts in the X-Frame-Meta header; with pack=deflate or pack=zstd its compact form (frames.planes_of, meta "pack")."""
         try:
             png, meta = GATE.run(replay_frame, q)
+        except replay.NotKept as e:   # a frame of the night whose image was removed: said as such ("not_kept")
+            return self.send_json(404, {"error": str(e), "not_kept": True})
         except (ValueError, OSError) as e:
             return self.send_json(404, {"error": str(e)})
         return self.send_bytes(png, "application/octet-stream" if meta.get("pack") else "image/png",

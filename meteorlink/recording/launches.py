@@ -22,7 +22,8 @@ Campaign or that does not announce its segments, a night of before these records
 
 What cannot be told is never taken for proven, and a driver of which nothing says it ended is taken for alive.
 
-Standard library only. Written by the night runner (campaign/nightrun.py), which is alone to read it for now.
+Standard library only. Written by the night runner (campaign/nightrun.py); read by it and by the reader of a night
+(replay.Night: the order of the segments).
 """
 
 import errno
@@ -62,10 +63,11 @@ def record_path(acq, n):
     return os.path.join(acq, "launch_%d.json" % n)
 
 
-def numbers(acq):
-    """The numbers of the records of a folder, sorted ([] when it cannot be listed: OSError is for who must know)."""
+def numbers(acq, names=None):
+    """The numbers of the records of a folder, sorted (OSError when it cannot be listed: for who must know). names:
+    what the folder holds, for who listed it already."""
     out = []
-    for name in os.listdir(acq):
+    for name in (os.listdir(acq) if names is None else names):
         m = RECORD_RE.fullmatch(name)
         if m:
             out.append(int(m.group(1)))
@@ -290,6 +292,8 @@ class Launches:
         L.of(file)  (number of the launch, first Frame_Index) of a segment (its file, with any extension, or its
                     stem), None when no launch is proven to have written it
         L.unrecorded(boot)   whether a launch started now would come after a driver that has no record and may live
+
+    refresh(names): what the folder holds, for who listed it already (the reader of a night lists it once).
     """
 
     def __init__(self, acquisition):
@@ -308,9 +312,9 @@ class Launches:
         the records and the log do not agree: nothing can be told then."""
         return bool(self.problem) or _unrecorded(self.stray, boot, None)
 
-    def _records(self):
+    def _records(self, names=None):
         try:
-            ns = numbers(self.acq)
+            ns = numbers(self.acq, names)
         except OSError:
             ns = []
         out, kept = [], {}
@@ -353,9 +357,9 @@ class Launches:
         self._parts[n] = c
         return c
 
-    def refresh(self):
-        for again in (True, False):   # (a record written while the log was read: read once more)
-            recs = self._records()
+    def refresh(self, names=None):
+        for again in (True, False):   # (a record written while the log was read: read once more, the folder listed again)
+            recs = self._records(names if again else None)
             problem = None
             try:
                 size = os.path.getsize(self.log)

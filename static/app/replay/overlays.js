@@ -1,7 +1,7 @@
 import {$, ask, esc, fmtDur, NET, notify, OV, placePop, setNet, sleep} from '../base/core.js';
 import {FKC, GTC, PAL, store} from '../base/theme.js';
 import {rDrawImage, rDrawTimeline} from './draw.js';
-import {gtEntries, gtName, gtOf, rActions} from './groundtruth.js';
+import {gtEntries, gtMoved, gtName, gtOf, rActions} from './groundtruth.js';
 import {rMeteorNav} from './navigate.js';
 import {R, rDetected, rExpected, rFps, rQuery, rReadOnly, rTotal, utcStr} from './source.js';
 
@@ -232,20 +232,25 @@ function netWatch() {
 }
 // one frame asked to the server: {bmp, meta, ms, kb}, or {net: true} (no answer), {aborted: true} (no longer
 // needed), {error}
+// The request names the state of the night the page reads its numbers in (I.gen); the answer is not taken when the
+// frames changed their numbers meanwhile (R.era), and the night is read again when the server says they did (moved).
 async function rLoad(g, signal) {
-  const I = R.info;
+  const I = R.info, era = R.era || 0, gen = I.gen;
   g = g < 0 ? -1 : Math.max(0, Math.min(I.total - 1, Math.round(g)));   // -1: newest frame (live follow)
   const q = new URLSearchParams({g, scale: $('#r_scale').value, gain: $('#r_gain').value, stretch: $('#r_stretch').value, auto: $('#r_auto').checked ? '1' : '0'});
   if (pack()) q.set('pack', pack());
+  if (gen) q.set('gen', gen);
   const url = `/api/replay/frame.png?${rQuery()}&` + q, t0 = performance.now(), net = netAsk(url, t0);
   let r;
   try { r = await fetch(url, {signal}); } catch (e) { return e.name === 'AbortError' ? {aborted: true} : {net: true}; }
+  if ((R.era || 0) !== era) return {aborted: true};
   if (!r.ok) return {error: (await r.json().catch(() => ({}))).error || r.status};
   const meta = JSON.parse(r.headers.get('X-Frame-Meta') || '{}'), t1 = performance.now();
+  if (meta.moved) { gtMoved(); return {aborted: true}; }
   try {
     const buf = await r.arrayBuffer(), t2 = performance.now(), tm = {wait: t1 - t0, down: t2 - t1, net};   // where the time went (the bubble of the refresh, rRateDetail)
     const bmp = await rBitmap(buf, meta, tm);
-    return {bmp, meta, ms: performance.now() - t0, kb: buf.byteLength / 1000, tm};
+    return {bmp, meta, ms: performance.now() - t0, kb: buf.byteLength / 1000, tm, era, gen};
   } catch (e) { return e.name === 'AbortError' ? {aborted: true} : {error: 'the image cannot be read'}; }
 }
 // The frames asked, ready to be drawn: the AROUND frames on each side of the one shown are asked as soon as it is
@@ -264,6 +269,9 @@ function rGet(g) {
   for (const [k2, e2] of CACHE) { if (CACHE.size <= CACHE_MAX) break; if (e2.done) CACHE.delete(k2); }   // the oldest ones that came
   return e.p;
 }
+// The frames kept are forgotten, those asked are no longer awaited: the same number may name another frame now
+// (the frames of the night changed their numbers, groundtruth.js gtRenumbered).
+export function rForget() { for (const e of CACHE.values()) if (!e.done) e.ctl.abort(); CACHE.clear(); }
 function rCancel(keep) {
   const set = rKey();
   for (const [k, e] of CACHE) if (!e.done && !(e.set === set && keep(e.g))) { e.ctl.abort(); CACHE.delete(k); }
@@ -280,8 +288,15 @@ function rFailed(f) {   // a frame that did not come: said, and the playback sto
 export function rNew(meta) { const id = [meta.segment, meta.frame_in_segment, meta.frame, meta.g].join('#'); if (id !== R.shownId) { R.shownId = id; R.nnew = (R.nnew || 0) + 1; } }
 function rShow(f) {   // a frame that came: drawn, with its facts
   const I = R.info, meta = f.meta, t0 = performance.now();
+  if ((f.era || 0) !== (R.era || 0)) return;   // asked before the frames changed their numbers: its number may name another frame now
   R.img = f.bmp; R.meta = meta; R.g = meta.g; rNew(meta); rMeteorNav();
-  if (meta.total && meta.total > I.total) { I.total = meta.total; if (R.follow) R.v1 = Math.max(R.v1, I.total); }
+  // More frames than the timeline knows: the page takes the state this frame was read in, which the server checked
+  // to hold the one the request named. Only when that one is still the state of the page: two states that both
+  // hold a third may number their new frames differently.
+  if (meta.total && meta.total > I.total && (!meta.gen || f.gen === I.gen)) {
+    I.total = meta.total; if (meta.gen) I.gen = meta.gen;
+    if (R.follow) R.v1 = Math.max(R.v1, I.total);
+  }
   rDrawImage(); rDrawTimeline();
   const here = [...rDetected(), ...rExpected()].filter(t => R.g >= t.gbeg && R.g <= t.gend).map(t => { const e = gtOf(t); return e ? `${e.class} ${gtName(e)} (FMDT ${t.type} #${t.tid})` : `${t.type} #${t.tid}`; })
     .concat(gtEntries().filter(e => R.g >= e.gbeg && R.g <= e.gend).map(e => 'truth: ' + e.class));

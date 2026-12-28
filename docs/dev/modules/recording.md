@@ -19,6 +19,7 @@ where the application says the night is read only (`host.read_only`).
 | [`meteorlink.recording.native`](#meteorlink.recording.native) | The optional C module of the decoding (fastpix.c), built on the machine by the installer (step decoder). |
 | [`meteorlink.recording.overlay`](#meteorlink.recording.overlay) | What a video may show over the frames (video.py), as the viewer draws it: the labels of the ground truth, the tracks FMDT found, the UTC time of each frame. Needs numpy (without it, no overlay is offered). |
 | [`meteorlink.recording.proposal`](#meteorlink.recording.proposal) | A file of labels proposed by somebody else, compared with the ground truth of a night: what it adds, what it changes. Nothing is written here: an operator accepts the differences through the usual save of the ground truth (signed, in the history, undoable). |
+| [`meteorlink.recording.removed`](#meteorlink.recording.removed) | The register of the segments of a night whose images were removed: what keeps the numbers of the other frames (read only: nothing writes it yet). |
 | [`meteorlink.recording.replay`](#meteorlink.recording.replay) | Replay of recorded nights for the meteor dashboard: index the raw segments of a night folder, read any frame, and place FMDT detections on the night timeline. |
 | [`meteorlink.recording.review`](#meteorlink.recording.review) | Replay of a night and ground truth: sources, frames, detections, labels made by hand, clips. |
 | [`meteorlink.recording.rmsnight`](#meteorlink.recording.rmsnight) | A night of RMS (FF files and FTPdetectinfo), or a folder of videos, seen as a night of MeteorLink, so that the viewer of a recorded night shows it as it shows ours: its frames, its times, and the meteors RMS detected as its tracks. |
@@ -579,6 +580,11 @@ the labels of two files in the same spirit (its docstring says the rules).
       heading_level: 3
 
 ::: meteorlink.recording.launches
+    options:
+      show_root_heading: true
+      heading_level: 3
+
+::: meteorlink.recording.removed
     options:
       show_root_heading: true
       heading_level: 3

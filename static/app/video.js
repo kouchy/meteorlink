@@ -12,7 +12,7 @@ let seq = 0;
 async function open() {
   if (!R.info || !rRecorded()) { notify('warn', 'A video is made of the frames of a recorded night: open one in Source.'); return; }
   rPause();
-  const [a, b] = videoRange(), o = videoObject();
+  const [a, b] = videoRange(), o = videoObject(), gen = R.info.gen;   // (the numbers shown in the box are of that state)
   const ok = ask({title: 'Video of these frames', yes: 'Download the video', html: `
     <p class="note">The frames as they are shown (gain, levels and curve of <b>Image</b>), in MP4: to look at and to show, not to measure.
       ${GT_NOTE(o)}</p>
@@ -33,7 +33,7 @@ async function open() {
     const v = read(), my = ++seq, note = $('#vd_note');
     if (v.b < v.a || v.a < 0) { note.textContent = 'The end comes before the start.'; $('#askYes').disabled = true; return; }
     localStorage.setItem('video_ov', v.ov.join(','));   // what is drawn: kept for the next videos
-    const j = await videoCheck(videoParams(v.a, v.b, v.part, v.speed, v.ov));
+    const j = await videoCheck(videoParams(v.a, v.b, v.part, v.speed, v.ov, gen));
     if (my !== seq || !$('#vd_note')) return;
     note.textContent = j.error ? j.error : videoNote(j, v.speed);
     $('#askYes').disabled = !!j.error;
@@ -46,7 +46,7 @@ async function open() {
   if (!yes) return;
   const v = read();
   const link = document.createElement('a');
-  link.href = VIDEO_URL + '?' + videoParams(v.a, v.b, v.part, v.speed, v.ov);
+  link.href = VIDEO_URL + '?' + videoParams(v.a, v.b, v.part, v.speed, v.ov, gen);
   link.download = '';
   document.body.appendChild(link); link.click(); link.remove();
   notify('info', 'The video is being made: the download starts when it is ready (a few seconds).', 5000);

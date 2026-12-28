@@ -108,40 +108,43 @@ def _num(v):
     return v if math.isfinite(v) else None
 
 
-def g_of_utc(night, utc):
+def g_of_utc(night, utc, idx=None):
     """The frame of the timeline whose time is utc, as a viewer gives it: start of its segment (rounded to the
     millisecond, as the timeline sends it) + frame / rate of the night, to the millisecond. None when no frame of the
     night has that time (UTC_TOL); of two segments that overlap, the one where it falls best."""
     utc = _num(utc)
     if utc is None:
         return None
-    night.refresh()
-    if not night.segs:
+    if idx is None:   # (idx: one state of the night for a whole comparison, replay.Index)
+        night.refresh()
+    segs, starts = (idx.segs, idx.starts) if idx is not None else (night.segs, night.starts)
+    if not segs:
         return None
-    fps = night.segs[0].fps or 25.0
+    fps = segs[0].fps or 25.0
     best = None
-    for i, s in enumerate(night.segs):
+    for i, s in enumerate(segs):
         u0 = round(s.utc0, 3)
         if utc < u0 - UTC_TOL or utc > u0 + s.n / fps:
             continue
         k = round((utc - u0) * fps)
         off = abs(utc - (u0 + k / fps))
         if 0 <= k < s.n and off <= UTC_TOL + 1e-9 and (best is None or off < best[0]):
-            best = (off, night.starts[i] + k)
+            best = (off, starts[i] + k)
     return best[1] if best else None
 
 
-def place(e, night):
+def place(e, night, idx=None):
     """(gbeg, gend) of a proposed object on this night, or None: by segment and frame (a ground truth of MeteorLink),
     else by time. An end that is given but is not in this night leaves the object out (never cut to its first frame)."""
     if isinstance(e.get("seg_beg"), str):
-        gb = night.label_g(e.get("seg_beg"), e.get("k_beg", -1), e.get("utc_beg"))
+        more = () if idx is None else (idx,)
+        gb = night.label_g(e.get("seg_beg"), e.get("k_beg", -1), e.get("utc_beg"), *more)
         has_end = isinstance(e.get("seg_end"), str) or _num(e.get("utc_end")) is not None
-        ge = night.label_g(e.get("seg_end"), e.get("k_end", -1), e.get("utc_end")) if has_end else None
+        ge = night.label_g(e.get("seg_end"), e.get("k_end", -1), e.get("utc_end"), *more) if has_end else None
     else:
-        gb = g_of_utc(night, e.get("utc_beg"))
+        gb = g_of_utc(night, e.get("utc_beg"), idx)
         has_end = _num(e.get("utc_end")) is not None
-        ge = g_of_utc(night, e.get("utc_end")) if has_end else None
+        ge = g_of_utc(night, e.get("utc_end"), idx) if has_end else None
     if gb is None or (has_end and ge is None):
         return None
     if ge is None or ge < gb:
@@ -302,7 +305,7 @@ def compare(proposed, current):
                   for c in missing]
 
 
-def proposal(doc, night, current, size):
+def proposal(doc, night, current, size, idx=None):
     """The differences between a file of labels (doc, parsed JSON) and the ground truth of a night (current: its
     markers on the timeline; size: (w, h) of its frames). Raises ProposalError when the file cannot be read, or is
     not of this night."""
@@ -315,7 +318,7 @@ def proposal(doc, night, current, size):
         if e.get("class") not in groundtruth.CLASSES:
             skipped["class unknown"] += 1
             continue
-        at = place(e, night)
+        at = place(e, night, idx)
         if at is None:
             skipped["not in this night"] += 1
             continue

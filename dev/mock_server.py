@@ -2358,6 +2358,11 @@ def replay_sources(w, now):
 FOLLOW_LOCK = threading.Lock()
 
 
+def gen_of(n, now):
+    """What names the numbers of the frames of a night (replay.Index.gen): here the segments never move."""
+    return "%d.%012x.%d" % (len(n.bands(now)), 0, n.total(now))
+
+
 def replay_info(w, now, q):
     n = get_night(w, q.get("folder", [""])[0])
     live = bool(w.run) and n is w.live
@@ -2367,7 +2372,8 @@ def replay_info(w, now, q):
     trk = n.tracks(now)
     det = [{k: v for k, v in t.items() if k[0] != "_"} for t in trk if allt or t["type"] == "meteor"]
     res = {"kind": "night", "folder": n.folder, "name": n.name, "total": n.total(now), "fps": n.fps, "w": n.w, "h": n.h, "fmt": n.fmt,
-           "bands": n.bands(now), "live": live, "detected": det, "simulated": n.kind == "demo night", "detector": "FMDT"}
+           "bands": n.bands(now), "live": live, "detected": det, "simulated": n.kind == "demo night", "detector": "FMDT",
+           "gen": gen_of(n, now)}
     if n.live:
         if "since" in q:   # as the real dashboard: the page that follows the night is sent what changed (review.Followed)
             with FOLLOW_LOCK:
@@ -2500,7 +2506,7 @@ def gt_list(w, a, now):
     wd, hg = c.size()
     return {"kind": c.kind, "entries": c.markers(), "file": c.store.path, "backup": c.store.backup, "history": c.store.history,
             "classes": groundtruth.CLASSES, "can_undo": c.store.can_undo(), "can_redo": c.store.can_redo(), "shared": False,
-            "w": wd, "h": hg}
+            "w": wd, "h": hg, "gen": gen_of(c.night, now)}
 
 
 GT_LINK_RE = re.compile(r"^[nv]:[A-Za-z0-9_.:\- ]{1,200}$")
@@ -2515,6 +2521,9 @@ def gt_save(w, now, p):
         gb, ge = int(e["gbeg"]), int(e["gend"])
     except (KeyError, TypeError, ValueError):
         return 400, {"error": "gbeg and gend (frames of the timeline) are required"}
+    gens = p.get("gen") if isinstance(p.get("gen"), list) else [p.get("gen")]
+    if not gens or not all(isinstance(g, str) and review.replay.GEN_RE.fullmatch(g) for g in gens):   # as the real dashboard (review.gt_save)
+        return 400, {"error": "gen is required: the state of the night the frames were read in, as /api/replay/info and /api/gt give it"}
     if not 0 <= gb <= ge < c.total:
         return 400, {"error": "frames out of the timeline: %d-%d (0-%d)" % (gb, ge, c.total - 1)}
     wd, hg = c.size()
@@ -2586,7 +2595,7 @@ class PropNight:
     def refresh(self, max_age=1.0):
         pass
 
-    def label_g(self, seg, k, utc):
+    def label_g(self, seg, k, utc, idx=None):
         return proposal.g_of_utc(self, utc)
 
 

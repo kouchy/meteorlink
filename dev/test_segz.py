@@ -498,7 +498,7 @@ def test_server(tmp):
     assert data == fc[-1] and meta["segment"] == names[2] + ".bin" and meta["frame_in_segment"] == 2, meta
     n = replay.Night(night)
     n.refresh(max_age=0)
-    ctx = types.SimpleNamespace(night=n)
+    ctx = types.SimpleNamespace(night=n, idx=n.idx)
     assert GtContext._night_g(ctx, names[1] + ".bin", 2, None) == 4 + 2, "a label made on seg.bin is found in seg.binz"
     assert GtContext._night_g(ctx, names[1] + ".binz", 2, None) == 6 and GtContext._night_g(ctx, names[2] + ".bin", 1, None) == 10
 

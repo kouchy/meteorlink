@@ -82,6 +82,12 @@ Every change is saved at once, in the folder of the night (`ground_truth/ground_
 it). Several people may label the same night:
 [Labelling a night together](../multi-user.md#labelling-a-night-together).
 
+A label is written by segment, frame and time, so it keeps naming the same frames whatever happens to the folder.
+The page, on its side, works with the numbers of the frames on the timeline, and those change when a segment comes
+before others or goes away (a night being copied, files moved by hand). The page then says *The frames of this
+night were numbered again*, reads the night and its labels again, and a change made on the numbers of before is
+refused: nothing wrong is written. Place the label again.
+
 ### Compare FMDT with the labels
 
 **Stats ▾**, above the list of the objects, gives the precision and the recall of the detection. A detection and a label

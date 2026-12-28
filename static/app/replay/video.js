@@ -46,12 +46,13 @@ export function videoCrop(o) {
 }
 
 // the query of /api/replay/video.mp4: the source, the frames, the display settings of Image, the part, the speed
-export function videoParams(a, b, part, speed, ov = []) {
+export function videoParams(a, b, part, speed, ov = [], gen = R.info.gen) {   // gen: the state of the night a and b were chosen in
   const o = part === 'object' ? videoObject() : null, c = o ? videoCrop(o) : null;
   const p = new URLSearchParams({...rWhere(), a, b, gain: $('#r_gain').value, stretch: $('#r_stretch').value, auto: $('#r_auto').checked ? '1' : '0',
                                  speed, scale: String(c ? videoScale(c[2], c[3]) : videoScale(R.info.w, R.info.h))});
   if (c) { p.set('x', c[0]); p.set('y', c[1]); p.set('w', c[2]); p.set('h', c[3]); }
   if (ov.length) p.set('ov', ov.join(','));
+  if (gen) p.set('gen', gen);   // (refused when the frames changed their numbers since: no video of other frames)
   return p;
 }
 

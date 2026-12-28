@@ -104,7 +104,8 @@ class PiecesNight(replay.Night):
                     s.size, s.fb, s.w, s.h, s.fmt, s.fps, s.n = sizes.get(x.name, -1), x.w * x.h, x.w, x.h, "Mono8", x.fps, x.frames
                     segs.append(s)
                     starts.append(self.session.starts[b])
-            self.segs, self.starts, self.total, self.t = segs, starts, self.session.frames if self.session else 0, time.time()
+            self._publish(segs, starts, self.session.frames if self.session else 0)
+            self.t = time.time()
 
     def frame(self, g):
         self.refresh()
@@ -131,7 +132,7 @@ class PiecesNight(replay.Night):
     def launches(self, paths=None):
         return []
 
-    def fi_range(self, launch_utc, next_launch_utc):
+    def fi_range(self, launch_utc, next_launch_utc, idx=None):
         return None
 
     def tracks(self):

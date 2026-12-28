@@ -67,7 +67,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # the price: the last segment only (no session file read again, no other segment looked at)
     calls = {"sessions": 0}
     real = n._sessions
-    n._sessions = lambda: (calls.__setitem__("sessions", calls["sessions"] + 1), real())[1]
+    n._sessions = lambda *a: (calls.__setitem__("sessions", calls["sessions"] + 1), real(*a))[1]
     with open(seg1, "ab") as f:
         for k in range(13, 40):
             f.write(frame(k))
@@ -201,7 +201,7 @@ with tempfile.TemporaryDirectory() as tmp:
     m = replay.Night(cam)
     looks = {"whole": 0}
     real_sessions = m._sessions
-    m._sessions = lambda: (looks.__setitem__("whole", looks["whole"] + 1), real_sessions())[1]
+    m._sessions = lambda *a: (looks.__setitem__("whole", looks["whole"] + 1), real_sessions(*a))[1]
 
     def ask(age=0.001, tail=False):   # the night asked as a page does: how many whole looks that took
         before = looks["whole"]

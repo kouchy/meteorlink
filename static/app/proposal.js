@@ -7,7 +7,7 @@
 // object never goes in twice. A proposal never removes a label, and never writes into the ground truth by itself.
 import {$, api, ask, esc, notify, setDis} from './base/core.js';
 import {GTC} from './base/theme.js';
-import {gtEntries, gtName, gtSave, gtSelect, rSrcValue} from './replay/groundtruth.js';
+import {gtEntries, gtName, gtReady, gtSave, gtSelect, rSrcValue} from './replay/groundtruth.js';
 import {rDrawImage, rDrawTimeline} from './replay/draw.js';
 import {rPause, rSeek} from './replay/overlays.js';
 import {R, rFps, rReadOnly, rWhere} from './replay/source.js';
@@ -20,7 +20,9 @@ const WHAT = {class: 'class', note: 'note', gbeg: 'start', gend: 'end', xbeg: 's
 const NO_NIGHT = 'a proposal is compared with the ground truth of a recorded night';
 const READ_ONLY = 'this night is read only (Machine > Disks and folders): its labels are not changed';
 
-const sig = row => JSON.stringify(['class', 'note', 'gbeg', 'gend', 'xbeg', 'ybeg', 'xend', 'yend'].map(k => row.entry[k]));   // one object of the file
+// one object of the file: its place in the file, which stays when the frames of the night change their numbers (what
+// was refused stays refused); what it says, for an answer that gives no place
+const sig = row => row.index != null ? 'i' + row.index : JSON.stringify(['class', 'note', 'gbeg', 'gend', 'xbeg', 'ybeg', 'xend', 'yend'].map(k => row.entry[k]));
 const open = row => row.status !== 'same' && !P.decided.has(sig(row)) && !P.saving.has(sig(row));   // still to decide
 const shown = () => P.data ? P.data.rows.filter(r => r.status !== 'same' || P.decided.get(sig(r)) === 'accepted') : [];
 const pending = () => P.data ? P.data.rows.filter(open) : [];
@@ -33,10 +35,14 @@ function still() {   // the night it was compared with is still the one shown: n
   notify('warn', (P.key === rSrcValue() ? 'This night is read only now' : 'Another source is shown') + ': the proposal was closed, nothing was saved.'); close(); return false;
 }
 
-// hook of replay/ (up.srcChanged): another source shown, the proposal of the previous one goes away
+// hook of replay/ (up.renumbered): the rows are numbered as the night was; compared again
+export function renumbered() { if (P.data) refresh(); }
+// hook of replay/ (up.srcChanged): another source shown, the proposal of the previous one goes away; the same night
+// opened again (the page counts that as new numbers): compared again, without a word
 export function srcChanged() {
   setDis('#gt_prop', !R.src || R.src.kind !== 'night' ? NO_NIGHT : rReadOnly() ? READ_ONLY : '');
   if (P.data && (P.key !== rSrcValue() || rReadOnly())) close();
+  else if (P.data && P.era !== (R.era || 0)) refresh();
 }
 
 async function load(file) {
@@ -45,10 +51,10 @@ async function load(file) {
   const tok = ++P.tok, key = rSrcValue();
   let j;
   try { j = JSON.parse(await file.text()); } catch (e) { if (tok === P.tok) notify('error', `${file.name}: not a JSON file (${e.message})`); return; }
-  const r = await api('/api/gt/proposal', {...rWhere(), file: j});
+  const era = R.era || 0, r = await api('/api/gt/proposal', {...rWhere(), file: j});
   if (tok !== P.tok || key !== rSrcValue()) return;   // another file picked, or another night shown, meanwhile
   if (r.error) { notify('error', `${file.name}: ${r.error}`); return; }
-  Object.assign(P, {key, name: file.name, file: j, data: r, decided: new Map(), saving: new Set(), at: '', all: false});
+  Object.assign(P, {key, name: file.name, file: j, data: r, era, decided: new Map(), saving: new Set(), at: '', all: false});
   // what the team of MeteorLink Catalog decided (row.decision): a refused object starts refused here; the accepted
   // ones are still to accept here, where the ground truth is written ("Accept the N left" takes them)
   for (const row of r.rows) if (row.status !== 'same' && row.decision === 'refused') P.decided.set(sig(row), 'refused');
@@ -60,15 +66,25 @@ async function load(file) {
 // An object accepted then undone is no longer "same": it is to decide again.
 async function refresh() {
   if (!P.data) return false;
-  const tok = P.tok, key = P.key, r = await api('/api/gt/proposal', {...rWhere(), file: P.file});
-  if (tok !== P.tok || key !== rSrcValue()) return false;
+  const seq = P.rseq = (P.rseq || 0) + 1;   // two asked at once: the answer of the last one asked is the one taken
+  const tok = P.tok, key = P.key, era = R.era || 0, r = await api('/api/gt/proposal', {...rWhere(), file: P.file});
+  if (tok !== P.tok || key !== rSrcValue() || seq !== P.rseq) return false;
   if (r.error) { notify('error', `${P.name}: ${r.error}`); return false; }
-  P.data = r;
+  P.data = r; P.era = era;   // (the numbers of its rows are those of the state r.gen names)
   for (const row of r.rows) if (row.status !== 'same' && P.decided.get(sig(row)) === 'accepted') P.decided.delete(sig(row));
+  for (const row of r.rows) if (row.status !== 'same' && row.decision === 'refused' && !P.decided.has(sig(row))) P.decided.set(sig(row), 'refused');   // (as when the file is loaded)
   render(); redraw();
   return true;
 }
 
+// The frames of the night changed their numbers since the file was compared: its rows name other frames now. It is
+// compared again, and nothing is accepted from the rows of before.
+function stale() {
+  if (!P.data || P.era === (R.era || 0)) return false;
+  notify('warn', `${P.name}: the frames of this night were numbered again, the file is compared again. Nothing was accepted: look at the rows and accept again.`);
+  refresh();
+  return true;
+}
 function entryOf(row) {   // what is saved when the row is accepted (null: its label is gone meanwhile)
   const p = row.entry;
   if (row.status === 'new') {   // a new object keeps the name of who proposed it (MeteorLink Catalog), in its note
@@ -86,6 +102,8 @@ function entryOf(row) {   // what is saved when the row is accepted (null: its l
 }
 async function accept(s) {
   if (!still()) return false;
+  if (stale()) return false;
+  if (!gtReady()) { notify('info', 'The labels of the night are being read again: accept in a moment.', 4000); return false; }
   const row = rowOf(s);
   if (!row || !open(row)) return false;
   const e = entryOf(row);
@@ -93,7 +111,7 @@ async function accept(s) {
   const tok = P.tok;
   P.saving.add(s); render();
   let id = null;
-  try { id = await gtSave(e, e.gbeg); } finally { P.saving.delete(s); }
+  try { id = await gtSave(e, e.gbeg, [P.data.gen]); } finally { P.saving.delete(s); }
   if (tok !== P.tok) return false;   // closed meanwhile
   if (id) P.decided.set(s, 'accepted');
   await refresh();

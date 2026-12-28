@@ -376,7 +376,8 @@ def test_labels(K):
     mark(K["closed"], True)
     night = os.path.join(CLOSED, "2026-12-12", "cam")
     make_night(night)
-    p = lambda **kw: dict({"folder": night, "author": "tester"}, **kw)
+    gen = review.gt_list({"folder": night})["gen"]   # (the state of the night the frames are numbered in: asked with a label)
+    p = lambda **kw: dict({"folder": night, "author": "tester", "gen": gen}, **kw)
     r1 = review.gt_save(p(entry=entry(3, 9)))
     r2 = review.gt_save(p(entry=entry(20, 24, **{"class": "plane"})))
     r3 = review.gt_save(p(entry=dict(entry(3, 11), id=r1[1]["id"])))
@@ -587,7 +588,7 @@ def test_folders(K):
     make_night(lab)
     with disks.CHANGE:
         t1 = threading.Thread(target=lambda: done.append(("zone", disks.set_time_zone({"tz": ""})[0])))
-        t2 = threading.Thread(target=lambda: done.append(("label", review.gt_save({"folder": lab, "author": "t", "entry": entry(1, 2)})[0])))
+        t2 = threading.Thread(target=lambda: done.append(("label", review.gt_save({"folder": lab, "author": "t", "entry": entry(1, 2), "gen": review.gt_list({"folder": lab})["gen"]})[0])))
         t3 = threading.Thread(target=lambda: done.append(("folder", disks.make_dir({"path": OPEN, "name": "made_late"})[0])))
         for t in (t1, t2, t3):
             t.start()

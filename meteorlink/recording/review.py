@@ -401,10 +401,21 @@ def simulated(folder, night=None):
     return any(said(files[s] if files[s] is not None else read_json(s, {})) for s in sorted(files)[-3:])
 
 
+def _gens(a):
+    """The states of the night a page read its frame numbers in (replay.Index.gen), as it names them in "gen": one,
+    or several (the one of the timeline, the one of the labels)."""
+    v = a.get("gen")
+    return [x for x in (v if isinstance(v, list) else [v]) if x not in (None, "")]
+
+
 def replay_info(q):
+    """The timeline of a night, its frames and what was detected in it, all of one state of the night: "gen" names
+    that state (the numbers of its frames). A page that sends back the "gen" it holds is told with "moved" when
+    frames changed their numbers since (segments came before others or went away): what it holds of before is then
+    not of this timeline."""
     folder = q.get("folder", [""])[0]
     n = get_night(folder)
-    n.refresh(max_age=LOOK_S)
+    idx = n.look(max_age=LOOK_S)
     night = host.host().running_night()   # every camera that records: each of its folders is live
     live = os.path.realpath(folder) in {os.path.realpath(o) for o in running_outs(night)}
     # The folder of the runs and the one of the clips are listed once for the whole request: what tells that the list
@@ -412,8 +423,9 @@ def replay_info(q):
     paths = layout.Paths(folder).looked()
     # recomputed as soon as a tracks.txt (end of an FMDT run) or a clip appears
     signature = lambda: (tuple(paths.tracks_files()),
-                         # ... or trajectories have been read again from the frame logs (surfaces of the tracks)
-                         (len(paths.clip_files()), replay.UPGRADE["done"]),
+                         # ... or trajectories have been read again from the frame logs (surfaces of the tracks),
+                         # or frames changed their numbers (the tracks are placed again)
+                         (len(paths.clip_files()), replay.UPGRADE["done"], idx.epoch),
                          int(time.time() / 5) if live else 0,  # running night: tracks finish in the per-frame logs at any time
                          getattr(n, "sig", None))   # a night of RMS: its FF and FTPdetectinfo files (rmsnight.py)
     c = DET_CACHE.get(folder)   # (before the folders are listed: the list kept is then never newer than what this request saw)
@@ -421,15 +433,16 @@ def replay_info(q):
     if not c or c[0] != sig:
         with DET_LOCK:
             had, c = c, DET_CACHE.get(folder)
-            if c is not had:   # another request made the list meanwhile, maybe with files that came after this one listed
+            if c is not had or n.idx.epoch != idx.epoch:   # another request made the list meanwhile, maybe with files that came after this one listed
                 paths = layout.Paths(folder).looked()
+                idx = n.idx   # (the newest state: the one that request placed the tracks on, or a newer one)
                 sig = signature()
             if not c or c[0][:2] != sig[:2] or c[0][2] < sig[2]:   # not already done by that request
                 if isinstance(n, rmsnight.PiecesNight):   # read once, never running: always sent whole
                     c = (sig, n.tracks(), None)
                 else:
                     fol = c[2] if c and c[2] else Followed()
-                    c = (sig, fol.update(replay.detections(n, ext_margin(folder), shared=True, paths=paths)), fol)
+                    c = (sig, fol.update(replay.detections(n, ext_margin(folder), shared=True, paths=paths, idx=idx)), fol)
                 DET_CACHE.pop(folder, None)
                 while len(DET_CACHE) >= DET_CACHE_MAX:   # the oldest one goes (a whole night of tracks each)
                     DET_CACHE.pop(next(iter(DET_CACHE)))
@@ -439,11 +452,15 @@ def replay_info(q):
         det = c[2].answer(q["since"][0], every)
     else:
         det = {"detected": c[1] if every else [t for t in c[1] if t["type"] == "meteor"]}
-    seg0 = n.segs[0] if n.segs else None
-    return dict(det, kind="night", folder=folder, name=os.path.basename(folder), total=n.total,
-                fps=seg0.fps if seg0 else 25.0, w=seg0.w if seg0 else 0, h=seg0.h if seg0 else 0,
-                fmt=seg0.fmt if seg0 else None, bands=n.bands(), live=live, simulated=simulated(folder, n),
-                detector=n.detector if isinstance(n, rmsnight.PiecesNight) else "FMDT")   # what found the tracks (the page names it)
+    seg0 = idx.segs[0] if idx.segs else None
+    r = dict(det, kind="night", folder=folder, name=os.path.basename(folder), total=idx.total,
+             fps=seg0.fps if seg0 else 25.0, w=seg0.w if seg0 else 0, h=seg0.h if seg0 else 0,
+             fmt=seg0.fmt if seg0 else None, bands=n.bands(idx), live=live, simulated=simulated(folder, n),
+             detector=n.detector if isinstance(n, rmsnight.PiecesNight) else "FMDT",   # what found the tracks (the page names it)
+             gen=idx.gen())
+    if not all(idx.holds(g) for g in _gens(q)):
+        r["moved"] = True
+    return r
 
 
 def display_png(data, meta, q):
@@ -471,9 +488,17 @@ def replay_frame(q):
     if g < 0:  # newest frame (live follow): asked up to the frame rate of the camera
         tail = getattr(n, "refresh_tail", None)   # (a night of our files; the other kinds are not written while read)
         tail() if tail else n.refresh(max_age=0.3)
-        g = n.total - 1
+        idx = n.idx
+        g = idx.total - 1
+    else:
+        idx = n.look()
     data, meta = n.view(g)
-    meta.update(total=n.total, srv={"read": ms_since(t0)})
+    # "gen": the state of the night this frame has its number in. "moved": the numbers the page holds (the "gen" of
+    # its request) are not of that state, or frames changed their numbers while this one was read: the page lets go
+    # of the frame and reads the night again.
+    meta.update(total=idx.total, gen=idx.gen(), srv={"read": ms_since(t0)})
+    if n.idx.epoch != idx.epoch or not all(idx.holds(x) for x in _gens(q)):
+        meta["moved"] = True
     if getattr(data, "disk_ms", None) is not None:
         meta["srv"]["disk"] = data.disk_ms   # the part of "read" spent on the disk; the rest: the decoding
     return display_png(data, meta, q)
@@ -491,7 +516,9 @@ def replay_video(q, out=None):
     except ValueError:
         raise video.VideoError("bad parameter")
     n = get_night(folder)
-    n.refresh(max_age=5)
+    idx = n.look(max_age=5)
+    if not all(idx.holds(x) for x in _gens(q)):   # (the page chose frames a..b on a timeline of before)
+        raise video.VideoError(GT_MOVED.replace("nothing was saved", "no video was made"))
     s = video.settings(q)
     ov = overlay.parse((q.get("ov") or [""])[0])
     if ov and not overlay.available():
@@ -510,6 +537,8 @@ def replay_video(q, out=None):
         tracks = replay_info({"folder": [folder], "all": ["1"]})["detected"] if "fmdt" in ov else []
         objs = overlay.objects(labels, tracks, ov)
     info = video.make(n, a0, b0, s, out, about, objs=objs, show_time="time" in ov)
+    if n.idx.epoch != idx.epoch:   # the frames changed their numbers while it was made: it may hold other frames
+        raise video.VideoError(GT_MOVED.replace("nothing was saved", "no video was made"))
     info["name"] = "night_%s_%d-%d.mp4" % (re.sub(r"[^\w.-]", "_", name, flags=re.ASCII), a0 + 1, b0 + 1)   # ASCII: a header
     return info
 
@@ -528,6 +557,12 @@ def gt_file(folder):
 
 
 GT_READ_ONLY = "this night is read only, its labels are shown, not changed: %s"
+GT_MOVED = ("the frames of this night changed their numbers since the page read them (segments came or went): "
+            "nothing was saved, the night is read again")
+GT_ABSENT = {"first": "the first frame of this label is not in the folder: it cannot be changed here",
+             "last": "the last frame of this label is not in the folder: its frames stay as they are written, "
+                     "its class, its note and its points can still be changed"}
+GT_BACK = ("the last frame of this label is in the folder again: nothing was saved, the labels are read again")
 
 
 class GtContext:
@@ -537,7 +572,9 @@ class GtContext:
         get = lambda k: (a.get(k)[0] if isinstance(a.get(k), list) else a.get(k)) or ""
         self.folder = get("folder")
         self.night = get_night(self.folder)
-        self.night.refresh(max_age=LOOK_S)   # (the page that follows a night asks its labels at each refresh)
+        # (the page that follows a night asks its labels at each refresh.) One state of the night for the whole
+        # request: every label is placed with the same numbers, the ones "gen" names
+        self.idx = self.night.look(max_age=LOOK_S)
         self.kind = "night"
         name = layout.label(self.folder)   # <night>/<camera> in layout 3: the copy of each camera of each night apart
         # a night in a folder the host says is read only: its labels are read, and the store refuses every change by
@@ -547,15 +584,24 @@ class GtContext:
         self.store = groundtruth.store(layout.Paths(self.folder).gt_file,
                                        os.path.join(GT_DIR, "night_%s.json" % name.replace("/", "__")),
                                        {"scope": "night", "night": name, "folder": self.folder}, may_write)
-        self.total = self.night.total
+        self.total = self.idx.total
 
     def size(self):
-        s = self.night.segs[0] if self.night.segs else None
+        s = self.idx.segs[0] if self.idx.segs else None
         return (s.w, s.h) if s else (0, 0)
 
     # --- stored entry -> markers of the timeline ------------------------------------------------------------------ #
     def _night_g(self, seg, k, utc):
-        return self.night.label_g(seg, k, utc)
+        return self.night.label_g(seg, k, utc, self.idx)
+
+    def placed(self, e):
+        """(first frame, last frame as written, last frame as shown) of a stored label on the timeline. First frame
+        None: its frames are not in the folder, it is not shown. Last frame as written None: its last frame is not
+        in the folder; it is then shown on its first frame only (as one written before its first frame is), and
+        what is written is kept."""
+        gb = self._night_g(e.get("seg_beg"), e.get("k_beg", -1), e.get("utc_beg"))
+        ge = self._night_g(e.get("seg_end"), e.get("k_end", -1), e.get("utc_end"))
+        return gb, ge, None if gb is None else max(gb, ge if ge is not None else gb)
 
     def markers(self):
         """Labels as timeline markers. The number shown to the user (G1, G2, ...) follows the time: it is the rank of
@@ -566,23 +612,32 @@ class GtContext:
         for e in self.store.load():
             base = {k: e.get(k) for k in ("id", "num", "class", "note", "origin", "fmdt", "links", "unlinks", "xbeg", "ybeg", "xend", "yend",
                                            "modified_utc", "author", "created_by")}
-            gb = self._night_g(e.get("seg_beg"), e.get("k_beg", -1), e.get("utc_beg"))
-            ge = self._night_g(e.get("seg_end"), e.get("k_end", -1), e.get("utc_end"))
+            gb, ge, shown = self.placed(e)
             if gb is None:
                 self.absent += 1
                 continue
             when[e["id"]] = (gb, e.get("num") or 0)
-            out.append(dict(base, gbeg=gb, gend=max(gb, ge if ge is not None else gb), utc=e.get("utc_beg")))
+            m = dict(base, gbeg=gb, gend=shown, utc=e.get("utc_beg"))
+            if ge is None:
+                m["end_absent"] = True   # its last frame is not in the folder: shown on its first frame
+            out.append(m)
         rank = {i: n + 1 for n, i in enumerate(sorted(when, key=when.get))}
         for m in out:
             m["num"] = rank[m["id"]]
         return sorted(out, key=lambda m: m["gbeg"])
 
     # --- frames of the timeline -> what is stored ----------------------------------------------------------------- #
-    def native(self, gbeg, gend):
+    def native(self, gbeg, gend, old=None, keep=()):
+        """What is stored for a label on frames gbeg to gend. keep: the ends ("beg", "end") the page did not move:
+        what the label `old` has written for them stays as it is (the segment, the frame and the time written name
+        the frame for good; they are not made again from a number, which is only what they were at one moment)."""
         out = {}
         for tag, g in (("beg", gbeg), ("end", gend)):
-            _, s, k = self.night.locate(g)
+            if old is not None and tag in keep:
+                out.update({k + tag: old[k + tag] for k in ("seg_", "k_", "utc_", "time_") if k + tag in old})
+                out["frame_" + tag] = g   # (the number of that frame today: said with the label, never read back)
+                continue
+            _, s, k = self.night.locate(g, self.idx)
             utc = self.night.frame_utc(s, k)
             out.update({"seg_" + tag: os.path.basename(s.path), "k_" + tag: k, "utc_" + tag: round(utc, 6),
                         "time_" + tag: dt.datetime.fromtimestamp(utc, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z",
@@ -597,7 +652,9 @@ def gt_list(a):
     r = {"kind": c.kind, "entries": entries, "absent": getattr(c, "absent", 0), "file": c.store.path, "backup": c.store.backup,
          "history": c.store.history, "classes": groundtruth.CLASSES, "can_undo": not c.readonly and c.store.can_undo(),
          "can_redo": not c.readonly and c.store.can_redo(),
-         "shared": False, "w": w, "h": h}
+         "shared": False, "w": w, "h": h, "gen": c.idx.gen()}   # gen: the state of the night the labels are placed on
+    if not all(c.idx.holds(g) for g in _gens(a)):   # the page holds numbers of before (replay_info): these are not for them
+        r["moved"] = True
     if c.readonly:   # the page shows the labels and offers nothing that changes them
         r.update(readonly=True, note=GT_READ_ONLY % c.readonly)
     return r
@@ -633,6 +690,15 @@ def gt_save(p, c):
         gb, ge = int(e["gbeg"]), int(e["gend"])
     except (KeyError, TypeError, ValueError):
         return 400, {"error": "gbeg and gend (frames of the timeline) are required"}
+    # The frames are numbers of the timeline as the page read it. The page names the states it read them in, and
+    # nothing is written when one of them does not stand any more: the same numbers would name other frames.
+    gens = _gens(p)
+    if not gens or not all(isinstance(g, str) for g in gens):
+        return 400, {"error": "gen is required: the state of the night the frames were read in, as /api/replay/info and /api/gt give it"}
+    if not all(c.idx.holds(g) for g in gens):
+        return 409, {"error": GT_MOVED, "moved": True}
+    if ge >= max(int(g.rsplit(".", 1)[1]) for g in gens):   # a frame numbered after every state named: nothing says it is still that one
+        return 409, {"error": GT_MOVED, "moved": True}
     if not 0 <= gb <= ge < c.total:
         return 400, {"error": "frames out of the timeline: %d-%d (0-%d)" % (gb, ge, c.total - 1)}
     w, h = c.size()
@@ -645,10 +711,27 @@ def gt_save(p, c):
             except (TypeError, ValueError):
                 return 400, {"error": "bad %s" % k}
         rec[k] = v
+    old = c.store.get(e["id"]) if e.get("id") else None
+    if e.get("id") and not old:
+        return 404, {"error": "this ground truth entry does not exist any more"}
+    keep = ()
+    if old:   # the ends the page did not move keep what is written for them
+        was_beg, was_end, shown = c.placed(old)
+        keep = tuple(t for t, same in (("beg", gb == was_beg), ("end", ge == shown)) if same)
+        if was_beg is None or (was_end is None and len(keep) < 2):
+            return 409, {"error": GT_ABSENT["first" if was_beg is None else "last"]}
+        if e.get("end_absent") and was_end is not None:
+            # The page showed this label on its first frame only, its last one not being in the folder; it is there
+            # now. The last frame the page sends is that first one: never written over the real one.
+            if (gb, ge) != (was_beg, was_beg):
+                return 409, {"error": GT_BACK}
+            keep, ge = ("beg", "end"), shown   # (the last frame as it is placed now, not the first one the page sent)
     try:
-        rec.update(c.native(gb, ge))
+        rec.update(c.native(gb, ge, old, keep))
     except ValueError as ex:
         return 400, {"error": str(ex)}
+    if old and "end" in keep and was_end != shown:   # a last frame that is not shown where it is: nothing of it is written again
+        rec["frame_end"] = old.get("frame_end")
     for k in ("links", "unlinks"):  # FMDT tracks tied to (or kept away from) this object by hand: "n:launch:run:tid", "v:video:tid"
         v = e.get(k)
         if v is None:
@@ -656,9 +739,6 @@ def gt_save(p, c):
         if not (isinstance(v, list) and len(v) <= 500 and all(isinstance(x, str) and GT_LINK_RE.match(x) for x in v)):
             return 400, {"error": "bad %s" % k}
         rec[k] = sorted(set(v))
-    old = c.store.get(e["id"]) if e.get("id") else None
-    if e.get("id") and not old:
-        return 404, {"error": "this ground truth entry does not exist any more"}
     if old:  # where it comes from never changes
         rec.update(id=old["id"], origin=old.get("origin"), fmdt=old.get("fmdt"))
         for k in ("links", "unlinks"):
@@ -712,7 +792,9 @@ def gt_proposal(p):
     accepts what they choose through /api/gt/save, one object at a time."""
     c = GtContext(p)
     try:
-        return 200, proposal.proposal(p.get("file"), c.night, c.markers(), c.size())
+        r = proposal.proposal(p.get("file"), c.night, c.markers(), c.size(), c.idx)
+        r["gen"] = c.idx.gen()   # (the numbers of its rows are of that state: given back with what is accepted)
+        return 200, r
     except proposal.ProposalError as ex:
         return 400, {"error": str(ex)}
 

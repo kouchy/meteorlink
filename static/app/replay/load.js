@@ -1,7 +1,7 @@
 import {$, api, fmtDur, notify} from '../base/core.js';
 import {up} from '../base/hooks.js';
 import {rDrawImage, rDrawTimeline} from './draw.js';
-import {GT, gtBar, gtKey, gtLoad, rActions, rNightTxt} from './groundtruth.js';
+import {GT, gtBar, gtKey, gtLoad, gtRenumbered, rActions, rNightTxt} from './groundtruth.js';
 import {rList, rWantOthers} from './list.js';
 import {rHeld, rMerge} from './merge.js';
 import {rFetch} from './overlays.js';
@@ -32,7 +32,10 @@ export async function rLoadInfo(reset) {
   const bar = reset ? rLoadBar() : null;   // opening a night: several seconds the first time
   // the answer held is named (its stamp; 0: none): the machine then sends only the tracks that changed since (merge.js)
   const held = rHeld(R.info, reset);
-  try { I = await api(`/api/replay/info?${rQuery()}&all=${all ? 1 : 0}&since=${held ? encodeURIComponent(held.stamp) : 0}${up.infoQuery()}`); }
+  // ... and so is the state of the night its frame numbers were read in (gen): the machine says when frames changed
+  // their numbers since (moved), and what the page holds with numbers of before is let go
+  const gen = !reset && R.info && R.info.gen ? '&gen=' + encodeURIComponent(R.info.gen) : '';
+  try { I = await api(`/api/replay/info?${rQuery()}&all=${all ? 1 : 0}&since=${held ? encodeURIComponent(held.stamp) : 0}${gen}${up.infoQuery()}`); }
   finally { if (bar) bar(); }
   if (!I.error) I.allLoaded = all;
   if (R.src !== src) return;   // an answer for a source no longer shown: it must not replace the one of the source shown
@@ -42,6 +45,7 @@ export async function rLoadInfo(reset) {
     if (!m) return;   // another answer came meanwhile: these changes are not made from what is held now
     Object.assign(I, m);
   }
+  if (I.moved && !reset) gtRenumbered();
   const grew = R.info && I.total > R.info.total;
   R.info = I;
   // the list is rebuilt from the server (every 5 s during a night): the FMDT track being selected is a NEW object now,

@@ -169,7 +169,11 @@ export function init() {
       if (drag) { R.g = Math.max(0, Math.min(rTotal() - 1, Math.round(at(e)))); rDrawTimeline(); if (!R.loading) rFetch(R.g); }
     });
     window.addEventListener('mouseup', () => {
-      if (edge && GT.sel) { const near = GT.sel.gbeg; edge = null; rFetch(R.g); gtSave({...GT.sel}, near); return; }
+      if (edge) {   // (always let go: with no label selected any more, the next move of the mouse would change another one)
+        edge = null;
+        if (GT.sel) { const near = GT.sel.gbeg; rFetch(R.g); gtSave({...GT.sel}, near); }
+        return;
+      }
       if (drag) { drag = false; rFetch(R.g); }
     });
     c.addEventListener('wheel', e => {
@@ -217,7 +221,7 @@ export function init() {
     }
     // labels made from another screen (a published one does not change): every 2 s at most, the machine reads the whole
     // file again for each answer and no image leaves it meanwhile
-    else if ($('#tab-replay').classList.contains('active') && R.info && GT.data && !rFixedRO() && performance.now() - gtAsked > 1900) { gtAsked = performance.now(); gtLoad(); }
+    else if ($('#tab-replay').classList.contains('active') && R.info && (GT.data || GT.lost) && !rFixedRO() && performance.now() - gtAsked > 1900) { gtAsked = performance.now(); gtLoad(); }
   });
   (async function rLiveLoop() {   // following the running night or a camera preview: the newest frame every "refresh"
     let due = 0;   // when the next frame is asked: a fixed pace, whether the one before has come or not (a timer that wakes late is caught up)

@@ -5,7 +5,7 @@ import {rDrawImage, rDrawTimeline} from './draw.js';
 import {rList, rListSel} from './list.js';
 import {rLoadInfo} from './load.js';
 import {rMeteorNav} from './navigate.js';
-import {rPause, rSeek} from './overlays.js';
+import {rForget, rPause, rSeek} from './overlays.js';
 import {R, rDet, rDetected, rExpected, rFixedRO, rFps, rReadOnly, rRecorded, rSrcKey, rTotal, rWhere, utcStr} from './source.js';
 
 // ---- ground truth: labels made by hand (bottom lane of the timeline)
@@ -19,7 +19,12 @@ export const GT = {data: null, raw: '', sel: null, trk: null, arm: null, busy: f
 const gtDraft = e => GT.draft && e && GT.draft.id === e.id ? GT.draft.value : null;
 export const gtEntries = () => (GT.data && R.src && R.src.kind !== 'preview') ? GT.data.entries : [];
 const gtQ = () => rWhere();
-const gtW = () => ({...gtQ(), author: gtAuthor()});
+// The frames of a night are numbers of one state of its folder, which the machine names with each answer ("gen": the
+// timeline in R.info, the labels in GT.gen). What changes a label names the states its numbers were read in: the
+// machine refuses it when frames changed their numbers since (a segment came before others, or went away).
+const gtGens = () => [R.info && R.info.gen, GT.gen, R.meta && R.meta.gen].filter(Boolean);   // (the timeline, the labels, the frame shown)
+const gtW = () => ({...gtQ(), author: gtAuthor(), gen: gtGens()});
+const gtRaw = r => JSON.stringify({...r, gen: undefined});   // what the labels are, whatever the state they are placed in
 // every request of the ground truth: to the server, unless the page keeps it itself (up.gtApi: the visitor's labels in the Catalog)
 const gtApi = (path, body) => up.gtApi(path, body) || api(path, body);   // a change: with the name that signs it in open mode (with roles the server puts the login name)
 // Which label goes with which detection. Several objects can be in the sky at the same time (two meteors, a meteor and
@@ -110,26 +115,60 @@ export function gtStats() {
 }
 export async function gtLoad() {
   if (!R.src || R.src.kind === 'preview') { GT.data = null; gtBar(); return; }
-  const key = rSrcValue(), r = await gtApi('/api/gt?' + new URLSearchParams(gtQ()));
+  const q = new URLSearchParams(gtQ());
+  for (const g of gtGens()) q.append('gen', g);   // the states the page holds numbers of: the timeline shown, the labels held
+  const key = rSrcValue(), era = R.era || 0, r = await gtApi('/api/gt?' + q);
   if (key !== rSrcValue() || GT.busy) return;
+  if (era !== (R.era || 0)) return gtLoad();   // asked with the numbers of before: asked again with those of now
   if (r.error) {
     if (!r.offline && GT.err !== r.error) notify('error', 'Ground truth not available: ' + r.error);
     const was = rReadOnly();
-    GT.err = r.error; GT.data = null; GT.raw = '';
+    GT.err = r.error; GT.data = null; GT.raw = ''; GT.gen = null;
     if (rReadOnly() !== was) up.srcChanged();   // (not known to be read only any more: the proposal follows, as in gtSet)
     gtBar(); return;
   }
   GT.err = null;
-  const raw = JSON.stringify(r);
-  if (raw !== GT.raw) gtSet(r);
+  if (r.moved) return gtMoved();
+  GT.gen = r.gen || null;
+  if (gtRaw(r) !== GT.raw) gtSet(r);
+}
+// Labels that are placed with other numbers than the timeline shown: not taken, the timeline is read again first
+// (rLoadInfo is then told the same, lets go of what the page holds and asks the labels again).
+export function gtMoved() {
+  gtRenumbered();   // at once: nothing of before is saved or shown while the night is read again
+  if (GT.movedAsk) return;
+  GT.movedAsk = true;
+  rLoadInfo(false).finally(() => { GT.movedAsk = false; });
+}
+// The frames of the night changed their numbers: what the page holds with numbers of before is not of this timeline
+// any more. The labels are asked again (by rLoadInfo, which calls this), the label selected or being placed is let
+// go, the images kept are forgotten. Said once per night, and each time a label being placed is let go.
+export function gtRenumbered() {
+  const lost = !!(GT.arm || GT.draft);
+  R.era = (R.era || 0) + 1;   // what was read before (a frame on its way, a label held by a field or a list) is not taken any more
+  rPause();
+  GT.data = null; GT.raw = ''; GT.gen = null; GT.sel = null; GT.trk = null; GT.arm = null; GT.draft = null;
+  rForget(); R.img = null; R.meta = null; gtBar();
+  const cv = $('#r_img');   // (the image of before is not left on the screen under numbers that are not its own)
+  if (cv && cv.getContext) cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
+  GT.lost = true;   // (navigate.js: the labels are asked again even if the night could not be read again at once)
+  up.renumbered();
+  if (lost || GT.movedSaid !== rSrcKey()) {
+    notify(lost ? 'warn' : 'info', 'The frames of this night were numbered again (a segment came or went): the timeline and the labels are read again.'
+      + (lost ? ' The label being placed was let go: nothing was saved.' : ''), 15000);
+  }
+  GT.movedSaid = rSrcKey();
 }
 function gtSet(r, id, near) {
+  if (r.moved) return gtMoved();   // (the answer to a change, made a moment after it: of a newer state than the timeline)
+  GT.gen = r.gen || GT.gen;
   if (r.absent && GT.absentSaid !== rSrcKey() + ':' + r.absent) {   // said once per night and per count
     GT.absentSaid = rSrcKey() + ':' + r.absent;
     notify('warn', `${r.absent} label${r.absent === 1 ? '' : 's'} of the ground truth cannot be shown: ${rReadOnly() ? 'the frames they are on are not in these recordings.' : 'the frames they are on are not in this folder (night being copied or compressed, or segments missing). They stay in the file.'}`, 20000);
   }
   const was = rReadOnly();
-  GT.data = r; GT.raw = JSON.stringify(r);
+  GT.data = r; GT.raw = gtRaw(r); GT.lost = false;
+  for (const e of r.entries || []) e._era = R.era || 0;   // (gtSave: a label read before the frames changed their numbers is not saved)
   if (rReadOnly() !== was) {   // the folder of the night was marked read only, or opened again (Machine > Disks and folders)
     if (!was) { GT.arm = null; GT.draft = null; GT.undo = []; GT.redo = []; }
     up.srcChanged();   // (the proposal: compared with a ground truth that can be changed only)
@@ -152,7 +191,14 @@ export function gtSelectTrack(t) {   // a marker of FMDT: its label if it has on
 // GT_WINDOW of them: a Ctrl+Z too many never undoes older work. {seq: the change in the history, g: where it is}
 const GT_WINDOW = 10;
 function gtDid(seq, g) { if (seq == null) return; GT.undo.push({seq, g}); if (GT.undo.length > GT_WINDOW) GT.undo.shift(); GT.redo = []; }
-export async function gtSave(e, near) {
+// more: the states other numbers of this label were read in (a proposal compared with the night).
+export async function gtSave(e, near, more = []) {
+  const {_era, ...rest} = e;
+  if (_era != null && _era !== (R.era || 0)) {   // held since before the frames changed their numbers (a field, a list, a drag)
+    notify('warn', 'Label not saved: the frames of this night were numbered again since it was read. Do it again on the labels shown now.');
+    return null;
+  }
+  e = rest;
   if (rReadOnly()) {   // a ground truth shown, not changed (MeteorLink Catalog; a night in a folder that is read only)
     if (!rFixedRO()) { GT.raw = ''; gtLoad(); }   // (marked while a label was being moved: shown again as it is kept)
     return null;
@@ -160,8 +206,15 @@ export async function gtSave(e, near) {
   const d = gtDraft(e); if (d != null) e = {...e, note: d};
   GT.busy = true;
   try {
-    const r = await gtApi('/api/gt/save', {...gtW(), entry: e});
-    if (r.error) { notify('error', 'Label not saved: ' + r.error); GT.raw = ''; gtLoad(); return null; }
+    const w = gtW(), era = R.era || 0;
+    const r = await gtApi('/api/gt/save', {...w, gen: [...w.gen, ...more.filter(Boolean)], entry: e});
+    if (gtOld(era)) { if (r.error) notify('error', 'Label not saved: ' + r.error); return r.error ? null : r.id; }
+    if (r.error) {
+      notify('error', 'Label not saved: ' + r.error);
+      GT.raw = '';   // (what the page changed in place and did not save is shown again as it is kept)
+      if (r.moved) rLoadInfo(false); else gtLoad();   // (moved: the night is read again, then its labels)
+      return null;
+    }
     if (d != null && gtDraft(e) === d) GT.draft = null;   // saved, and nothing typed since
     gtDid(r.seq, e.gbeg);
     GT.trk = null; gtSet(r.gt, r.id, near != null ? near : e.gbeg);
@@ -188,17 +241,35 @@ async function gtLabelTrackSave(t, cls) {
     origin: {kind: R.info.run ? 'catalog-run' : 'fmdt', launch: t.launch, run: t.run, tid: t.tid, night: R.info.name},
     fmdt: {type: t.type, gbeg: t.gbeg, gend: t.gend, xbeg: t.xbeg, ybeg: t.ybeg, xend: t.xend, yend: t.yend}});
 }
+// "This frame", for what makes or moves a label, is the frame of the image shown: the playhead (R.g) may be elsewhere
+// (a frame asked that has not come or did not come, the newest frame of a night followed, counted before its image
+// is there). The playhead is put on the image; with no image shown, nothing is done.
+function gtHere() {
+  if (!R.img || !R.meta || R.meta.g == null) { notify('info', 'No image is shown yet: wait for it, then do it again.', 4000); return false; }
+  if (R.meta.g !== R.g) { R.g = R.meta.g; rDrawTimeline(); }
+  return true;
+}
+export const gtReady = () => !!GT.data;   // the labels of the night are read (not while they are read again)
 export async function gtAdd() {
   if (!R.info || !rTotal() || R.src.kind === 'preview' || rReadOnly()) return;
   rPause(); R.follow = false;
+  if (!gtReady() || !gtHere()) return;
   const id = await gtSave({class: 'meteor', gbeg: R.g, gend: R.g, origin: {kind: 'manual'}});
   if (id) { GT.arm = 'start'; gtBar(); }
 }
+// The answer of a change asked before the frames changed their numbers: its labels are numbered as before, they are
+// not shown; those of now are read (the change itself was made or refused by the server, which knows the numbers).
+function gtOld(era) {
+  if (era === (R.era || 0)) return false;
+  GT.raw = ''; setTimeout(gtLoad, 0);   // (after the change in progress lets go: gtLoad takes nothing while one is)
+  return true;
+}
 export async function gtDelete() {
   const e = GT.sel; if (!e || rReadOnly()) return;
-  const r = await gtApi('/api/gt/delete', {...gtW(), id: e.id});
+  const era = R.era || 0, r = await gtApi('/api/gt/delete', {...gtW(), id: e.id});
+  if (gtOld(era)) return;
   if (r.error) return notify('error', 'Label not deleted: ' + r.error);
-  notify('info', `Label deleted (${e.class}, frames ${e.gbeg}–${e.gend})` + (GT.data.shared ? ': it is gone from every pass and every demo night' : '') + '. ↶ Undo brings it back.', 8000);
+  notify('info', `Label deleted (${e.class}, frames ${e.gbeg}–${e.gend})` + (GT.data && GT.data.shared ? ': it is gone from every pass and every demo night' : '') + '. ↶ Undo brings it back.', 8000);
   gtDid(r.seq, e.gbeg);
   GT.sel = null; gtSet(r.gt);
 }
@@ -212,7 +283,8 @@ export async function gtStep(redo) {
   const a = from[from.length - 1];
   GT.busy = true;
   try {
-    const r = await gtApi(redo ? '/api/gt/redo' : '/api/gt/undo', {...gtW(), seq: a.seq});
+    const era = R.era || 0, r = await gtApi(redo ? '/api/gt/redo' : '/api/gt/undo', {...gtW(), seq: a.seq});
+    if (gtOld(era)) { GT.undo = []; GT.redo = []; return; }
     if (r.error) { GT.undo = []; GT.redo = []; notify('error', name + ': ' + r.error); GT.raw = ''; gtLoad(); return; }
     from.pop(); to.push(a); if (GT.undo.length > GT_WINDOW) GT.undo.shift();
     notify('info', (redo ? 'Redone: ' : 'Undone: ') + (GT_WHAT[redo ? 'redo' : 'undo'][redo ? r.redone : r.undone] || ''), 4000);
@@ -231,7 +303,7 @@ async function gtUndo() {
   GT.redo = []; GT.sel = null; gtSet(r.gt, r.id); if (GT.sel) rSeek(GT.sel.gbeg);
 }
 export function gtSetFrame(which) {   // first / last frame of the selected label = current frame
-  const e = GT.sel; if (!e) return;
+  const e = GT.sel; if (!e || !gtHere()) return;
   const n = {...e};
   if (which === 'beg') { n.gbeg = R.g; if (n.gend < n.gbeg) n.gend = n.gbeg; } else { n.gend = R.g; if (n.gbeg > n.gend) n.gbeg = n.gend; }
   gtSave(n);
@@ -362,17 +434,19 @@ function gtTracksOf(e) { return gtPairs().e2t.get(gtEntries().find(x => gtSame(x
 export async function gtToggleLink(t) {   // tie an FMDT track to the selected label, or take it away: what you decide always wins over the automatic pairing
   const e = GT.sel; if (!e || !t || rReadOnly()) return;
   const k = gtKey(t), mine = gtSame(gtOf(t), e), n = {...e, links: (e.links || []).filter(x => x !== k), unlinks: (e.unlinks || []).filter(x => x !== k)};
-  if (mine) { n.unlinks.push(k); notify('info', `${t.type} #${t.tid} is no longer part of ${gtName(e)}`, 4000); }
+  let said;   // told once the label is saved
+  if (mine) { n.unlinks.push(k); said = ['info', `${t.type} #${t.tid} is no longer part of ${gtName(e)}`]; }
   else {
     const o = gtOf(t);
     if (o) { notify('warn', `${t.type} #${t.tid} already belongs to ${gtName(o)}: unlink it there first`); return; }
     n.links.push(k);
     let grown = false;   // the object covers all its pieces: its window and its two points follow the first and the last one
-    if (t.gbeg < n.gbeg) { n.gbeg = t.gbeg; if (t.xbeg != null) { n.xbeg = t.xbeg; n.ybeg = t.ybeg; } grown = true; }
-    if (t.gend > n.gend) { n.gend = t.gend; if (t.xend != null) { n.xend = t.xend; n.yend = t.yend; } grown = true; }
-    notify('ok', `${t.type} #${t.tid} is now part of ${gtName(e)}` + (grown ? ' (its time window was extended)' : ''), 4000);
+    if (e.end_absent) ;   // (its last frame is not in the folder: its window is not known here, it is left as written)
+    else if (t.gbeg < n.gbeg) { n.gbeg = t.gbeg; if (t.xbeg != null) { n.xbeg = t.xbeg; n.ybeg = t.ybeg; } grown = true; }
+    if (!e.end_absent && t.gend > n.gend) { n.gend = t.gend; if (t.xend != null) { n.xend = t.xend; n.yend = t.yend; } grown = true; }
+    said = ['ok', `${t.type} #${t.tid} is now part of ${gtName(e)}` + (grown ? ' (its time window was extended)' : '')];
   }
-  await gtSave(n, e.gbeg);
+  if (await gtSave(n, e.gbeg)) notify(said[0], said[1], 4000);
 }
 export function gtArm(which) { if (rReadOnly()) return; GT.arm = GT.arm === which ? null : which; rPause(); gtBar(); }
   
@@ -429,7 +503,8 @@ export async function rOpen(src) {   // show this source (see R.src in source.js
   rPause();
   R.src = src;
   R.info = null; R.img = null; R.meta = null;
-  GT.data = null; GT.raw = ''; GT.sel = null; GT.trk = null; GT.arm = null; GT.undo = []; GT.redo = []; gtBar();   // another ground truth file
+  R.era = (R.era || 0) + 1;   // (an answer on its way for the source of before is not taken for this one)
+  GT.data = null; GT.raw = ''; GT.gen = null; GT.sel = null; GT.trk = null; GT.arm = null; GT.undo = []; GT.redo = []; gtBar();   // another ground truth file
   up.srcChanged();
   const pv = R.src.kind === 'preview';
   document.querySelectorAll('#tab-replay .rnav').forEach(e => e.style.display = pv ? 'none' : '');
@@ -494,6 +569,7 @@ export function init() {
         return;
       }
       if (e && GT.arm) {
+        if (!gtHere()) return;
         const n = {...e}, a = GT.arm;
         if (a === 'start') { n.gbeg = R.g; n.xbeg = x; n.ybeg = y; if (n.gend < n.gbeg) n.gend = n.gbeg; }
         else { n.gend = R.g; n.xend = x; n.yend = y; if (n.gbeg > n.gend) n.gbeg = n.gend; }
@@ -518,7 +594,7 @@ export function init() {
     window.addEventListener('mouseup', () => {
       if (drag && GT.sel && moved) {
         const n = {...GT.sel};
-        if (line) {   // slid along the line: the object starts (square) or ends (round) at the frame shown
+        if (line && gtHere()) {   // slid along the line: the object starts (square) or ends (round) at the frame shown
           if (drag === 'beg') { n.gbeg = R.g; if (n.gend < n.gbeg) n.gend = n.gbeg; } else { n.gend = R.g; if (n.gbeg > n.gend) n.gbeg = n.gend; }
         }
         gtSave(n, R.g);

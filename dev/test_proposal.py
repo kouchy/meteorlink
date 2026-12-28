@@ -40,6 +40,9 @@ class FakeNight:
     def refresh(self, max_age=1.0):
         pass
 
+    def look(self, max_age=1.0):   # its segments and their numbers as they are now, as one state (replay.Night.look)
+        return replay.Index(self.segs, self.starts, self.starts[-1] + self.segs[-1].n, 1)
+
 
 def view_utc(night, g):
     """The time of a frame as the viewer of the Catalog writes it into a file (replay/source.js rUtcOf, then the
@@ -63,7 +66,7 @@ def test_place():
     g = {"seg_beg": "seg_20261214_000150.bin", "k_beg": 5, "utc_beg": 0, "seg_end": "seg_20261214_000150.bin", "k_end": 9, "utc_end": 0}
     check("place: a ground truth of MeteorLink by its segment and frame (.bin -> .binz)", proposal.place(g, n) == (1005, 1009))
     check("place: its segment not here and no time: not in this night", proposal.place(dict(g, seg_beg="seg_x.bin", seg_end="seg_x.bin"), n) is None)
-    # label_g keeps the names of the segments until they are listed again (replay._by_stem): what it must still see
+    # label_g finds a segment by its name in the state of the night it is given (replay.Index.by_stem): what it must still see
     check("label_g: a frame past the end of its segment, no time: nowhere", n.label_g("seg_20261214_000150.bin", 1000, 0) is None)
     n.segs[1].n = 1001   # the segment being written grew (refresh_tail: the same list, the same Segment)
     check("label_g: the frames a segment got since its name was read", n.label_g("seg_20261214_000150.bin", 1000, 0) == 2000)

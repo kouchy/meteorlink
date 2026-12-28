@@ -270,6 +270,21 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- **Viewer: a label is never written on other frames than the ones shown.** The page names a frame by its number
+  on the timeline, and the numbers of a night changed when a segment came before others or went away (a night being
+  copied, files moved by hand, a clock put back between two starts): a page opened before then wrote a label on
+  other frames, without an error. The page now says which state of the night it read, the change is refused when
+  frames changed their numbers since, and the page reads the night again (*The frames of this night were numbered
+  again*). Two more cases wrote something wrong and no longer do: a label whose last frame is not in the folder
+  had it replaced by its first frame at the next change of its class; and a change of class or note wrote the
+  position again from the numbers, where it now leaves what is written. A label made or moved "at this frame" is
+  on the frame of the image shown, also while another frame is on its way. A label that names a segment which is
+  not in the folder, or which has fewer frames than the label says, is no longer shown at the same time of
+  another segment: it is counted among the labels that cannot be shown, and stays in the file. With the
+  [records of the launches](docs/users/night-layout.md), the segments are in the order they were written, launch
+  after launch, whatever the clock said: a segment named with an older time after a restart no longer moves the
+  others. The nights recorded before are read as before. For who writes a client of the API:
+  `/api/gt/save` asks for `gen` ([The numbers of the frames](docs/dev/api.md#the-numbers-of-the-frames)).
 - **Monitor, Disk free: the internal disk is no longer shown twice.** With a folder of the nights on the internal
   disk, the tile had a line named after its mount point (`/`) and the line *Internal*, for the same disk and the same
   free space. There is now one line, *Internal*, with the hours of recording left; the alerts name this disk the same
