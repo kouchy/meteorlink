@@ -120,7 +120,10 @@
   /* ---- Viewer: the keys of a keyboard are of no use here; the list scrolls in its frame ------------------------ */
   #r_help { display: none; }
   #r_listBox { max-height: 65dvh; overflow: auto; }
+  /* the preview shown stays over the page: the list takes what is left under it, so that its titles are seen */
+  #tab-replay:not(:has(#r_pvBox.folded)) #r_listBox { max-height: max(12rem, calc(100dvh - 62.5vw - 16rem)); }
   #r_list { display: table; }   /* (a table again: as a block it scrolled by itself, and its titles left with the rows) */
+  #tab-replay #r_list th { background: linear-gradient(var(--surface-pop), var(--surface-pop)), var(--page); }   /* (never see-through: the rows pass under it) */
   #r_list td { padding: var(--sp-2); }
   #r_list .gotoviz { height: var(--ctl-h-sm); padding: 0 var(--sp-3); font-size: var(--fs-sm); }
   /* the playback bar placed in the head of the preview (dragged there on a wide screen): a line of its own, which
@@ -381,7 +384,8 @@
   #tab-replay:has(#r_pvBox.folded) #gt_dockB { margin-top: var(--sp-2); }
   #r_tl.folded + #r_legend { display: none !important; }
   #gt_bar.folded .gt-head::after { content: none; }
-  #r_listBox { max-height: none; }
+  #r_listBox { max-height: calc(100dvh - var(--vw-bottom, 0px) - 5rem); overflow: auto; }   /* (its own scroll, as upright: the titles stay) */
+  #tab-replay #r_list th { background: linear-gradient(var(--surface-pop), var(--surface-pop)), var(--page); }   /* (never see-through: the rows pass under it) */
   /* the preview folded: one column, the line of the preview above the rest */
   #tab-replay.active:has(#r_pvBox.folded) { grid-template-columns: minmax(0, 1fr); }
   #tab-replay.active:has(#r_pvBox.folded) > * { grid-column: 1; }
