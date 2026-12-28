@@ -103,22 +103,36 @@ needs beyond Python; an empty one means nothing.
 |---|---|---|
 | `dev/test_install.sh` | `install.sh` and `uninstall.sh` without root and without Ubuntu: a fake root, a fake home and stub commands that keep a small state, so that a second run sees what the first one did; the C module of the decoding built, then removed. `KEEP=1` keeps the temporary folder | bash (the 3.2 of macOS is enough) |
 
-### Everything at once
+### The short set and the long suites
 
-Stopping at the first suite that fails:
+`dev/run_tests.py` runs them, every suite whatever the ones before did, and says how long each one took:
 
 ```bash
-for t in dev/test_*.py; do
-  $PY -B "$t" > /tmp/out.txt 2>&1 || { echo "FAILED: $t"; tail -5 /tmp/out.txt; break; }
-done
-dev/test_install.sh && node dev/test_layer.mjs
+$PY dev/run_tests.py            # the short set: the static checks and every suite but the long ones
+$PY dev/run_tests.py --full     # everything: the short set, then the long suites
+$PY dev/run_tests.py --long     # the long suites alone
+$PY dev/run_tests.py --list     # what each set holds
 ```
+
+| Set | What | How long | When |
+|---|---|---|---|
+| short | `check_names.py`, `check_page.py`, pyflakes, every `dev/test_*.py` that is not long, `dev/test_layer.mjs` | about 2 min 30 | at each change |
+| long | `test_nightrun.py` (13 min), `test_drivers.py`, `test_schedule.py`, `test_twilight.py`, `test_soak.py`, `test_install.sh` | about 18 min | before a push, and when the night runner, the drivers, the schedule or the installer are changed |
+
+The long suites are named in one place, `LONG` in `dev/run_tests.py`: a new suite is in the short set unless it
+is added there (more than half a minute: add it). `--python` may be given several times, to run the suites under
+several Pythons at once (`--python ~/v311/bin/python --python ~/v314/bin/python`); `check_names.py` and pyflakes
+run under each, `check_page.py`, `test_install.sh` and `test_layer.mjs` once. pyflakes, bash and Node.js are used when they are installed,
+and said *NOT RUN* at the end when they are not. The end of what a failed suite printed is shown, the exit status
+is then 1, and what each suite printed is kept in a folder named on the last line (`--keep`: also when everything
+passed). Ctrl-C stops the run.
 
 On GitHub, `.github/workflows/tests.yml` runs the two static checks and pyflakes (no warning is allowed), every
 `dev/test_*.py`, `dev/test_install.sh` and `dev/test_layer.mjs` on each push and pull request, except when only the
 documentation changed (`docs/`, `*.md`, `zensical.toml`, `requirements-docs.txt`): on Ubuntu, with ffmpeg,
 Node.js and the zstd library (for the C module), on Python 3.11 (the oldest the code is written for) and 3.14 (the
-one of the field machine). Run those of what you changed before you push. Every suite runs, whatever the ones
+one of the field machine): the short set and the long suites, always. Run the short set at each change, and
+the long suites before you push. Every suite runs, whatever the ones
 before did; the last lines a failed suite printed about its failures are said again as an error on the page of the
 run, and in its summary: no need to open the log to know which check failed.
 
