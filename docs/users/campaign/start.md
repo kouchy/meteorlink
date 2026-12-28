@@ -64,7 +64,7 @@ each night, and Monitor shows it while the night runs. The field keeps it from o
 of a schedule carries the one typed when the schedule was made.
 
 **Keep free on the disk (GB).** Under this free space (20 GB when the field is empty), the cameras stop writing their
-frames; the detection goes on.
+frames; the detection goes on, and the recording starts again by itself when room is made.
 
 **Custom output folder.** For a try, or a recording that is not a night. It replaces the night: while it holds
 something, the **Night** list is grey. With **Multiple nights** it is grey itself: a schedule records each night in the

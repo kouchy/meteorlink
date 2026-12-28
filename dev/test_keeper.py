@@ -716,6 +716,21 @@ def test_stop_and_earlier(base):
         keeper.Keeper.stopping = False
     check("a keeper that is asked to end starts no event, and its turn says so", t.get("stopped") and not events.names(L.p.events) and t["missing"] > 0, t)
     check("... the next keeper writes them all", keeper_of(L).step()["ok"] and L.kept() == KEPT, L.kept())
+    # a disk that has not the room of an event: not started, said, written at a later turn
+    L = Launch(os.path.join(base, "room"))
+    play(L)
+    k = keeper_of(L)
+    real = keeper.shutil.disk_usage
+    keeper.shutil.disk_usage = lambda path: type("U", (), {"free": keeper.ROOM_LEFT + 10})()
+    try:
+        t = k.step()
+    finally:
+        keeper.shutil.disk_usage = real
+    check("a disk that has not the room of an event and some more: no event is started, it is said, and no segment would go",
+          t["ok"] and not events.names(L.p.events) and t["missing"] > 0 and any("no room on the disk" in x for x in k.said)
+          and t["would_remove"] < len(k.order), (t, k.said))
+    k.failed.clear()
+    check("... with room again the events are written", k.step()["ok"] and L.kept() == KEPT, L.kept())
     # the program, asked to end while it waits between two turns of a launch that goes on: it ends at once
     L = Launch(os.path.join(base, "term"))
     L.record(250)

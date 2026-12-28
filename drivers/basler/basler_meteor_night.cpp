@@ -474,6 +474,7 @@ struct Stats {
     atomic<long long> fmdt_offline{0};    // not sent because no FMDT process was reading the FIFO
     atomic<int> reconnects{0};
     atomic<bool> raw_enabled{true};
+    atomic<bool> raw_paused{false}; // no segment is written for now: the disk is full; it starts again when it has room
     atomic<bool> fmdt_connected{false};
 };
 
@@ -580,21 +581,49 @@ static void disk_thread(const Options& o, Pool& pool, Queue& q) {
         }
     };
 
+    // The guard of the disk: no segment is opened with less than min_free_gb free, and a write the disk refuses for
+    // want of room closes the segment. The recording is then PAUSED, not stopped: the free space is asked again every
+    // 10 s, and a new segment is opened once there is min_free_gb plus a margin, so that it does not start and pause
+    // in turns. Any other error of the disk stops the recording until the end of the launch.
+    const double resume_gb = o.min_free_gb + max(1.0, 0.1 * o.min_free_gb);
+    auto next_check = chrono::steady_clock::now();
+    long long seg_frames = 0; // the frames written in the segment that is open
+    auto pause = [&](double fg, chrono::steady_clock::time_point mono) {
+        ostringstream ss;
+        ss << fixed << setprecision(1) << "(EE) only " << (fg < 0 ? 0.0 : fg) << " GB free on the output disk: RAW RECORDING "
+           << "PAUSED (FMDT feed continues); it starts again once " << resume_gb << " GB are free";
+        logmsg(ss.str());
+        g_stats.raw_paused = true;
+        next_check = mono + chrono::seconds(10);
+    };
+
     size_t i;
     while (q.pop(i)) {
         if (i == SIZE_MAX) continue; // timeout
         Slot& s = pool[i];
-        if (g_stats.raw_enabled) {
+        if (g_stats.raw_enabled && g_stats.raw_paused && s.mono >= next_check) {
+            const double fg = free_gb(o.out_dir);
+            if (fg < 0 || fg >= resume_gb) { // (a disk that cannot tell its room is tried: the write will say)
+                ostringstream ss;
+                if (fg >= 0) ss << fixed << setprecision(1) << "(II) " << fg << " GB free on the output disk: raw recording starts again";
+                else ss << "(II) free space not told on the output disk: raw recording starts again";
+                logmsg(ss.str());
+                g_stats.raw_paused = false;
+            } else {
+                next_check = s.mono + chrono::seconds(10);
+            }
+        }
+        if (g_stats.raw_enabled && !g_stats.raw_paused) {
             if ((fd < 0 && !zw.is_open()) || s.mono - seg_start >= chrono::seconds(o.segment_s)) {
                 close_segment();
                 double fg = free_gb(o.out_dir);
                 if (fg >= 0 && fg < o.min_free_gb) {
-                    g_stats.raw_enabled = false;
-                    logmsg("(EE) only " + to_string(fg) + " GB free on the output disk: RAW RECORDING STOPPED "
-                           "(FMDT feed continues)");
+                    pause(fg, s.mono);
                 } else {
                     seg_name = o.out_dir + "/seg_" + fmt_ut(s.ut);
+                    seg_frames = 0;
                     bool created;
+                    errno = 0;
                     if (packed) {
                         // the whole slot (always frame_bytes): every record of a file has the same size once decoded
                         created = zw.open(seg_name + ext, s.width, s.height, pixel_name(s.pixel_type),
@@ -603,12 +632,23 @@ static void disk_thread(const Options& o, Pool& pool, Queue& q) {
                         fd = ::open((seg_name + ".bin").c_str(), O_WRONLY | O_CREAT | O_EXCL, 0644);
                         created = fd >= 0;
                     }
-                    const string why = created ? "" : packed ? zw.error() : strerror(errno);
+                    int cerr = created ? 0 : errno;
+                    const string why = created ? "" : packed ? zw.error() : strerror(cerr);
                     csv = created ? fopen((seg_name + ".csv").c_str(), "w") : nullptr;
+                    if (created && !csv) cerr = errno;
                     if (!created || !csv) {
-                        logmsg("(EE) cannot create segment " + seg_name + ": " + (created ? strerror(errno) : why));
-                        close_segment();
-                        g_stats.raw_enabled = false;
+                        if (cerr == ENOSPC || cerr == EDQUOT) {
+                            // no room to create it: paused; nothing is left of a segment that was not announced
+                            zw.abandon();
+                            close_segment();
+                            ::unlink((seg_name + ext).c_str());
+                            ::unlink((seg_name + ".csv").c_str());
+                            pause(free_gb(o.out_dir), s.mono);
+                        } else {
+                            logmsg("(EE) cannot create segment " + seg_name + ": " + (created ? strerror(cerr) : why));
+                            close_segment();
+                            g_stats.raw_enabled = false;
+                        }
                     } else {
                         // a row is given to the system when it is written (no buffer kept here): the readers of a
                         // night being recorded, and the files left by a program that was killed, have every frame
@@ -625,14 +665,26 @@ static void disk_thread(const Options& o, Pool& pool, Queue& q) {
                 }
             }
             if (fd >= 0 || zw.is_open()) {
+                errno = 0; // (a failure that sets none is never taken for a full disk)
                 const bool ok = packed ? zw.write(s.data.data(), s.data.size()) : write_all(fd, s.data.data(), s.size);
+                const int werr = ok ? 0 : errno;
                 if (ok) {
+                    seg_frames++;
                     fprintf(csv, "%s,%lld,OK,%lld,%llu\n", fmt_ut(s.ut).c_str(), s.block_id, s.index, s.cam_ts);
                     g_stats.written++;
                     g_stats.bytes_written += (long long)(packed ? zw.last_record_bytes() : s.size);
                     g_stats.bytes_raw += (long long)s.size;
+                } else if (werr == ENOSPC || werr == EDQUOT) {
+                    // the disk filled up under this segment (another program writes on it too)
+                    logmsg("(EE) no room left for " + seg_name + ext + ": its last frame is not written");
+                    zw.abandon();
+                    // (not compressed: cut back to its whole frames, or its size would say nothing of them)
+                    if (!packed && fd >= 0 && ftruncate(fd, (off_t)(seg_frames * (long long)s.size)) != 0) { /* left as it is */ }
+                    close_segment();
+                    pause(free_gb(o.out_dir), s.mono);
+                    g_stats.raw_skipped++;
                 } else {
-                    logmsg("(EE) write error on " + seg_name + ext + ": " + (packed ? zw.error() : string(strerror(errno))) +
+                    logmsg("(EE) write error on " + seg_name + ext + ": " + (packed ? zw.error() : string(strerror(werr))) +
                            " -> RAW RECORDING STOPPED (FMDT feed continues)");
                     zw.abandon(); // no index after a failed write: the file says by itself that it is not complete
                     close_segment();
@@ -1427,7 +1479,7 @@ int main(int argc, char** argv) {
                     ss << fixed << setprecision(1) << "grabbed=" << g_stats.grabbed << " gaps=" << g_stats.block_gaps
                        << " err=" << g_stats.grab_errors << " overflow=" << g_stats.pool_overflow
                        << " | disk: written=" << w << " (" << (w - last_written) / dt << " fps) "
-                       << (g_stats.raw_enabled ? "" : "DISABLED ") << "free=" << free_gb(o.out_dir) << "GB"
+                       << (!g_stats.raw_enabled ? "DISABLED " : g_stats.raw_paused ? "PAUSED " : "") << "free=" << free_gb(o.out_dir) << "GB"
                        << " pool_free=" << pool.n_free() << "/" << pool.size();
                     if (th_fmdt.joinable())
                         ss << " | fmdt: " << (g_stats.fmdt_connected ? "on" : "OFF") << " sent=" << g_stats.fmdt_sent

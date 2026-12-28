@@ -136,7 +136,8 @@ home, to change before a night in the field. These ask you to act:
 | **THE NIGHT STOPPED: …** | the camera or its disk failed; the recording ended and is not started again by itself | read the message, check the cable and the disk, then [start again](start.md#a-folder-that-exists-already): the night goes on in the same folder |
 | *FMDT ended … given up at 5*, then an error | the detection ended five times in a row, each time in less than a minute; the recording goes on | **↻ Try FMDT again** in Monitor, or leave it: the frames are kept |
 | *disk …: about … of recording left … BEFORE the planned end* | the free space will not last until the end | end earlier, or stop a camera that shares the disk |
-| *RAW RECORDING DISABLED* | the disk is full or refuses the writes: the frames are no longer recorded, the detection alone goes on | free some space, or stop and start again on another disk |
+| *RAW RECORDING PAUSED* | the disk is full: the frames are not recorded for now, the detection alone goes on; the recording starts again by itself when there is room | free some space on that disk |
+| *RAW RECORDING DISABLED* | the disk refuses the writes: the frames are no longer recorded, the detection alone goes on | stop and start again, on another disk if this one is at fault |
 | *DISK LOST*, *DISK READ-ONLY* | the disk is no longer mounted, or no longer written: nothing is recorded | check its cable and its power supply |
 | *clock NOT synchronized* | the clock lost its source: the frames are recorded, their time is less sure | clock on the GPS: give the receiver a clear view of the sky. On Internet: check the connection of the machine |
 | *GPS LOST* | no fix any more: the clock goes on alone and drifts slowly | give the receiver a clear view of the sky |

@@ -540,7 +540,7 @@ Records frames into `--out` until the end time, the end of the input, or SIGTERM
 | `--until YYYY-mm-ddTHH:MM:SS` | | UTC end time; or `--duration-min M`; neither: until SIGTERM, as the night runner does. Both, or an end in the past: refused |
 | `--segment-s S` | 120 | seconds of frames per segment (Start: **Segment length (s)**, 10 to 3600 s) |
 | `--status-s S` | 10 | seconds between two status lines. Campaign counts on 10 s (below) and never passes this option |
-| `--min-free-gb G` | 20 | below this free space, stop writing segments (the FMDT feed goes on) (Start: **Keep free on the disk (GB)**) |
+| `--min-free-gb G` | 20 | below this free space no segment is opened: the recording is paused (the FMDT feed goes on) and starts again, in a new segment, once the limit plus a margin is free (a tenth of it, 1 GB at least); the room is asked again every 10 s. A write the disk refuses for want of room pauses too; any other error of the disk stops the recording until the end of the launch. A driver of your own may start again or not: one that stays stopped until the end of the launch keeps the contract (Start: **Keep free on the disk (GB)**) |
 | `--ram-mb MB` | the driver's (`ram_mb`) | frames waiting for the disk; when it is full a frame is lost (`overflow`). Basler: 4096 (about 50 s of Mono12p 1920 x 1200), the Python drivers 1024; a preview 256. Start: **RAM frame pool (MB)**, 64 MB to 80 % of the memory of the machine with 1.5 GB left for the rest (the driver's too) |
 | `--retry-s S` | 5 | seconds between two tries to open a lost camera (the program of the Basler driver always waits 5 s) |
 | `--compress CODEC` | `none` | `none`: `seg_*.bin`; `zstd` or `lz4`: `seg_*.binz`, lossless ([the format](../segment-format.md)). One of the `codecs` `check` gives: another is refused (exit status 1). Start offers the codecs of `check`, zstd first |
@@ -673,7 +673,8 @@ Campaign parses two kinds of lines (`meteorlink/campaign/acqlog.py`):
   of a night that failed.
 - A **status line**, every `--status-s` seconds while frames come: `grabbed` frames received, `gaps` frames the camera
   lost (from `Hardware_BlockID`), `err` frames received broken, `overflow` frames lost because the RAM queue was full,
-  `written` frames written, the write rate, `DISABLED ` when segments are no longer written, `free` GB on the disk of
+  `written` frames written, the write rate, `DISABLED ` when segments are no longer written (an error of the disk: until the end of the launch), `PAUSED ` when
+  they are not written for now (the disk is full: until there is room), `free` GB on the disk of
   `--out`, `pool_free/pool` free places in the RAM queue; with an FMDT feed, `fmdt: on|OFF sent dropped queue
   black[(auto)] [noise]`. Counters count from the start of `acquire`. Campaign expects one every 10 s: with none for
   35 s it raises the error *no status line for N s (camera lost? acquisition stuck?)*. A frame that got no place

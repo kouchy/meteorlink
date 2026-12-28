@@ -46,6 +46,7 @@ import bisect
 import calendar
 import json
 import os
+import shutil
 import stat
 import sys
 import time
@@ -60,6 +61,7 @@ EVENT_MAX_S = 60.0      # an event still growing is written by pieces of that le
 RETRY_S = 30.0          # an event that could not be written is tried again after that long
 GRACE_S = 200.0         # a driver gone without its record being closed: the launch is over after that long
 HOPELESS_S = 120.0      # a launch of which nothing can be done: the program ends after that long
+ROOM_LEFT = 256 << 20   # an event is written only when the disk keeps that much free after it
 LOCK_WAIT_S = 120       # with --give-up (the last turn handed over): the lock of the keeper before is waited for that long
 END_MARKS = (b"End of the program", b"Tracks statistics")   # what FMDT prints when it ends by itself (tracks.txt)
 ENDED = ("ok", "over", "why", "frames", "kept_frames", "would_remove", "kept_back", "missing", "unread")   # of an "ended" line
@@ -588,6 +590,7 @@ class Keeper:
         about = {"why": e["why"], "needs": e["needs"][:200], "margin_s": self.margin_s, "mode": "witness", "keeper": VERSION,
                  "whole": bool(final and a == e["first"] and b == e["last"])}
         try:
+            self._room(src)
             sheet = events.write(self.ev, self.n, src, about=about, frame_bytes=self.fb)
             events.verify(self.ev, sheet["event"])
         except events.EventError as err:
@@ -610,6 +613,19 @@ class Keeper:
         if self.beat:
             self.beat()
         return True
+
+    def _room(self, src):
+        """EventError when the disk has not the room of this event and ROOM_LEFT more: an event is never started on a
+        disk it would fill (the drivers leave room free for the events: their --min-free-gb). A disk that cannot tell
+        its room is tried."""
+        size = {s.path: s.bytes / max(1, s.frames) for s in self.segs.values() if s.path}
+        need = sum(n * size.get(path, 0) for path, _, n in src)
+        try:
+            free = shutil.disk_usage(self.ev if os.path.isdir(self.ev) else self.folder).free
+        except OSError:
+            return
+        if free < need + ROOM_LEFT:
+            raise events.EventError("no room on the disk for it (%.1f MB to write)" % (need / 1e6))   # (the same words at each try)
 
     def _known_events(self):
         """The frames of this launch that are in an event already: the Frame_Index of the .csv of each event of

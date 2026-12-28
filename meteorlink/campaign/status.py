@@ -912,7 +912,9 @@ def camera_alerts(now, b, many, alert0):
                 alert("warn", "RAM pool overflows since start: %d" % last["overflow"], key="ovf|all")
             if acq["err_5min"] > 0:
                 alert("warn", "grab errors: +%d in the last 5 min" % acq["err_5min"], key="graberr")
-            if last["raw_disabled"]:
+            if last.get("raw_paused"):
+                alert("error", "RAW RECORDING PAUSED: the disk is full; FMDT only. It starts again when there is room", key="rawpaused")
+            elif last["raw_disabled"]:
                 alert("error", "RAW RECORDING DISABLED (disk full or write error), FMDT only")
             if last["pool_free"] < 0.5 * last["pool"]:
                 alert("warn", "RAM pool half full (%d/%d free): disk too slow?" % (last["pool_free"], last["pool"]), key="pool")

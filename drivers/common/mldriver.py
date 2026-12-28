@@ -513,6 +513,7 @@ class Stats:
         self.grabbed = self.gaps = self.errors = self.overflow = self.written = self.skipped = 0
         self.reconnects = self.bytes_written = self.bytes_raw = 0
         self.raw_enabled = True
+        self.raw_paused = False   # no segment is written for now: the disk is full; it starts again when it has room
         self.fmdt_connected = False
         self.fmdt_sent = self.fmdt_dropped = self.fmdt_offline = 0
         self.fmdt_black = 0
@@ -524,6 +525,15 @@ def free_gb(path):
         return shutil.disk_usage(path).free / 1e9
     except OSError:
         return -1.0
+
+
+def no_room(e):
+    """Whether an error of a write says that the disk is full (or the quota reached): the recording pauses then, and
+    starts again when there is room. Any other error stops it."""
+    for x in (e, e.__cause__, e.__context__):   # (the writer of a compressed segment wraps the error of the disk)
+        if isinstance(x, OSError) and x.errno in (errno.ENOSPC, errno.EDQUOT):
+            return True
+    return False
 
 
 class RawFile:
@@ -578,7 +588,14 @@ class ZFile:
 
 class SegmentWriter(threading.Thread):
     """Writes the frames of its queue into recording/seg_<UTC>.bin (or .binz) + seg_<UTC>.csv, a new segment every
-    segment_s seconds of frames. keep > 0 (preview): only the newest keep segments are left on the disk."""
+    segment_s seconds of frames. keep > 0 (preview): only the newest keep segments are left on the disk.
+
+    The guard of the disk: no segment is opened with less than min_free_gb free, and a write the disk refuses for
+    want of room closes the segment. The recording is then PAUSED, not stopped: the free space is asked again every
+    FREE_CHECK_S, and a new segment is opened once there is min_free_gb plus a margin (resume_gb), so that it does not
+    start and pause in turns. Any other error of the disk stops the recording until the end of the launch."""
+
+    FREE_CHECK_S = 10.0
 
     def __init__(self, out, segment_s, min_free_gb, stats, pool, geo, codec="none", level=1, keep=0, lines=True):
         super().__init__(daemon=True)
@@ -607,15 +624,39 @@ class SegmentWriter(threading.Thread):
         name, seg_start = None, None
 
         def close(ok=True):
-            if seg:
-                seg.close(ok)
-            if csv:
-                csv.close()
+            # each one by itself, and never an error out of here: on a full disk a close fails too (what was not
+            # written yet is tried again), and this thread must live to start again when there is room
+            for f, args in ((seg, (ok,)), (csv, ())):
+                if f:
+                    try:
+                        f.close(*args)
+                    except Exception as e:   # noqa: BLE001
+                        log("(EE) %s is not closed whole: %s" % (name, getattr(e, "strerror", None) or e))
+
+        def whole(size):
+            """After a write that failed: a segment that is not compressed is cut back to its frames that have a row
+            (a part of a frame, or a frame without its row, would make the whole segment unreadable by its .csv)."""
+            if self.codec == "none" and name:
+                try:
+                    os.truncate(name + RawFile.ext, seg_n * size)
+                except OSError:
+                    pass
 
         def stop_raw(msg):
             log(msg)
             self.stats.raw_enabled = False
             self.stats.skipped += 1
+
+        resume_gb = self.min_free + max(1.0, 0.1 * self.min_free)
+        check, seg_n = 0.0, 0
+
+        def pause(fg, mono):
+            nonlocal check
+            log("(EE) only %.1f GB free on the output disk: RAW RECORDING PAUSED (FMDT feed continues); it starts again "
+                "once %.1f GB are free" % (max(fg, 0.0), resume_gb))
+            self.stats.raw_paused = True
+            self.stats.skipped += 1
+            check = mono + self.FREE_CHECK_S
 
         while True:
             fr = self.q.get()
@@ -624,12 +665,21 @@ class SegmentWriter(threading.Thread):
             if not self.stats.raw_enabled:
                 self.stats.skipped += 1
                 continue
+            if self.stats.raw_paused:
+                fg = free_gb(self.out) if fr.mono >= check else None
+                if fg is None or 0 <= fg < resume_gb:   # (a disk that cannot tell its room is tried: the write will say)
+                    if fg is not None:
+                        check = fr.mono + self.FREE_CHECK_S
+                    self.stats.skipped += 1
+                    continue
+                log("(II) %s on the output disk: raw recording starts again" % ("%.1f GB free" % fg if fg >= 0 else "free space not told"))
+                self.stats.raw_paused = False
             if seg is None or fr.mono - seg_start >= self.segment_s:
                 close()
                 seg = csv = None
                 fg = free_gb(self.out)
                 if 0 <= fg < self.min_free:
-                    stop_raw("(EE) only %.1f GB free on the output disk: RAW RECORDING STOPPED (FMDT feed continues)" % fg)
+                    pause(fg, fr.mono)
                     continue
                 name = os.path.join(self.folder, "seg_" + fmt_ut(fr.ut_ns))
                 try:
@@ -639,9 +689,17 @@ class SegmentWriter(threading.Thread):
                 except Exception as e:   # OSError, or SegzError of the writer
                     close(False)
                     seg = csv = None
+                    if no_room(e):
+                        for ext in (RawFile.ext, ZFile.ext, ".csv"):   # (they hold no frame, and were not announced)
+                            try:
+                                os.remove(name + ext)
+                            except OSError:
+                                pass
+                        pause(free_gb(self.out), fr.mono)
+                        continue
                     stop_raw("(EE) cannot create segment %s: %s -> RAW RECORDING STOPPED" % (name, getattr(e, "strerror", None) or e))
                     continue
-                seg_start = fr.mono
+                seg_start, seg_n = fr.mono, 0
                 self.made.append(name)
                 self._prune()
                 if self.lines:   # the segment opened, once the one before is closed: one line, written at once
@@ -651,9 +709,15 @@ class SegmentWriter(threading.Thread):
                 self.stats.bytes_raw += len(fr.data)
                 csv.write("%s,%d,OK,%d,%d\n" % (fmt_ut(fr.ut_ns), fr.block_id, fr.index, fr.cam_ts))
                 self.stats.written += 1
+                seg_n += 1
             except Exception as e:
                 close(False)
+                whole(len(fr.data))
                 seg = csv = None
+                if no_room(e):   # the disk filled up under this segment (another program writes on it too)
+                    log("(EE) no room left for %s: its last frame is not written" % name)
+                    pause(free_gb(self.out), fr.mono)
+                    continue
                 stop_raw("(EE) write error on %s: %s -> RAW RECORDING STOPPED (FMDT feed continues)"
                          % (name, getattr(e, "strerror", None) or e))
         close()
@@ -891,7 +955,7 @@ class FmdtFeed(threading.Thread):
 def status_line(st, written_fps, free, pool_free, pool, fmdt, auto_black):
     """The status line of acquisition.log, in the form Campaign parses (meteorlink/campaign/acqlog.py)."""
     s = ("grabbed=%d gaps=%d err=%d overflow=%d | disk: written=%d (%.1f fps) %sfree=%.1fGB pool_free=%d/%d"
-         % (st.grabbed, st.gaps, st.errors, st.overflow, st.written, written_fps, "" if st.raw_enabled else "DISABLED ",
+         % (st.grabbed, st.gaps, st.errors, st.overflow, st.written, written_fps, "DISABLED " if not st.raw_enabled else "PAUSED " if st.raw_paused else "",
             free, pool_free, pool))
     if fmdt:
         s += (" | fmdt: %s sent=%d dropped=%d queue=%d black=%d%s"

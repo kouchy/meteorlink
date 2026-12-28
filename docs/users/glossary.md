@@ -61,7 +61,7 @@ Custom output folder
 
 Keep free on the disk
 :   A field of Start: the cameras stop writing their raw segments when the disk has less free space than this (20 GB
-    when left empty). The detection goes on.
+    when left empty). The detection goes on, and the recording starts again when room is made.
 
 Night runner
 :   The program that records the night of one camera, apart from the page of Campaign: it starts the camera driver

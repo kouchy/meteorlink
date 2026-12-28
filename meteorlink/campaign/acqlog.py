@@ -8,7 +8,7 @@ import threading
 STATUS_RE = re.compile(
     r"^\[(?P<ts>[0-9T:\-]+Z)\] grabbed=(?P<grabbed>\d+) gaps=(?P<gaps>\d+) err=(?P<err>\d+) "
     r"overflow=(?P<overflow>\d+) \| disk: written=(?P<written>\d+) \((?P<disk_fps>[\d.]+) fps\) "
-    r"(?P<disabled>DISABLED )?free=(?P<free_gb>[-\d.]+)GB pool_free=(?P<pool_free>\d+)/(?P<pool>\d+)"
+    r"(?P<disabled>DISABLED |PAUSED )?free=(?P<free_gb>[-\d.]+)GB pool_free=(?P<pool_free>\d+)/(?P<pool>\d+)"
     r"(?: \| fmdt: (?P<fmdt>on|OFF) sent=(?P<sent>\d+) dropped=(?P<dropped>\d+) queue=(?P<queue>\d+)"
     r"(?: black=(?P<black>-?\d+)(?P<black_auto>\(auto\))?)?(?: noise=(?P<noise>[\d.]+))?)?")
 MSG_RE = re.compile(r"^\[(?P<ts>[0-9T:\-]+Z)\] (?P<msg>\((?:II|WW|EE)\).*)$")
@@ -49,7 +49,7 @@ class LogParser:
                 m = STATUS_RE.match(line)
                 if m:
                     d = m.groupdict()
-                    s = {"t": parse_ts(d["ts"]), "raw_disabled": bool(d["disabled"]), "fmdt": d["fmdt"]}
+                    s = {"t": parse_ts(d["ts"]), "raw_disabled": bool(d["disabled"]), "raw_paused": d["disabled"] == "PAUSED ", "fmdt": d["fmdt"]}
                     s["black_auto"] = bool(d.get("black_auto"))
                     s["noise"] = float(d["noise"]) if d.get("noise") else None  # background robust std (raw units)
                     for k in ("grabbed", "gaps", "err", "overflow", "written", "pool_free", "pool", "sent", "dropped",

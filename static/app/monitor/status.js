@@ -160,7 +160,7 @@ export function render(s) {
     L ? (off ? 'last night, in total' : `last 5 min: +${a.gaps_5min} / +${a.err_5min} / +${a.overflow_5min}`) : '',
     L && off ? (L.gaps || L.overflow || L.err ? 'warn' : '') : L ? (a.gaps_5min || a.overflow_5min ? 'error' : (L.gaps || L.overflow || L.err ? 'warn' : 'ok')) : ''));
   tA.push(tile('Disk write', L ? (off ? 'stopped' : num(L.disk_fps, 1) + ' fps') : '—',
-    L ? `${was}written ${L.written}` + (L.raw_disabled ? ' · DISABLED' : '') + (d.rate_gb_h && !off ? ` · ${num(d.rate_gb_h)} GB/h` + (d.compress_ratio ? ` (${d.compression} ÷${num(d.compress_ratio, 2)}, ${num(d.rate_raw_gb_h)} raw)` : '') : '') : '',
+    L ? `${was}written ${L.written}` + (L.raw_paused ? ' · PAUSED, disk full' : L.raw_disabled ? ' · DISABLED' : '') + (d.rate_gb_h && !off ? ` · ${num(d.rate_gb_h)} GB/h` + (d.compress_ratio ? ` (${d.compression} ÷${num(d.compress_ratio, 2)}, ${num(d.rate_raw_gb_h)} raw)` : '') : '') : '',
     L && !off ? (L.raw_disabled ? 'error' : 'ok') : ''));
   // Disk free: one regular table, one line per disk (the disk of the night first, bold and coloured by its level).
   // The internal disk has a line of its own unless it holds a folder of the nights: then it is one of the disks.
