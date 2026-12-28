@@ -97,6 +97,7 @@ class Paths:
         p = layout.Paths(night)
         p.recording, p.acquisition, p.config, p.time, p.runs, p.clips, p.ground_truth   (folders)
         p.fmdt_index, p.gt_file, p.removed                                               (files)
+        p.events          the folder of the events (events.py) and of the register of the segments removed
         p.sessions(), p.run_dirs(), p.clip_files()                                       (what is in them now)
         p.looked()        the same folders for one request: each is listed once, however many times it is asked
     """
@@ -116,7 +117,8 @@ class Paths:
             self.runs, self.clips = os.path.join(night, "fmdt"), os.path.join(night, "meteors")
         self.fmdt_index = os.path.join(self.runs if self.layout == LAYOUT else night, "fmdt_index.csv")
         self.gt_file = os.path.join(self.ground_truth, "ground_truth.json")
-        self.removed = os.path.join(night, removed.FOLDER, removed.FILE)   # (the register of the segments removed)
+        self.events = os.path.join(night, removed.FOLDER)
+        self.removed = os.path.join(self.events, removed.FILE)   # (the register of the segments removed)
 
     def sessions(self, names=None):
         """The session_*.json of the night, sorted by name (time). names: what the acquisition folder holds, for who

@@ -2,17 +2,21 @@
 
 Everything that reads a recorded night, shared by Campaign and the Catalog: the readers of the formats, the frames, the
 replay, the tracks of [FMDT](https://github.com/alsoc/fmdt), the ground truth and the proposals of labels. It imports
-only itself and `meteorlink.core`. It never writes in a night, with two exceptions: the ground truth store, in its own
-files, and, when the application asks for it (Campaign), `trajectories.json` next to an FMDT run. Neither is written
-where the application says the night is read only (`host.read_only`).
+only itself and `meteorlink.core`. It never writes in a night, with three exceptions: the ground truth store, in its own
+files; when the application asks for it (Campaign), `trajectories.json` next to an FMDT run; and the events a caller
+asks `events.write` for, in `events/` (nothing calls it during a night yet). None is written where the application
+says the night is read only (`host.read_only`).
 
 | Module | Role |
 |---|---|
 | [`meteorlink.recording`](#meteorlink.recording) | What reads a recorded night: segments, frames, replay, detections, ground truth. |
+| [`meteorlink.recording.events`](#meteorlink.recording.events) | An event: the frames kept around a meteor, copied out of the segments of a night as they are, with their rows and a sheet; written, read and checked. |
+| [`meteorlink.recording.fmdtlog`](#meteorlink.recording.fmdtlog) | The log FMDT writes for each frame, and the options of a run that change what it means. |
 | [`meteorlink.recording.fmdtparams`](#meteorlink.recording.fmdtparams) | The four detection settings of FMDT that an operator may change, their bounds and their check, one copy for Campaign (presets, start of a night, demo) and the Catalog (requests of computation: numbers checked against known bounds, never free text on a command line); also the other options a request of the Catalog may give (FMDT_MORE, FMDT_EXTRA). |
 | [`meteorlink.recording.frames`](#meteorlink.recording.frames) | Frames: unpacking of the pixel formats, display image, PNG, latest frame of a folder, pixels at 0. |
 | [`meteorlink.recording.groundtruth`](#meteorlink.recording.groundtruth) | Ground truth of the meteor dashboard: objects labelled by a person on the replay timeline. |
 | [`meteorlink.recording.host`](#meteorlink.recording.host) | What recording/ asks of the application that embeds it. |
+| [`meteorlink.recording.keep`](#meteorlink.recording.keep) | Which frames are kept when only the meteors are: the decisions, from the logs and the index of FMDT. Nothing read nor written in a night. |
 | [`meteorlink.recording.launches`](#meteorlink.recording.launches) | The launches of the folder of a camera: what the night runner writes of each one, and what can be told from it. |
 | [`meteorlink.recording.layout`](#meteorlink.recording.layout) | The folder of a night: layout 3 (`night.json`, a folder per camera), the paths inside the folder of a camera, the name of a night, and the migration of the nights of layout 1 and 2 (`tools/night.py migrate`). |
 | [`meteorlink.recording.logz`](#meteorlink.recording.logz) | Per-frame logs of FMDT in one compressed file (frame_logs.logz): reference reader / writer and command line tool. |
@@ -300,6 +304,34 @@ Two rules hold everywhere: a frame FMDT is not proven to have looked at is never
 be told is `unknown`. Nothing uses these decisions to remove anything yet. `dev/keep_sim.py` plays them on a night
 recorded in full, read only, and reports what would be kept (see [Tests and local demos](../testing.md)).
 
+### events: the frames of an event, copied as they are
+
+`events.py` writes one event in `events/` of the folder of a camera (`layout.Paths.events`): the frames of one launch
+between two `Frame_Index`, taken from closed segments. Nothing calls it during a night yet. Three files named
+`evt_<UTC of the first frame>_L<launch>_F<first Frame_Index>`:
+
+| File | What it holds |
+|---|---|
+| `.binz` (`.bin` when the night is not compressed) | the records of the segments, copied without decoding: only the rank of each record changes. It is a compressed segment like any other ([the format](../../segment-format.md)) |
+| `.csv` | the rows of the segments, byte for byte, under their header: no time is computed again |
+| `.json` | the sheet: launch, frames, first and last `Frame_Index` and their times as written, the segments they come from, size and SHA-256 of the two other files, and what the caller says (why it is kept, the tracks, the margin) |
+
+Which row goes with which frame is never guessed: the whole `.csv` of a segment must be as a driver writes it (its
+header, rows of five columns whose `Frame_Index` grows, as many as the segment has frames, one less allowed in a
+segment that was not closed). A `.csv` with a row lost, two rows in one line or a line that is not a row gives no
+event at all.
+
+`write` does it in an order meant to leave, after a stop at any moment, either nothing that counts or a whole event:
+each record of a `.binz` is decoded and checked against its CRC-32 (a `.bin` has none), the frames are written under
+a `.part` name and synced, read again from the disk and compared byte for byte with the sources, then the `.csv` and
+the sheet are written the same way; they are given their names and the folder is synced, then the frames are given
+theirs, last, and the folder is synced again. A folder that cannot be synced is an error. An event exists when its
+file of frames has its name; `leftovers` lists what a stop left and `clean` removes it. A name that is taken is
+never written again: an event is not replaced. `verify` reads an event back against its sheet (`deep`: every frame
+decoded), and is what says that an event is whole. One program at a time writes in `events/`: the caller holds the
+lock of the camera. Nothing is written, named or removed in a folder that is read only, also when the mark comes
+while an event is written.
+
 ## A frame, from the disk to the bytes sent
 
 The Viewer asks for one frame at a time (`/api/replay/frame.png`, answered by `review.replay_frame`). On a small
@@ -583,6 +615,16 @@ the labels of two files in the same spirit (its docstring says the rules).
       show_root_heading: true
       heading_level: 3
 
+::: meteorlink.recording.events
+    options:
+      show_root_heading: true
+      heading_level: 3
+
+::: meteorlink.recording.fmdtlog
+    options:
+      show_root_heading: true
+      heading_level: 3
+
 ::: meteorlink.recording.fmdtparams
     options:
       show_root_heading: true
@@ -599,6 +641,11 @@ the labels of two files in the same spirit (its docstring says the rules).
       heading_level: 3
 
 ::: meteorlink.recording.host
+    options:
+      show_root_heading: true
+      heading_level: 3
+
+::: meteorlink.recording.keep
     options:
       show_root_heading: true
       heading_level: 3

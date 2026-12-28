@@ -564,6 +564,13 @@ class Reader:
         t0 = time.perf_counter()
         payload, crc = self.read_record(k)
         disk_ms = 1000 * (time.perf_counter() - t0)
+        data = self.decode(k, payload, crc, check)
+        data.disk_ms = round(disk_ms, 2)
+        return data
+
+    def decode(self, k, payload, crc, check=True):
+        """Original bytes of frame k (a Frame) from its record, as read_record gave it: for who needs to know that
+        the very bytes it holds are a good frame."""
         try:
             planes = decompress(self.codec, payload, self.fb)
             if self.transform & T_BITSHUFFLE:
@@ -573,7 +580,6 @@ class Reader:
             raise SegzError("%s: frame %d: %s" % (os.path.basename(self.path), k, e))
         if check and zlib.crc32(data) != crc:
             raise SegzError("%s: frame %d: CRC mismatch (file damaged)" % (os.path.basename(self.path), k))
-        data.disk_ms = round(disk_ms, 2)
         if self.transform & T_SPLIT12P:
             data.planes = planes
         return data
