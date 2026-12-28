@@ -92,7 +92,7 @@ export function drawCharts(s) {
 }
 // ---------------- the camera Monitor shows: one block of the status per camera (its night runner) ----------------
 export const MON = {rid: null, raw: null, phases: {}};   // rid: the runner shown ('' the runner of before)
-const BLOCK = ['night', 'acq', 'fmdt', 'meteors', 'summary', 'paths', 'console_tail', 'disk', 'black', 'phase', 'camera_usb'];
+const BLOCK = ['night', 'acq', 'fmdt', 'meteors', 'summary', 'paths', 'console_tail', 'disk', 'black', 'phase', 'camera_usb', 'keeper'];
 export const camRid = b => (b && b.runner) || '';
 export function pickCamera(raw) {   // the status with the block of the camera shown at the top (what every tab reads)
   const cams = raw.cameras || [];
@@ -242,6 +242,29 @@ export function render(s) {
       Y.ram_avail_gb < 1 ? 'error' : (Y.ram_avail_gb < 2 || Y.mem_pressure ? 'warn' : 'ok')));
   }
   if (s.preview && s.preview.running) { const n = (s.preview.list || []).length || 1; tM.push(tile('Preview', n > 1 ? `${n} cameras` : 'on', n > 1 ? (s.preview.list || []).map(x => x.camera_name || x.label).join(', ') : `ends in ${fmtDur(s.preview.remaining_s)}`, 'warn')); }
+  const K = s.keeper;
+  if (K) {   // the keeper (a trial, in witness mode: it writes the events of the night and removes nothing)
+    const r = K.runner || {}, st = K.state || {}, fr = st.frames || {};
+    const mine = r.pid != null && st.pid === r.pid, live = mine && st.age_s != null && st.age_s < 120, stuck = mine && !live && n.running;
+    const lag = live && st.fps > 0 && fr.pending != null ? fr.pending / st.fps : null;
+    const off = K.error || K.key_problem || K.why || r.off;
+    tD.push(tile('Keeper', K.error ? 'error' : r.pid != null ? 'witness' : r.off ? 'stopped' : K.mode === 'witness' ? 'waiting' : K.key ? 'trial key' : 'not started',
+      [K.n_events != null ? `${K.n_events} event${K.n_events === 1 ? '' : 's'}` : '',
+       live && st.would_remove != null ? `<span title="Segments it would remove in the mode that removes. In this mode nothing is removed.">would remove ${st.would_remove} of ${st.segments}</span>` : '',
+       lag != null ? `<span title="Recorded and not decided yet: FMDT and the margins come first">${num(lag)} s behind</span>` : '',
+       live && st.over && st.missing ? `${st.missing} image${st.missing === 1 ? '' : 's'} not written` : '', live && st.over && st.unread ? `${st.unread} segment${st.unread === 1 ? '' : 's'} not read` : '',
+       stuck ? `no news for ${num(st.age_s)} s` : '',
+       esc(off || (live && st.why) || ''), r.starts > 1 ? `started ${r.starts} times` : ''].filter(Boolean).join(' · '),
+      K.error || K.key_problem || stuck || (live && st.over && (st.missing || st.unread)) ? 'warn' : r.pid != null ? 'ok' : ''));
+  }
+  $('#keepBox').hidden = !K;
+  if (K) {
+    $('#keepcount').textContent = `(${K.n_events || 0}, keeper trial)`;
+    $('#keepnote').textContent = K.key ? `Trial key: camera ${K.key.camera}, nights under ${K.key.folder}. The whole night is recorded; nothing is removed.`
+      : K.key_problem ? K.key_problem : 'The trial key is gone: no keeper is started any more.';
+    $('#kevents').innerHTML = (K.events || []).length ? K.events.map(n => `<tr><td class="mono">${esc(n)}</td></tr>`).join('')
+      : '<tr><td class="muted">no event yet</td></tr>';
+  }
   const tg = (name, T) => T.length ? `<div class="tgroup"><div class="tgk">${name}</div><div class="grid">${T.join('')}</div></div>` : '';
   const onUsb = document.activeElement && document.activeElement.id === 'usbBtn';
   $('#tiles').innerHTML = tg('Acquisition', tA) + tg('Detection', tD) + tg('Machine', tM);

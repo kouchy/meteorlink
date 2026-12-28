@@ -388,6 +388,11 @@ a process that outlives it (a transient systemd unit, or a session of its own), 
 logs. That last turn gives up after 30 minutes if the launch is still not over. A keeper that finds
 another one at work in the folder (exit code 4) is asked again every minute, without counting as a failure.
 
+After each turn the keeper rewrites `events/keeper_state.json` (when it changed, and every 30 s): what the turn found,
+for who shows it. Nothing reads it back to decide anything. The status of Campaign (`status.keeper_info`) gives Monitor
+the trial key as long as its file is there, what the runner says of its keeper, that state and the last events: a
+**Keeper** tile (events written, segments it would remove, how far behind it is) and the list of the events.
+
 Nothing that counts is in memory only: a keeper that starts again reads the folder again and finds the events already
 written. One keeper per camera (`flock` on `events/keeper.lock`). The lines of the journal: `keeper` (`started`,
 `ended`), `event`, `event_failed`, `event_wrong`, `leftover_removed`, `segment` with `left_alone` or `would_remove`,

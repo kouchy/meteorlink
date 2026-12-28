@@ -21,7 +21,7 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(1, os.path.dirname(os.path.abspath(__file__)))
-from meteorlink.campaign import disks, keepkey, nightrun  # noqa: E402
+from meteorlink.campaign import disks, keepkey, nightrun, status  # noqa: E402
 from meteorlink.recording import host  # noqa: E402
 import test_nightrun as tr  # noqa: E402
 
@@ -177,7 +177,27 @@ def test_end(tmp):
     r = tr.wait_for(lambda: (tr.run_of(state).get("keeper") or {}).get("pid") and tr.run_of(state), what="keeper started")
     pid = r["keeper"]["pid"]
     tr.wait_for(lambda: journal(out), what="the journal of the keeper")
-    time.sleep(1.0)
+    tr.wait_for(lambda: os.path.exists(os.path.join(out, "events", "keeper_state.json")), what="the state file of the keeper")
+    old = dict(disks.CFG)
+    disks.CFG.update(config=os.path.join(state, "no_config", "meteorlink", "campaign.toml"), base=None)
+    try:
+        info = status.keeper_info(out, nightrun.read_json(nightrun.files(state)["plan"], {}), tr.run_of(state), time.time())
+        none = status.keeper_info(out, {}, {}, time.time())
+        disks.CFG.update(config=os.path.join(tmp, "elsewhere", "campaign.toml"))
+        nothing = status.keeper_info(out, {}, {}, time.time())
+    finally:
+        disks.CFG.clear()
+        disks.CFG.update(old)
+    st = (info or {}).get("state") or {}
+    check("Monitor is given the keeper: the key, the mode, the process the runner started, what its last turn found, the events",
+          info and info.get("key") == {"camera": "East", "folder": os.path.dirname(out)} and info.get("mode") == "witness"
+          and (info.get("runner") or {}).get("pid") == pid and st.get("launch") == 1 and st.get("pid") == pid and st.get("mode") == "witness"
+          and 0 <= st.get("age_s", -1) < 60 and info.get("events") == [] and info.get("n_events") == 0, info)
+    js = open(os.path.join(ROOT, "static", "app", "monitor", "status.js")).read()
+    check("... and the block of the camera carries it to the page (the two lists of what a block holds)",
+          "keeper" in status.BLOCK_KEYS and "'camera_usb', 'keeper']" in js)
+    check("... a night without keeper is still given the key as long as its file is there; no key, no keeper: nothing",
+          none and none.get("key") and none.get("runner") is None and nothing is None, (none, nothing))
     t0 = time.time()
     tr.ask_stop(state, pr)
     rc = pr.wait(60)
@@ -189,6 +209,11 @@ def test_end(tmp):
     j = journal(out)
     check("... which ends by itself: the journal has a keeper that started twice and an end",
           [x.get("keeper") for x in j if "keeper" in x] == ["started", "started", "ended"], [x.get("keeper") for x in j if "keeper" in x])
+    st = nightrun.read_json(os.path.join(out, "events", "keeper_state.json"), {})
+    check("... and its state file tells the end (the launch is over)", st.get("over") is True and st.get("launch") == 1, st)
+    open(os.path.join(out, "events", "evt_20261220_000000_L1_F5.bin"), "wb").close()
+    info = status.keeper_info(out, {"keep": {"mode": "witness"}}, {}, time.time())
+    check("Monitor is given the events of the folder", info.get("events") == ["evt_20261220_000000_L1_F5"] and info.get("n_events") == 1, info)
     files = sorted(os.listdir(os.path.join(out, "recording")))
     check("... and nothing of recording/ was touched by it", len(files) >= 1 and all(n.endswith(".bin") for n in files), files)
 

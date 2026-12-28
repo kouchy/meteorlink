@@ -50,11 +50,12 @@ import stat
 import sys
 import time
 
-from meteorlink.recording import events, fmdtlog, keep, launches, layout, logz, segz
+from meteorlink.recording import events, fmdtlog, host, keep, launches, layout, logz, segz
 
 VERSION = 1
 JOURNAL = "keeper.jsonl"
 LOCK = "keeper.lock"
+STATE = "keeper_state.json"   # what the last turn found, for who shows it (Monitor): rewritten, never read back
 EVENT_MAX_S = 60.0      # an event still growing is written by pieces of that length at most
 RETRY_S = 30.0          # an event that could not be written is tried again after that long
 GRACE_S = 200.0         # a driver gone without its record being closed: the launch is over after that long
@@ -854,16 +855,40 @@ def main(argv=None):
         return 4
     k.journal(keeper="started", mode="witness", margin_s=a.margin, hole_s=a.hole, buffer_s=a.buffer, version=VERSION)
 
+    told = [None, 0.0]
+
     def end(got, rc):
+        told[0] = None
+        publish(dict({"launch": a.launch}, **got))
         k.journal(keeper="ended", **{x: got.get(x) for x in ("ok", "over", "why", "frames", "kept_frames", "would_remove", "kept_back", "missing", "unread")})
         k.flush()
         print(json.dumps(got))
         return rc
 
+    def publish(got):
+        """The state file: what this turn found, written when it changed and every 30 s. Never in the way."""
+        try:
+            now = {x: (len(v) if isinstance(v, (list, tuple)) else v) for x, v in got.items()
+                   if x in ("launch", "ok", "over", "why", "hopeless", "events", "segments", "would_remove", "kept_back", "missing",
+                            "unread", "frames", "kept_frames", "holes_short", "holes_long", "runs")}
+            now.update(mode="witness", pid=os.getpid(), fps=k.fps)
+            if now == told[0] and time.monotonic() - told[1] < 30:
+                return
+            with host.writing(k.ev):
+                events._refuse_read_only(k.ev)   # (nothing is written where the folder is read only)
+                tmp = os.path.join(k.ev, STATE + ".tmp")
+                with open(tmp, "w") as f:
+                    json.dump(dict(now, t=time.time()), f)
+                os.replace(tmp, os.path.join(k.ev, STATE))
+            told[:] = [now, time.monotonic()]
+        except Exception:   # noqa: BLE001
+            pass
+
     bad, lost, tries, t0 = 0, None, 0, time.monotonic()
     while True:
         try:
             got = k.step()
+            publish(got)
             if got.get("over") and got.get("ok"):
                 got = k.step()   # (once more: what the end of the launch settled is written)
                 if (got.get("unread") or got.get("missing")) and tries < 5 and not a.once:

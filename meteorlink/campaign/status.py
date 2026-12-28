@@ -461,7 +461,7 @@ def newest_segment(out):
 
 
 ACQ_LOGS = {}   # path of an acquisition.log -> its LogParser (one per camera that records)
-BLOCK_KEYS = ("night", "acq", "fmdt", "meteors", "summary", "paths", "console_tail", "disk", "black", "phase", "camera_usb")
+BLOCK_KEYS = ("night", "acq", "fmdt", "meteors", "summary", "paths", "console_tail", "disk", "black", "phase", "camera_usb", "keeper")
 
 
 def acq_parser(path):
@@ -707,6 +707,40 @@ def build_status():
     return r
 
 
+KEEP_NAMES = {}   # folder of events -> (its mtime, how many events, the last ones): of the last folder asked
+
+
+def keeper_info(out, plan, run, now):
+    """The keeper of the night, for Monitor: None when no trial key is there and the night has none. Else the key
+    (as long as its file is there), what the runner says of its keeper, what the last turn of the keeper found
+    (its state file) and the last events written. Never raises."""
+    try:
+        from meteorlink.campaign import keepkey
+        from meteorlink.recording import events, keeper
+        key, why = keepkey.read()
+        keep, mine = plan.get("keep") or {}, run.get("keeper")
+        if key is None and why is None and not keep and not mine:
+            return None
+        folder = layout.Paths(out).events
+        state = read_json(os.path.join(folder, keeper.STATE), None)
+        state = state if isinstance(state, dict) else None
+        if state and isinstance(state.get("t"), (int, float)):
+            state["age_s"] = now - state["t"]
+        try:   # (the folder is listed again only when it changed: this is asked at each status)
+            at = os.stat(folder).st_mtime_ns
+            if KEEP_NAMES.get(folder, (None,))[0] != at:
+                names = events.names(folder)
+                KEEP_NAMES.clear()
+                KEEP_NAMES[folder] = (at, len(names), names[-30:][::-1])
+            n_events, last = KEEP_NAMES[folder][1:]
+        except Exception:   # noqa: BLE001
+            n_events, last = None, []
+        return {"key": key and {"camera": key["camera"], "folder": key["folder"]}, "key_problem": why, "mode": keep.get("mode"),
+                "why": keep.get("why"), "runner": mine, "state": state, "n_events": n_events, "events": last}
+    except Exception as e:   # noqa: BLE001
+        return {"error": "%s: %s" % (type(e).__name__, e)}
+
+
 def camera_status(now, night, procs, state, fl, disks, internal, many, alert):
     """The block of one camera (one runner): its night and what it records. Alerts of the machine read from it (the
     disk) are added by camera_alerts once the rates of every camera are known."""
@@ -749,6 +783,7 @@ def camera_status(now, night, procs, state, fl, disks, internal, many, alert):
         acq["session"] = session_info(out)
         b["fmdt"] = fmdt_info(out, night.get("started"), procs)
         b["meteors"] = meteors_info(out, b["fmdt"]["launch"])
+        b["keeper"] = keeper_info(out, b["_plan"], b["_run"], now)
         summ = newest(os.path.join(layout.Paths(out).acquisition, "summary_*.txt"))
         if summ and (not night.get("started") or os.path.getmtime(summ) >= night["started"]):
             with open(summ, errors="replace") as f:
