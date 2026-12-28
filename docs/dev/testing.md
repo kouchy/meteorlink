@@ -231,7 +231,9 @@ With `--keeper` each night is given a keeper in witness mode (the bench writes t
 `campaign/keepkey.py` in its own configuration folder), and is judged once it is over by `soak.keeper_check`, which
 reads what the night left and none of the code of the keeper: every meteor of the final tracks table of FMDT is in an
 event with its margin, and the keeper never said it would remove a segment while a frame to keep of it was in no
-event yet. `--meteor-every-s` spaces the points that cross the sky of the camera of the bench, so that whole
+event yet. A night whose runner was started again has several launches, each numbering its frames from 0: the judge
+takes a frame as (its launch, its `Frame_Index`), and wants the last turn of every launch to have ended well.
+`--meteor-every-s` spaces the points that cross the sky of the camera of the bench, so that whole
 segments hold nothing to keep. The stand-in `dev/fake_fmdt.py` writes its per-frame logs as FMDT lays them out (the
 objects of the frame with their track and its type, the associations): what a keeper decides from. The preset of the
 bench has `--trk-all`, without which a keeper counts no frame as examined.

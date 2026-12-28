@@ -696,6 +696,69 @@ def test_program(base):
     check("a launch nothing proves, once it is over: the program ends (and does not hold the lock for ever)", r.returncode == 1 and "does nothing" in r.stderr, (r.returncode, r.stderr[-200:]))
 
 
+def test_stop_and_earlier(base):
+    # the line of an event is in the journal as soon as the event is written, and a keeper asked to end writes no more
+    L = Launch(os.path.join(base, "beat"))
+    play(L)
+    k = keeper_of(L)
+    seen = []
+    k.beat = lambda: seen.append([x.get("event") for x in L.journal() if x.get("event")] == events.names(L.p.events))
+    t = k.step()
+    check("the line of an event is in the journal as soon as the event is written (a turn may write for minutes), and the keeper says it goes on",
+          t["ok"] and len(seen) == len(events.names(L.p.events)) > 1 and all(seen), (seen, t))
+    L = Launch(os.path.join(base, "stop"))
+    play(L)
+    k = keeper_of(L)
+    keeper.Keeper.stopping = True
+    try:
+        t = k.step()
+    finally:
+        keeper.Keeper.stopping = False
+    check("a keeper that is asked to end starts no event, and its turn says so", t.get("stopped") and not events.names(L.p.events) and t["missing"] > 0, t)
+    check("... the next keeper writes them all", keeper_of(L).step()["ok"] and L.kept() == KEPT, L.kept())
+    # the program, asked to end while it waits between two turns of a launch that goes on: it ends at once
+    L = Launch(os.path.join(base, "term"))
+    L.record(250)
+    L.run(1)
+    L.fmdt(1, range(0, 240))
+    L.note(driver={"sid": os.getsid(0)})   # (a session that lives: ours)
+    p = subprocess.Popen([sys.executable, "-B", os.path.join(ROOT, "tools", "keeper.py"), L.folder, "--launch", "1", "--margin", "0.4", "--hole", "1",
+                          "--buffer", "8", "--boot", "boot-1", "--every", "30"], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    t0 = time.time()
+    while time.time() - t0 < 20 and not os.path.exists(os.path.join(L.p.events, keeper.STATE)):
+        time.sleep(0.05)
+    time.sleep(0.3)
+    t1 = time.time()
+    p.terminate()
+    try:
+        rc = p.wait(10)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        rc = None
+    j = [x for x in L.journal() if x.get("keeper")]
+    check("the program asked to end (SIGTERM) while it waits for its next turn ends at once, with code 1 and a last line that says it was stopped",
+          rc == 1 and time.time() - t1 < 5 and [x["keeper"] for x in j] == ["started", "ended"] and j[-1].get("why") == "stopped", (rc, time.time() - t1, j))
+    # the runner was started again: the keeper of launch 1 died with it. The keeper of launch 2 finishes launch 1
+    L = Launch(os.path.join(base, "again"))
+    play(L)
+    launches.write(L.p.acquisition, dict(L.rec, n=2, launch="L2", fmdt=[], t=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(tn.T0 + 3600)),
+                                         log_size=os.path.getsize(L.log), index_size=os.path.getsize(L.p.fmdt_index),
+                                         closed={"t": "2026-12-18T15:00:00Z", "by": 2}), new=True)
+    L.say("(II) night runner: " + launches.start_line(2, "L2", "full") + "driver acquire")
+    cmd = [sys.executable, "-B", os.path.join(ROOT, "tools", "keeper.py"), L.folder, "--launch", "2", "--margin", "0.4", "--hole", "1", "--buffer", "8",
+           "--boot", "boot-1", "--every", "0.2"]
+    r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=120)
+    j = L.journal()
+    one = [x for x in j if x.get("launch") == 1 and x.get("keeper")]
+    check("the keeper of a launch finishes the launches before it that no keeper finished (the runner was started again): their events are written",
+          L.kept() == KEPT and [x["keeper"] for x in one] == ["started", "ended"] and one[0].get("after") == 2 and one[1].get("ok") and one[1].get("over")
+          and not one[1].get("missing") and "launch 1, left unfinished" in r.stderr, (r.returncode, L.kept(), one, r.stderr[-400:]))
+    check("... after its own launch, whose line comes first", [x.get("launch") for x in j if x.get("keeper") == "ended"] == [2, 1], [(x.get("launch"), x.get("keeper")) for x in j if x.get("keeper")])
+    r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=120)
+    check("... and once only: a launch a keeper ended well is not done again",
+          len([x for x in L.journal() if x.get("launch") == 1 and x.get("keeper") == "started"]) == 1 and "left unfinished" not in r.stderr, r.stderr[-300:])
+
+
 def main():
     base = tempfile.mkdtemp(prefix="ml-keeper-")
     try:
@@ -710,6 +773,7 @@ def main():
         test_read_only(base)
         test_tool_read_only(base)
         test_program(base)
+        test_stop_and_earlier(base)
         del L
     finally:
         shutil.rmtree(base, ignore_errors=True)

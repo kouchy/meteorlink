@@ -242,10 +242,14 @@ def keeper_check(out, margin_s, fps):
     Returns {"meteors", "events", "would_remove", "keeper"}: keeper is "ok", or what is wrong. Wrong: a frame of a
     meteor of FMDT, or one within the margin around it, that is recorded and in no event; a segment the keeper would
     remove while such a frame of it was in no event yet (not judged: the frames FMDT never looked at, which a keeper
-    keeps too); a frame in two events; no meteor at all (the scenario of the bench has some)."""
+    keeps too); a frame in two events; no meteor at all (the scenario of the bench has some); a launch whose last
+    turn did not end well. A night has several launches when its runner was started again: each numbers its frames
+    from 0, so a frame is (the number of its launch, its Frame_Index) everywhere here. A segment, a run or a part of
+    the index that the records of the launches give to no launch is of launch 0."""
     import bisect
+    import re
     sys.path.insert(0, ROOT)
-    from meteorlink.recording import replay
+    from meteorlink.recording import launches, replay
     j = os.path.join
     rec, ev, margin = j(out, "recording"), j(out, "events"), int(round(margin_s * fps))
     lines = []
@@ -256,29 +260,44 @@ def keeper_check(out, margin_s, fps):
         return {"meteors": None, "events": None, "live_events": None, "would_remove": None, "keeper": "no journal (%s)" % e}
     if not any(x.get("keeper") == "started" for x in lines):
         return {"meteors": None, "events": None, "live_events": None, "would_remove": None, "keeper": "its journal has no start"}
-    seg = {n[:-4]: _column(j(rec, n), "Frame_Index") for n in sorted(os.listdir(rec)) if n.endswith(".csv")}
+    told_l = launches.Launches(j(out, "acquisition")).refresh()
+    recs = [e["record"] for e in told_l.list if not e["record"].get("unreadable")]
+    by_name = {r["launch"]: r["n"] for r in recs}
+    seg = {}
+    for n in sorted(os.listdir(rec)):
+        if n.endswith(".csv"):
+            L = (told_l.of(n) or (0,))[0]
+            seg[n[:-4]] = [(L, x) for x in _column(j(rec, n), "Frame_Index")]
     stored = sorted(x for v in seg.values() for x in v)
-    index = {}
-    with open(j(out, "fmdt", "live", "fmdt_index.csv"), errors="replace") as f:
-        for line in f:
-            c = line.split(",")
+    index, pos, L = {}, 0, 0
+    with open(j(out, "fmdt", "live", "fmdt_index.csv"), "rb") as f:
+        for raw in f:
+            if b"FMDT_Session" in raw:   # the part of a launch starts where its record noted the size of the index
+                at = pos + raw.index(b"FMDT_Session")   # (after a power cut a header may follow half a row on its line)
+                L = max((r["n"] for r in recs if r["index_size"] <= at), default=0)
+            pos += len(raw)
+            c = raw.decode(errors="replace").split(",")
             if len(c) >= 3 and c[0].isdigit() and c[1].isdigit() and c[2].isdigit():
-                index[(int(c[0]), int(c[1]))] = int(c[2])
+                index[(L, int(c[0]), int(c[1]))] = int(c[2])
     need, meteors, lost = [], 0, 0
     live = j(out, "fmdt", "live")
     for d in sorted(os.listdir(live) if os.path.isdir(live) else []):
-        run = d.rpartition("_run_")[2]
+        name, _, run = d.rpartition("_run_")
+        L = by_name.get(name, 0)
         for t in replay.parse_tracks(j(live, d, "tracks.txt")) if run.isdigit() else []:
             if t["type"] != "meteor":
                 continue
-            a, b = index.get((int(run), t["fbeg"])), index.get((int(run), t["fend"]))
+            a, b = index.get((L, int(run), t["fbeg"])), index.get((L, int(run), t["fend"]))
             if a is None or b is None:
                 lost += 1
                 continue
             meteors += 1
-            need.append((a - margin, b + margin))
+            need.append(((L, a - margin), (L, b + margin)))
     names = sorted(n[:-4] for n in os.listdir(ev) if n.startswith("evt_") and n.endswith(".csv"))
-    of = {n: _column(j(ev, n + ".csv"), "Frame_Index") for n in names}
+    of = {}
+    for n in names:   # (the name of an event says its launch: evt_<time>_L<launch>_F<first Frame_Index>)
+        m = re.search(r"_L(\d+)_F\d+$", n)
+        of[n] = [(int(m.group(1)) if m else 0, x) for x in _column(j(ev, n + ".csv"), "Frame_Index")]
     kept = [x for n in names for x in of[n]]
     twice, kept = len(kept) - len(set(kept)), set(kept)
     wanted = set()
@@ -290,7 +309,7 @@ def keeper_check(out, margin_s, fps):
     # that starts after it finds it on the disk, so it counts from that start on)
     would, hit, safe, live = set(), [], set(), set()
     told = {x["event"] for x in lines if x.get("event")}
-    starts = [i for i, x in enumerate(lines) if x.get("keeper") == "started"]
+    starts = [i for i, x in enumerate(lines) if x.get("keeper") == "started" and not x.get("after")]
     for i, x in enumerate(lines):
         if x.get("keeper") == "started" and i != starts[0]:
             for n in names:
@@ -304,18 +323,26 @@ def keeper_check(out, margin_s, fps):
             would.add(x["segment"])
             if wanted.intersection(seg.get(x["segment"], ())) - safe:
                 hit.append(x["segment"])
-    ended = [x for x in lines if x.get("keeper") == "ended"]
     wrong = []
-    if not ended:
-        wrong.append("it never ended")
-    elif not ended[-1].get("ok") or not ended[-1].get("over"):
-        wrong.append("its last turn: %s" % (ended[-1].get("why") or "the launch is not over"))
+    for L in sorted({x.get("launch") for x in lines if x.get("keeper") == "started"}, key=str):
+        ended = [x for x in lines if x.get("keeper") == "ended" and x.get("launch") == L]
+        if not ended:
+            wrong.append("launch %s: it never ended" % L)
+        elif not ended[-1].get("ok") or not ended[-1].get("over") or ended[-1].get("why") or ended[-1].get("missing") or ended[-1].get("unread"):
+            wrong.append("launch %s: its last turn: %s" % (L, ended[-1].get("why") or ("the launch is not over" if not ended[-1].get("over")
+                                                           else "frames to keep in no event, or files not read")))
+    for r in recs:   # a launch no keeper ever looked at (the runner was started again, and the one after it did not)
+        if not any(x.get("keeper") == "started" and x.get("launch") == r["n"] for x in lines):
+            wrong.append("launch %d: no keeper" % r["n"])
     if not meteors:
         wrong.append("FMDT found no meteor")
+    nobody = [n for n, v in seg.items() if v and v[0][0] == 0]
+    if recs and nobody:   # (their meteors would be looked for in no stored frame: never taken for kept)
+        wrong.append("%d segment(s) the records give to no launch: %s" % (len(nobody), nobody[0]))
     if lost:
         wrong.append("%d meteor(s) of FMDT are not in its index" % lost)
     if wanted - kept:
-        wrong.append("%d frame(s) of a meteor or of its margin in no event (from Frame_Index %d)" % (len(wanted - kept), min(wanted - kept)))
+        wrong.append("%d frame(s) of a meteor or of its margin in no event (from Frame_Index %d)" % (len(wanted - kept), min(wanted - kept)[1]))
     if hit:
         wrong.append("%d time(s) it would remove a segment that holds a frame of a meteor or of its margin not yet in an event: %s" % (len(hit), hit[0]))
     if twice:

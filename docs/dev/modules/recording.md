@@ -388,6 +388,14 @@ a process that outlives it (a transient systemd unit, or a session of its own), 
 logs. That last turn gives up after 30 minutes if the launch is still not over. A keeper that finds
 another one at work in the folder (exit code 4) is asked again every minute, without counting as a failure.
 
+A keeper that is asked to end (`SIGTERM`) starts no further event: its turn ends, it writes its `ended` line with
+`why: stopped`, and ends with code 1. The last turn handed over (`--give-up`) waits up to two minutes for the lock of
+the keeper it follows, which may still be ending a write. Once its own launch is over, the program also finishes the **launches before
+it** that are over and that no keeper ended well (a runner started again after a crash: the keeper of the launch
+before died with it, and no keeper is started for a launch that is over): one turn or two each, a `started` line with
+`after`, an `ended` line, and no new one once `--give-up` is past. A launch is ended well when its last `ended` line says `ok`, `over`, nothing `missing`,
+nothing `unread` and no `why`.
+
 After each turn the keeper rewrites `events/keeper_state.json` (when it changed, and every 30 s): what the turn found,
 for who shows it. Nothing reads it back to decide anything. The status of Campaign (`status.keeper_info`) gives Monitor
 the trial key as long as its file is there, what the runner says of its keeper, that state and the last events: a
@@ -396,7 +404,9 @@ the trial key as long as its file is there, what the runner says of its keeper, 
 Nothing that counts is in memory only: a keeper that starts again reads the folder again and finds the events already
 written. One keeper per camera (`flock` on `events/keeper.lock`). The lines of the journal: `keeper` (`started`,
 `ended`), `event`, `event_failed`, `event_wrong`, `leftover_removed`, `segment` with `left_alone` or `would_remove`,
-`run` with `not_examined` or `problem`, `turn_failed`. The lines of a turn are given to the disk at once. The launch
+`run` with `not_examined` or `problem`, `turn_failed`. The lines of a turn are given to the disk at once, and the
+line of an event as soon as the event is written (a turn that writes large events lasts minutes; the state file is
+written again then too). The launch
 is over when its record is closed, or when its driver is gone (nothing left of its session, or the machine
 restarted) and either another launch followed or 200 s passed. A segment or a `.csv` that cannot be read at a turn is
 asked again at the next one, and the segments next to it are held back meanwhile.

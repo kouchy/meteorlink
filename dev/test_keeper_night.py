@@ -205,10 +205,11 @@ def test_end(tmp):
     check("at the end of the night the runner does not wait for the keeper: it stops it and hands its last turn to a process of its own",
           rc == 0 and tr.run_of(state)["status"] == "finished" and not nightrun.alive(pid) and took < 15
           and "keeper: its last turn is done by a process of its own" in log_of(out), (rc, took, log_of(out)[-400:]))
-    tr.wait_for(lambda: journal(out)[-1].get("keeper") == "ended", timeout=60, what="the last turn of the keeper")
-    j = journal(out)
-    check("... which ends by itself: the journal has a keeper that started twice and an end",
-          [x.get("keeper") for x in j if "keeper" in x] == ["started", "started", "ended"], [x.get("keeper") for x in j if "keeper" in x])
+    tr.wait_for(lambda: journal(out)[-1].get("keeper") == "ended" and journal(out)[-1].get("over"), timeout=60, what="the last turn of the keeper")
+    j = [x for x in journal(out) if "keeper" in x]
+    check("... which ends by itself: the keeper of the night says it was stopped, the one of the last turn that the launch is over",
+          [x.get("keeper") for x in j] == ["started", "ended", "started", "ended"] and j[1].get("why") == "stopped"
+          and j[3].get("over") and j[3].get("why") != "stopped", j)
     st = nightrun.read_json(os.path.join(out, "events", "keeper_state.json"), {})
     check("... and its state file tells the end (the launch is over)", st.get("over") is True and st.get("launch") == 1, st)
     open(os.path.join(out, "events", "evt_20261220_000000_L1_F5.bin"), "wb").close()

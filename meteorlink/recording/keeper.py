@@ -60,7 +60,9 @@ EVENT_MAX_S = 60.0      # an event still growing is written by pieces of that le
 RETRY_S = 30.0          # an event that could not be written is tried again after that long
 GRACE_S = 200.0         # a driver gone without its record being closed: the launch is over after that long
 HOPELESS_S = 120.0      # a launch of which nothing can be done: the program ends after that long
+LOCK_WAIT_S = 120       # with --give-up (the last turn handed over): the lock of the keeper before is waited for that long
 END_MARKS = (b"End of the program", b"Tracks statistics")   # what FMDT prints when it ends by itself (tracks.txt)
+ENDED = ("ok", "over", "why", "frames", "kept_frames", "would_remove", "kept_back", "missing", "unread")   # of an "ended" line
 
 
 def iso(t=None):
@@ -237,7 +239,11 @@ def _inside(iv, x):
 class Keeper:
     """The keeper of launch `n` of the folder of a camera (see the top of this module). step() does one turn and
     returns what it found; say(text) is told what a person should know. grace_s: a driver that is gone without its
-    record being closed (the night runner died with it) is taken for over after that long."""
+    record being closed (the night runner died with it) is taken for over after that long.
+    stopping: set (on the class: for every keeper of the program) when the program is asked to end: a turn then
+    writes no further event and returns. beat: called after each event written (a turn may write for minutes)."""
+
+    stopping = False
 
     def __init__(self, folder, n, margin_s=2.0, hole_s=30.0, buffer_s=360.0, say=None, boot=None, grace_s=GRACE_S):
         self.folder, self.n, self.margin_s, self.hole_s, self.buffer_s = folder, n, margin_s, hole_s, buffer_s
@@ -256,6 +262,7 @@ class Keeper:
         self.lines = []                     # the lines of the journal of this turn
         self.labels_sig, self.labels = None, ([], None, [])
         self.fps, self.fb, self.waiting = None, None, 0
+        self.beat = None
 
     # --- what is written ------------------------------------------------------------------------------------------
     def journal(self, **line):
@@ -599,6 +606,9 @@ class Keeper:
         self.have = keep.merge(self.have + iv)
         self.journal(event=sheet["event"], first=sheet["first"], last=sheet["last"], frames=sheet["frames"], why=e["why"],
                      bytes=sheet["images"]["bytes"])
+        self.flush()   # (its line at once: a keeper stopped later in this turn leaves no event without a line)
+        if self.beat:
+            self.beat()
         return True
 
     def _known_events(self):
@@ -762,7 +772,7 @@ class Keeper:
             if not final and last - e["first"] + 1 < chunk:
                 continue   # (it may still grow: written when it is whole, or by pieces once it is long)
             for a, b in keep.minus(keep.both([[e["first"], last]], stored), self.have):
-                while a <= b:
+                while a <= b and not self.stopping:
                     c = b if final else min(b, a + chunk - 1)
                     if not final and c - a + 1 < chunk:
                         break
@@ -806,6 +816,8 @@ class Keeper:
                 s.said = verdict
                 self.journal(segment=s.stem, would_remove=not why, why_not=list(why), frames=s.frames, bytes=s.bytes)
         out["kept_back"] += len(self.order) - len(good)
+        if self.stopping:
+            out["stopped"] = True
         out.update(ok=True, frames={k: keep.count(v) for k, v in st.items()}, kept_frames=keep.count(self.have),
                    holes_short=len(short), holes_long=len(long_), runs=len(self.runs), horizon=horizon)
         return out
@@ -846,7 +858,16 @@ def main(argv=None):
             os.mkdir(k.ev)
         import fcntl
         lock = os.open(os.path.join(k.ev, LOCK), os.O_RDWR | os.O_CREAT, 0o644)
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        tries = LOCK_WAIT_S if a.give_up else 0   # the last turn handed over: the keeper it follows may still end
+        while True:                               # (stopped, then killed: it holds the lock until its write returns)
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if tries <= 0:
+                    raise
+                tries -= 1
+                time.sleep(1)
     except events.EventError as e:
         say(str(e))
         return 3
@@ -854,16 +875,74 @@ def main(argv=None):
         say("another keeper works in %s, or its lock cannot be taken (%s)" % (k.ev, e))
         return 4
     k.journal(keeper="started", mode="witness", margin_s=a.margin, hole_s=a.hole, buffer_s=a.buffer, version=VERSION)
+    import threading
+    asked = threading.Event()
+
+    def stop(*_):
+        Keeper.stopping = True
+        asked.set()
+
+    try:   # asked to end (the night runner at the end of the launch): no further event is started, the turn ends
+        import signal
+        signal.signal(signal.SIGTERM, stop)
+    except (ValueError, OSError):
+        pass
+    nap = lambda: asked.wait(max(0.2, a.every))   # (between two turns: ended at once when the program is asked to end)
 
     told = [None, 0.0]
+    last = {"launch": a.launch}
+    t0 = time.monotonic()
 
     def end(got, rc):
         told[0] = None
         publish(dict({"launch": a.launch}, **got))
-        k.journal(keeper="ended", **{x: got.get(x) for x in ("ok", "over", "why", "frames", "kept_frames", "would_remove", "kept_back", "missing", "unread")})
+        k.journal(keeper="ended", **{x: got.get(x) for x in ENDED})
         k.flush()
         print(json.dumps(got))
+        if not a.once and not Keeper.stopping and got.get("over"):
+            earlier()
         return rc
+
+    def earlier():
+        """The launches before this one that are over and whose events no keeper finished (the night runner was
+        started again after a crash: the keeper of the launch before died with it, and none is started for a
+        launch that is over). Done once the launch of this program is over, when its driver records no more: one
+        turn or two each, and no new one once --give-up is past (the lock is not held for ever). A launch whose driver
+        may still live is not over: what is settled of it is written, and it is not ended. Ended well: its LAST
+        "ended" line says ok, over, nothing missing, nothing unread and no why."""
+        done = {}
+        try:
+            with open(os.path.join(k.ev, JOURNAL), "rb") as f:
+                for line in f:
+                    try:
+                        x = json.loads(line)
+                    except ValueError:
+                        continue
+                    if isinstance(x, dict) and x.get("keeper") == "ended" and type(x.get("launch")) is int:
+                        done[x["launch"]] = bool(x.get("ok") and x.get("over") and not x.get("why") and not x.get("missing")
+                                                 and not x.get("unread"))
+            k.told.refresh()
+            todo = [e["n"] for e in k.told.list if e["n"] < a.launch and not done.get(e["n"]) and e.get("proven")]
+        except OSError:
+            return
+        for n in todo:
+            if Keeper.stopping or (a.give_up and time.monotonic() - t0 > a.give_up):
+                return
+            o = Keeper(k.folder, n, a.margin, a.hole, a.buffer, say=say, boot=boot, grace_s=a.grace)
+            o.journal(keeper="started", mode="witness", margin_s=a.margin, hole_s=a.hole, buffer_s=a.buffer, version=VERSION,
+                      after=a.launch)
+            try:
+                got = o.step()
+                if got.get("over") and got.get("ok") and not Keeper.stopping:
+                    got = o.step()
+            except Exception as e:   # noqa: BLE001 (the launch of this program is done: said, and the next one)
+                got = {"ok": False, "why": "the turn failed (%s: %s)" % (type(e).__name__, str(e)[:200])}
+            if Keeper.stopping:
+                got = dict(got, why="stopped")
+            say("launch %d, left unfinished by the keeper of its time: %s" % (n, "its events are written" if got.get("ok") and got.get("over")
+                and not got.get("missing") and not got.get("unread") and not got.get("why") else "not finished (%s)" % (got.get("why") or "see the journal")))
+            o.journal(keeper="ended", **{x: got.get(x) for x in ENDED})
+            o.flush()
 
     def publish(got):
         """The state file: what this turn found, written when it changed and every 30 s. Never in the way."""
@@ -884,16 +963,26 @@ def main(argv=None):
         except Exception:   # noqa: BLE001
             pass
 
-    bad, lost, tries, t0 = 0, None, 0, time.monotonic()
+    # while a turn writes events (minutes, when they are large): what the last turn found, said again with its time
+    k.beat = lambda: publish(dict(last, t_beat=time.monotonic()))
+
+    bad, lost, tries = 0, None, 0
     while True:
+        if Keeper.stopping:   # (asked to end between two turns)
+            say("asked to end")
+            return end(dict(last, why="stopped"), 1)
         try:
             got = k.step()
+            last = dict({"launch": a.launch}, **got)
             publish(got)
+            if Keeper.stopping:
+                say("asked to end: no further event is written by this program")
+                return end(dict(got, why="stopped"), 1)
             if got.get("over") and got.get("ok"):
                 got = k.step()   # (once more: what the end of the launch settled is written)
                 if (got.get("unread") or got.get("missing")) and tries < 5 and not a.once:
                     tries += 1   # a file that could not be read, an event that could not be written: asked again
-                    time.sleep(max(0.2, a.every))
+                    nap()
                     continue
             bad = 0
         except Exception as e:   # what is on the disk is not what was expected: said, and tried again a few times
@@ -903,7 +992,7 @@ def main(argv=None):
             k.flush()
             if bad >= 5 or a.once:
                 return end({"ok": False, "why": "the turns fail (%s)" % type(e).__name__}, 1)
-            time.sleep(max(0.2, a.every))
+            nap()
             continue
         if a.once or (got.get("over") and got.get("ok")):
             return end(got, 0 if got.get("ok") and not got.get("missing") and not got.get("unread") else (2 if got.get("ok") else 1))
@@ -916,4 +1005,4 @@ def main(argv=None):
         if a.give_up and time.monotonic() - t0 > a.give_up:
             say("the launch is still not over after %g s: the keeper gives up" % a.give_up)
             return end(got, 1)
-        time.sleep(max(0.2, a.every))
+        nap()

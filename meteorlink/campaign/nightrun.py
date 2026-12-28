@@ -1364,6 +1364,10 @@ class Runner:
                     k.wait(5)
                 except subprocess.TimeoutExpired:
                     k.kill()
+                    try:   # (it holds its lock until it is gone: the last turn handed over waits for it too)
+                        k.wait(5)
+                    except subprocess.TimeoutExpired:
+                        pass
             n = (self.launch_rec or {}).get("n")
             cmd = self.keeper_cmd and self.keeper_cmd + ["--give-up", str(KEEPER_LAST_S)]   # (never there for ever, with the lock)
             if cmd is None or (self.keeper_off and k is None):   # never started, or given up: nothing to finish
