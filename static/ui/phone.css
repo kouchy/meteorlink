@@ -120,6 +120,7 @@
   /* ---- Viewer: the keys of a keyboard are of no use here; the list scrolls in its frame ------------------------ */
   #r_help { display: none; }
   #r_listBox { max-height: 65dvh; overflow: auto; }
+  #r_list { display: table; }   /* (a table again: as a block it scrolled by itself, and its titles left with the rows) */
   #r_list td { padding: var(--sp-2); }
   #r_list .gotoviz { height: var(--ctl-h-sm); padding: 0 var(--sp-3); font-size: var(--fs-sm); }
   /* the playback bar placed in the head of the preview (dragged there on a wide screen): a line of its own, which
@@ -216,6 +217,7 @@
   #r_info { padding: var(--sp-1) var(--sp-2); font-size: var(--fs-xs); }
 
   #gt_bar, #ol_bar { padding: var(--sp-2) !important; }
+  #r_view, #r_pvBox, #gt_bar, #ol_bar { border-radius: var(--r-lg) !important; }   /* (the same corners for the three blocks) */
   #gt_bar .gt-head, #ol_bar .ol-head, #r_right .cs-head { padding-right: 0; row-gap: var(--sp-2); }
   #gt_bar .gt-head::after { margin-right: 0; }
   #gt_bar .gt-head > b { flex: 1 1 0; min-width: 0; margin-right: 0; white-space: nowrap; }
@@ -322,6 +324,7 @@
   #r_legend > span { flex: none; }
   #r_info { padding: var(--sp-1) var(--sp-2); font-size: var(--fs-xs); }
   #gt_bar, #ol_bar { padding: var(--sp-2) !important; }
+  #r_view, #r_pvBox, #gt_bar, #ol_bar { border-radius: var(--r-lg) !important; }   /* (the same corners for the three blocks) */
   #gt_bar .gt-head, #ol_bar .ol-head, #r_right .cs-head { padding-right: 0; row-gap: var(--sp-2); }
   #gt_bar .gt-head::after { margin-right: 0; }
   #gt_bar .gt-head > b { flex: 1 1 0; min-width: 0; margin-right: 0; white-space: nowrap; }
