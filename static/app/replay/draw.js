@@ -13,7 +13,9 @@ export function rOthers() {   // what FMDT called star or noise (memoized with r
   return m.oth || (m.oth = [...rExpected(), ...D].filter(t => t.type !== 'meteor'));
 }   // what FMDT called star or noise
 export function tlGeo(c) {   // lanes of the timeline: FMDT, ground truth, then stars & noise
-  const sn = $('#r_stars').checked, h = c.clientHeight, L = (h - US(14) - 10 - (sn ? SN_H() + 4 : 0)) / 2;
+  // (a timeline made low, on a phone: no room for the third lane, which is then left out)
+  const h = c.clientHeight, L0 = (h - US(14) - 10) / 2, L1 = L0 - (SN_H() + 4) / 2;
+  const sn = $('#r_stars').checked && L1 >= 8, L = sn ? L1 : L0;
   return {L, sn, snY: 4 + 2 * L + 4, snH: SN_H()};
 }
 let rTlRaf = 0;
@@ -116,7 +118,7 @@ function rDrawTimelineNow() {
   if (I.live) { x.fillStyle = PAL.live; x.fillRect(X(I.total) - 1, 0, 2, h); }
   up.timelineOver(x, X, h);
   x.fillStyle = PAL.playhead; x.fillRect(X(R.g) - 1, 0, 2, h);   // playhead
-  if (span < I.total) { x.fillStyle = PAL.tlText; x.font = US(10) + 'px sans-serif'; const zt = `zoom ${fmtDur(span / rFps())} · double-click or d: all`; x.fillText(zt, w - x.measureText(zt).width - 8, US(11)); }
+  if (span < I.total && h >= US(60)) { x.fillStyle = PAL.tlText; x.font = US(10) + 'px sans-serif'; const zt = `zoom ${fmtDur(span / rFps())} · double-click or d: all`; x.fillText(zt, w - x.measureText(zt).width - 8, US(11)); }
 }
 export function rDrawImage() {
   const c = $('#r_img'); if (!R.img || !R.meta) return;

@@ -7,7 +7,7 @@ const HTML = `
   <div class="row" id="r_srcRow" style="align-items:center">
     <label style="flex-direction:row; align-items:center; gap:8px; flex:1 1 420px; min-width:0">Source<select id="r_src" class="wide" style="flex:1; min-width:0"></select></label>
     <button class="btn" id="r_refresh" title="Reload the list of sources">↻</button>
-    <button class="btn" type="button" id="r_keysBtn" title="Keyboard and mouse shortcuts of this tab (key: ?)" aria-label="Shortcuts"><ui-icon name="keyboard"></ui-icon></button>
+    <button class="btn foldbtn" type="button" data-fold="tl" aria-pressed="false" title="A lower timeline, without its legend: more room for the rest (again: as high as before)">↕</button><button class="btn" type="button" id="r_keysBtn" title="Keyboard and mouse shortcuts of this tab (key: ?)" aria-label="Shortcuts"><ui-icon name="keyboard"></ui-icon></button>
   </div>
   <div id="r_view">
   <div id="gt_dockL" class="gt-dock" style="display:none"><div class="hsplit" title="Drag: share of the height between the two panels (double-click: half each)"></div></div>

@@ -155,7 +155,9 @@ the places chosen on a computer (a panel beside the image, the height of the ima
 Each of the three blocks of the Viewer (the preview, the ground truth, the list of objects) has a small arrow
 before its title there: a tap folds the block to one line, another one unfolds it. Fold the preview to read the
 list, or the list and the ground truth to see the timeline under the image. What is folded stays so in this
-browser. The card of a label is denser too: the first and the last frame side by side, each with its three
+browser. The line that describes the image shown is folded with the preview. The **↕** button beside the source
+makes the timeline lower, without its legend and without the lane of the stars and of the noise, and gives it its
+height back. The card of a label is denser too: the first and the last frame side by side, each with its three
 buttons under it.
 
 ## Other parts of MeteorLink Campaign

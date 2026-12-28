@@ -186,8 +186,8 @@
    one line. What is of no use under a finger is not shown: where a panel is docked (there is one column here), the
    grip that moves the playback bar, the zoom of the timeline with the wheel. */
 @media (max-width: 700px) and (orientation: portrait) {
-  #r_srcRow { flex-wrap: nowrap; gap: var(--sp-1); margin-bottom: var(--sp-1); }
-  #r_srcRow > label { flex: 1 1 0; min-width: 0; gap: 0; font-size: 0; }   /* (the word "Source": the list says what it is) */
+  #r_srcRow { flex-wrap: nowrap; gap: var(--sp-1); margin-bottom: var(--sp-2); }
+  #r_srcRow > label { flex: 1 1 0; min-width: 0; gap: 0 !important; font-size: 0; }   /* (the word "Source": the list says what it is) */
   #r_srcRow > label select { font-size: var(--fs-sm); }
   #r_srcRow > .btn { flex: none; width: var(--ctl-h); padding: 0; }
 
@@ -255,6 +255,25 @@
   #gt_bar.folded > :not(.gt-head), #gt_bar.folded .gt-head > :not(b):not(.foldbtn),
   #ol_bar.folded > :not(.ol-head), #ol_bar.folded .ol-head > :not(b):not(.foldbtn) { display: none !important; }
   #r_pvBox.folded .pvhead, #gt_bar.folded .gt-head, #ol_bar.folded .ol-head { margin-bottom: 0 !important; }
+  /* the three folded lines look the same: as high, the same title */
+  #r_pvBox.folded, #gt_bar.folded, #ol_bar.folded { padding: var(--sp-1) var(--sp-2) !important; border-radius: var(--r-md) !important; }
+  #r_pvBox.folded b, #gt_bar.folded b, #ol_bar.folded b { font-weight: 600; }
+  #gt_bar.folded, #ol_bar.folded { margin-bottom: var(--sp-2) !important; }
+  #tab-replay #r_view:has(#r_pvBox.folded) { position: static; background: none; }   /* (no dark sheet behind the line, and it scrolls with the page) */
+  #r_pvBox.folded .pvhead, #gt_bar.folded .gt-head, #ol_bar.folded .ol-head { min-height: var(--ctl-h-sm); align-items: center; gap: var(--sp-2); overflow: visible; }
+  #r_pvBox.folded .pvtitle { margin: 0; color: var(--text-strong); font-size: var(--fs-md); letter-spacing: 0; text-transform: none; }
+  main .btn.foldbtn { background: transparent; border-color: transparent; }
+  /* what is said of the image shown goes with the preview */
+  #tab-replay:has(#r_pvBox.folded) #r_info { display: none; }
+  #r_info { margin-bottom: var(--sp-2); }
+  /* the timeline made lower (the button of the line of the source, in place of the one of the keys): no legend */
+  #r_keysBtn { display: none; }
+  #r_srcRow .btn.foldbtn { order: 0; width: var(--ctl-h); height: var(--ctl-h); font-size: var(--fs-md); border-color: var(--border); }
+  #r_srcRow .btn.foldbtn.primary { border-color: var(--accent); background: var(--accent-bg); }
+  #r_tl.folded { height: calc(1rem + 28px) !important; }
+  #tab-replay:has(#r_tl[style*="display: none"]) #r_srcRow .foldbtn { display: none !important; }   /* (the camera: no timeline) */
+  #tab-replay:has(#r_pvBox.folded) #gt_dockB { margin-top: var(--sp-2); }
+  #r_tl.folded + #r_legend { display: none !important; }
   #gt_bar.folded .gt-head::after { content: none; }
 }
 /* a low screen held upright: a lower image, for the timeline and a label to be in sight under it */
@@ -275,8 +294,8 @@
   #r_view { --one-column: 1; }   /* (read by the page, whatever the tab shown: static/app/replay/panels.js) */
   #tab-replay.active > #r_view { grid-column: 1; grid-row: 1 / span 40; position: sticky; top: 0; z-index: 4;
     height: calc(100dvh - var(--vw-bottom, 0px) - 2px); min-height: 0; }
-  #r_srcRow { flex-wrap: nowrap; gap: var(--sp-1); margin: 0 0 var(--sp-1); }
-  #r_srcRow > label { flex: 1 1 0; min-width: 0; gap: 0; font-size: 0; }
+  #r_srcRow { flex-wrap: nowrap; gap: var(--sp-1); margin: 0 0 var(--sp-2); }
+  #r_srcRow > label { flex: 1 1 0; min-width: 0; gap: 0 !important; font-size: 0; }
   #r_srcRow > label select { font-size: var(--fs-sm); }
   #r_srcRow > .btn { flex: none; }
   #r_pvBox { padding: var(--sp-1); }
@@ -339,12 +358,32 @@
   #gt_bar.folded > :not(.gt-head), #gt_bar.folded .gt-head > :not(b):not(.foldbtn),
   #ol_bar.folded > :not(.ol-head), #ol_bar.folded .ol-head > :not(b):not(.foldbtn) { display: none !important; }
   #r_pvBox.folded .pvhead, #gt_bar.folded .gt-head, #ol_bar.folded .ol-head { margin-bottom: 0 !important; }
+  /* the three folded lines look the same: as high, the same title */
+  #r_pvBox.folded, #gt_bar.folded, #ol_bar.folded { padding: var(--sp-1) var(--sp-2) !important; border-radius: var(--r-md) !important; }
+  #r_pvBox.folded b, #gt_bar.folded b, #ol_bar.folded b { font-weight: 600; }
+  #gt_bar.folded, #ol_bar.folded { margin-bottom: var(--sp-2) !important; }
+  #tab-replay #r_view:has(#r_pvBox.folded) { position: static; background: none; }   /* (no dark sheet behind the line, and it scrolls with the page) */
+  #r_pvBox.folded .pvhead, #gt_bar.folded .gt-head, #ol_bar.folded .ol-head { min-height: var(--ctl-h-sm); align-items: center; gap: var(--sp-2); overflow: visible; }
+  #r_pvBox.folded .pvtitle { margin: 0; color: var(--text-strong); font-size: var(--fs-md); letter-spacing: 0; text-transform: none; }
+  main .btn.foldbtn { background: transparent; border-color: transparent; }
+  /* what is said of the image shown goes with the preview */
+  #tab-replay:has(#r_pvBox.folded) #r_info { display: none; }
+  #r_info { margin-bottom: var(--sp-2); }
+  /* the timeline made lower (the button of the line of the source, in place of the one of the keys): no legend */
+  #r_keysBtn { display: none; }
+  #r_srcRow .btn.foldbtn { order: 0; width: var(--ctl-h); height: var(--ctl-h); font-size: var(--fs-md); border-color: var(--border); }
+  #r_srcRow .btn.foldbtn.primary { border-color: var(--accent); background: var(--accent-bg); }
+  #r_tl.folded { height: calc(1rem + 28px) !important; }
+  #tab-replay:has(#r_tl[style*="display: none"]) #r_srcRow .foldbtn { display: none !important; }   /* (the camera: no timeline) */
+  #tab-replay:has(#r_pvBox.folded) #gt_dockB { margin-top: var(--sp-2); }
+  #r_tl.folded + #r_legend { display: none !important; }
   #gt_bar.folded .gt-head::after { content: none; }
   #r_listBox { max-height: none; }
   /* the preview folded: one column, the line of the preview above the rest */
   #tab-replay.active:has(#r_pvBox.folded) { grid-template-columns: minmax(0, 1fr); }
   #tab-replay.active:has(#r_pvBox.folded) > * { grid-column: 1; }
-  #tab-replay.active:has(#r_pvBox.folded) > #r_view { grid-row: 1; height: auto; }
+  #tab-replay.active:has(#r_pvBox.folded) > #r_srcRow { grid-row: 1; }   /* (the source first, as upright) */
+  #tab-replay.active:has(#r_pvBox.folded) > #r_view { grid-row: 2; height: auto; margin-bottom: var(--sp-2); }
   #r_right select, #r_right input { max-width: 100%; }   /* (the settings of a camera: no wider than their column) */
 }
 @media (max-height: 500px) and (max-width: 700px) and (orientation: landscape) and (pointer: coarse) {   /* (the tabs are a bar at the bottom there) */

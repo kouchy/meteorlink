@@ -34,13 +34,15 @@ function smallFit() {
   tpSet(store('r_tp'), true); dockLayout(); rFitCanvas();
 }
 // On a phone each of the three blocks of the tab (preview, ground truth, list) folds to one line, to leave the screen
-// to the others: its button .foldbtn, which phone.css alone shows, as it alone hides what a folded block holds. Kept
-// in this browser (r_fold_<block>).
-const FOLD = {pv: '#r_pvBox', gt: '#gt_bar', ol: '#ol_bar'};
+// to the others, and the timeline is made lower (its lanes thinner, no legend): the buttons .foldbtn, which phone.css
+// alone shows, as it alone gives a meaning to "folded". Kept in this browser (r_fold_<block>).
+const FOLD = {pv: '#r_pvBox', gt: '#gt_bar', ol: '#ol_bar', tl: '#r_tl'};
+const foldBtn = k => $(`.foldbtn[data-fold="${k}"]`);
 function foldSet(k, on, init) {
-  const box = $(FOLD[k]), b = box.querySelector('.foldbtn');
+  const box = $(FOLD[k]), b = foldBtn(k);
   box.classList.toggle('folded', on);
-  b.textContent = on ? '▸' : '▾'; b.setAttribute('aria-expanded', String(!on));
+  if (k === 'tl') { b.classList.toggle('primary', on); b.setAttribute('aria-pressed', String(on)); }   // (the timeline draws itself again when its size changes)
+  else { b.textContent = on ? '▸' : '▾'; b.setAttribute('aria-expanded', String(!on)); }
   if (init) return;
   store('r_fold_' + k, on ? '1' : '0');
   if (k === 'pv' && on) rPause();   // (a playback nobody sees, its buttons folded with it)
@@ -225,7 +227,7 @@ export function init() {
   if (store('r_tp') === 'top') tpSet('top', true);
   wasSmall = small(); addEventListener('resize', smallFit);
   Object.keys(FOLD).forEach(k => { foldSet(k, store('r_fold_' + k) === '1', true);
-    $(FOLD[k]).querySelector('.foldbtn').onclick = e => { e.stopPropagation(); foldSet(k, !$(FOLD[k]).classList.contains('folded')); }; });
+    foldBtn(k).onclick = e => { e.stopPropagation(); foldSet(k, !$(FOLD[k]).classList.contains('folded')); }; });
   OLP.forEach(([b, p], i) => $(b).onclick = e => { e.stopPropagation(); olPop(i, $(p).hidden); });
   // (the path of the click, not where its target is now: "all", "default" and "meteors only" write their panel again)
   document.addEventListener('click', e => { if (OLP.some(([b, p]) => !$(p).hidden) && !e.composedPath().some(x => x.matches && x.matches('#ol_bar .pop, #ol_bar .setw > .btn'))) olPop(-1, false); });
