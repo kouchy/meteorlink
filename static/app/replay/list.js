@@ -135,7 +135,13 @@ export function rList() {
   const pick = ({t, c}) => { if (c === 'gt') gtSelect(t); else gtSelectTrack(t); rSeek(Math.max(0, (gtE(t, c) || t).gbeg - 5)); };
   document.querySelectorAll('#r_list tr[data-i]').forEach(r => r.onclick = ev => {
     if (ev.target.closest('a')) return;
-    const o = rows[+r.dataset.i]; R.listAt = +r.dataset.i; pick(o);
+    const o = rows[+r.dataset.i], i = r.dataset.i, y0 = r.getBoundingClientRect().top; R.listAt = +i; pick(o);
+    // on a phone the panels are one over the other: the card that opens in the ground truth pushes the list down, and
+    // the row just touched leaves the finger. The page follows it (not for "↑ view", which goes up by itself).
+    if (getComputedStyle($('#r_view')).position === 'sticky' && !ev.target.closest('.gotoviz')) {
+      const now = document.querySelector(`#r_list tr[data-i="${i}"]`), dy = now ? now.getBoundingClientRect().top - y0 : 0;
+      if (Math.abs(dy) > 1) window.scrollBy(0, dy);
+    }
     if (ev.target.closest('.gotoviz')) {   // up to the image, under the sticky header
       // (on a phone the image stays in sight, static/ui/phone.css: up to the top of the tab then, where the timeline is)
       const v = $('#r_view'), to = getComputedStyle(v).position === 'sticky' ? $('#r_srcRow') : v;
