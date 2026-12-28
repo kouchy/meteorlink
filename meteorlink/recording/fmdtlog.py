@@ -44,7 +44,7 @@ def parse_frame(lines):
             section = "t" if ("(t)" in line and "(t-1)" not in line) else None
             if section == "t":
                 m = COUNT_RE.search(line, line.find("(t)"))
-                said = int(m.group(1)) if m else -1
+                said = int(m.group(1)) if m and len(m.group(1)) < 10 else -1
             continue
         if line.startswith("# Associations"):
             section = "assoc"

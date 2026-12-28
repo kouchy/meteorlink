@@ -79,6 +79,10 @@ class EventError(ValueError):
     """An event that is not written (nothing of it counts), or one that does not read back as its sheet says."""
 
 
+class Unreadable(EventError):
+    """A file could not be read now (the disk said so): nothing is told of what it holds."""
+
+
 class Closed(EventError):
     """The folder is read only: nothing is written, named nor removed there."""
 
@@ -128,7 +132,7 @@ def _rows(path, frames=None, closed=True):
         with open(path, "rb") as f:
             lines = f.read().split(b"\n")
     except OSError as e:
-        raise EventError("%s cannot be read: %s" % (path, e))
+        raise Unreadable("%s cannot be read: %s" % (path, e))
     last = lines.pop()
     if last and (closed or frames is None):
         raise EventError("%s: its last line is not ended" % path)

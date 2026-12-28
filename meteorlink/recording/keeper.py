@@ -1,0 +1,887 @@
+#!/usr/bin/env python3
+"""The keeper of one launch: it writes the events of the launch while it records, and tells what could go.
+
+WITNESS MODE ONLY: NOTHING IS EVER REMOVED BY THIS PROGRAM. The night is recorded in full, as always. The keeper
+adds the events (events.py) to it, in events/ of the folder of the camera, and writes in events/keeper.jsonl, for
+each segment, whether a night that keeps only its meteors would have removed its images, and if not, why not.
+
+    python3 tools/keeper.py CAMERA_FOLDER --launch N [--margin 2] [--hole 30] [--buffer 360] [--every 5] [--once]
+
+(tools/keeper.py first learns which folders of this machine are read only; this module alone does not know them.)
+
+It follows one launch of the night runner (launches.py), the one whose record has that number, and only when the
+records prove which segments that launch wrote. At each turn (Keeper.step):
+
+    1. the segments the driver announced and closed are read: each must be what its announcement and the index of
+       FMDT say (its first Frame_Index, and for every frame FMDT was given the same time, counter and timestamp in
+       its .csv and in the index), with a .csv a driver writes, one row for each frame (events.py); else it is left
+       alone for good;
+    2. the index of FMDT and the logs of each run are read on from where the last turn stopped (keep.py): the
+       tracks that are finished and kept, the frames examined, not examined, pending, unknown;
+    3. what is to be kept and can no longer change is written as events: the meteors with their margin, the short
+       holes FMDT did not look at, the passages people labelled. An event is written from closed segments only,
+       once no track still followed and no log still to come can touch it, and never twice;
+    4. each closed segment is judged: would its images go? All of these at once: its frames are all decided and
+       none is unknown, no track still followed may need them, every frame of it that is to be kept is in an event
+       written and verified, it holds no long hole, the labels of the night could be read, it is a plain file of
+       recording/, and it left the buffer (the driver recorded `buffer` seconds since its last frame, or the launch
+       is over). The answer goes to the journal when it changes.
+
+Nothing that counts is kept in memory only: a keeper that starts again reads everything again from the folder, and
+finds the events already written (it writes only what is missing). One keeper at a time for a camera: the program
+holds a lock in events/ for as long as it lives (the class alone takes none). It writes nothing where the folder
+is read only.
+
+What a turn costs grows with the launch (the states of its frames are worked out again): fine for a night. Known
+limits, to settle before a keeper removes anything: a label that names no segment is only said, not kept; the
+edges of a long hole and of a run of which nothing can be told have no margin; an event is not verified again
+after the turn that wrote it.
+
+Standard library only.
+"""
+
+import argparse
+import array
+import bisect
+import calendar
+import json
+import os
+import stat
+import sys
+import time
+
+from meteorlink.recording import events, fmdtlog, keep, launches, layout, logz, segz
+
+VERSION = 1
+JOURNAL = "keeper.jsonl"
+LOCK = "keeper.lock"
+EVENT_MAX_S = 60.0      # an event still growing is written by pieces of that length at most
+RETRY_S = 30.0          # an event that could not be written is tried again after that long
+GRACE_S = 200.0         # a driver gone without its record being closed: the launch is over after that long
+HOPELESS_S = 120.0      # a launch of which nothing can be done: the program ends after that long
+END_MARKS = (b"End of the program", b"Tracks statistics")   # what FMDT prints when it ends by itself (tracks.txt)
+
+
+def iso(t=None):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() if t is None else t))
+
+
+def run_options(d):
+    """(the options of a run that count, where they were read): its command.txt, else what FMDT printed in its
+    tracks.txt; (None, None) when neither is there or says them. OSError when the disk cannot tell."""
+    try:
+        with open(os.path.join(d, "command.txt"), errors="replace") as f:
+            o = fmdtlog.options_of_command(f.read())
+        if o:
+            return o, "command.txt"
+    except (FileNotFoundError, NotADirectoryError):
+        pass
+    try:
+        with open(os.path.join(d, "tracks.txt"), errors="replace") as f:
+            o = fmdtlog.options_of_header(f.read(16384))
+        if o:
+            return o, "what FMDT printed (tracks.txt)"
+    except (FileNotFoundError, NotADirectoryError):
+        pass
+    return None, None
+
+
+def ended_by_itself(d):
+    """Whether the tracks.txt of a run ends as FMDT ends it when nothing stopped it. OSError when the disk cannot tell."""
+    try:
+        with open(os.path.join(d, "tracks.txt"), "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 4096))
+            tail = f.read()
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    return any(m in tail for m in END_MARKS)
+
+
+def _there(path):
+    """Whether a file or a folder is there; OSError when the disk cannot tell (never taken for absent)."""
+    try:
+        os.stat(path)
+        return True
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
+class Logs:
+    """The logs of one run, given in order from frame 0, whether they are still files (one per frame, where
+    log_path.txt says) or packed already (frame_logs.logz): next(over) gives (frame, lines) of the next one that is
+    whole, None when there is none yet. A frame file is whole once the next one exists, or the run is over.
+    bad: None, or why the logs cannot be read (it stays); wait: a file could not be read at the last call (asked again)."""
+
+    def __init__(self, run_dir):
+        self.dir, self.n, self.bad, self.source, self.wait = run_dir, 0, None, None, False
+        self.folder, self._z, self._blk, self._buf = None, None, 0, []
+
+    def _folder(self):
+        if self.folder is None:
+            try:
+                with open(os.path.join(self.dir, "log_path.txt")) as f:
+                    self.folder = f.read().strip() or None
+            except FileNotFoundError:
+                pass
+            except OSError:
+                self.wait = True   # (it cannot be read now: asked again)
+        return self.folder
+
+    def _packed(self):
+        """The next log from the packed file; None when it has none (or is not there, or not closed yet)."""
+        try:
+            if self._z is None:
+                path = os.path.join(self.dir, logz.NAME)
+                if not _there(path):
+                    return None
+                z = logz.Reader(path)
+                if not z.complete:
+                    return None
+                self._z, self._blk, self._buf = z, 0, []
+            while not self._buf or self._buf[-1][0] < self.n:
+                if self._blk >= len(self._z.blocks):
+                    return None
+                self._buf = list(self._z.block(self._blk))
+                self._blk += 1
+            for n, text in self._buf:
+                if n == self.n:
+                    self.source = "frame_logs.logz"
+                    return n, fmdtlog.split_text(text)
+            return None
+        except OSError:
+            self._z, self.wait = None, True   # (it cannot be read now: asked again)
+            return None
+        except logz.LogzError as e:
+            self.bad = str(e) or type(e).__name__
+            return None
+
+    def next(self, over):
+        self.wait = False
+        if self.bad:
+            return None
+        folder = self._folder()
+        if folder and self._z is None:
+            here = os.path.join(folder, logz.file_name(self.n))
+            try:
+                if over or os.path.exists(os.path.join(folder, logz.file_name(self.n + 1))):
+                    with open(here, errors="replace") as f:
+                        got = self.n, f.read().split("\n")
+                    self.source = "frame files"
+                    self.n += 1
+                    return got
+                if os.path.exists(here):
+                    return None   # (the last one, maybe still being written)
+            except FileNotFoundError:
+                pass   # (packed meanwhile: its frame files were removed)
+            except OSError:
+                self.wait = True   # (it cannot be read now: asked again)
+                return None
+        got = self._packed()
+        if got is not None:
+            self.n += 1
+        return got
+
+    def last(self):
+        """The highest frame that has a log (-1: none), for a run that is over."""
+        best = -1
+        folder = self._folder()
+        try:
+            if folder and _there(folder):
+                best = max((int(m.group(1)) for m in map(logz.FILE_RE.fullmatch, os.listdir(folder)) if m), default=-1)
+            path = os.path.join(self.dir, logz.NAME)
+            if _there(path):
+                z = logz.Reader(path)
+                best = max([best] + [b[1] + b[2] - 1 for b in z.blocks])
+        except OSError:
+            self.wait = True
+        except logz.LogzError as e:
+            self.bad = str(e) or type(e).__name__
+        return best
+
+
+class _Seg:
+    __slots__ = ("stem", "path", "first", "fis", "sig", "frames", "bytes", "why", "said")
+
+    def __init__(self, stem, first):
+        self.stem, self.first, self.path, self.fis, self.sig, self.frames, self.bytes = stem, first, None, None, None, 0, 0
+        self.why, self.said = None, None   # why: None (confirmed, or not read yet), or why it is left alone for good
+
+
+class _Run:
+    __slots__ = ("n", "dir", "opts", "logs", "tracks", "over", "final", "problem", "why_blind", "kept", "clean", "last", "done")
+
+    def __init__(self, n, d):
+        self.n, self.dir, self.opts, self.logs, self.tracks = n, d, None, Logs(d), None
+        self.over, self.final, self.problem, self.why_blind, self.kept, self.clean, self.last = False, False, None, None, [], False, -1
+        self.done = None   # once it is over and read to its end: what keep.states() takes for it, for good
+
+
+def _epoch(t):
+    """The time of a record (seconds, or "2026-12-13T18:00:00Z" as the night runner writes it) in seconds; None."""
+    if type(t) in (int, float):
+        return float(t)
+    try:
+        return float(calendar.timegm(time.strptime(t, "%Y-%m-%dT%H:%M:%SZ")))
+    except (ValueError, TypeError, OverflowError):
+        return None
+
+
+def _inside(iv, x):
+    """Whether x is in one of the sorted intervals iv."""
+    k = bisect.bisect_right(iv, [x, float("inf")]) - 1
+    return k >= 0 and iv[k][0] <= x <= iv[k][1]
+
+
+class Keeper:
+    """The keeper of launch `n` of the folder of a camera (see the top of this module). step() does one turn and
+    returns what it found; say(text) is told what a person should know. grace_s: a driver that is gone without its
+    record being closed (the night runner died with it) is taken for over after that long."""
+
+    def __init__(self, folder, n, margin_s=2.0, hole_s=30.0, buffer_s=360.0, say=None, boot=None, grace_s=GRACE_S):
+        self.folder, self.n, self.margin_s, self.hole_s, self.buffer_s = folder, n, margin_s, hole_s, buffer_s
+        self.paths = layout.Paths(folder, layout.LAYOUT)
+        self.ev = self.paths.events
+        self.say = say or (lambda text: None)
+        self.boot, self.grace_s, self.gone_since, self.over = boot, grace_s, None, False
+        self.told = launches.Launches(self.paths.acquisition)
+        self.segs, self.order = {}, []      # stem -> _Seg; the stems in the order they were announced
+        self.runs = {}                      # number -> _Run
+        self.follow = None
+        self.compared = {}                  # session -> how many of its rows were compared with the .csv of the segments
+        self.have = None                    # intervals of the Frame_Index already in an event of this launch
+        self.failed = {}                    # (first, last) of an event that could not be written -> when
+        self.notes = set()                  # what was said once
+        self.lines = []                     # the lines of the journal of this turn
+        self.labels_sig, self.labels = None, ([], None, set())
+        self.fps, self.fb, self.waiting = None, None, 0
+
+    # --- what is written ------------------------------------------------------------------------------------------
+    def journal(self, **line):
+        """One line of events/keeper.jsonl: written by flush(), at the end of the turn."""
+        line = dict({"t": iso(), "launch": self.n}, **line)
+        self.lines.append(line)
+        return line
+
+    def flush(self):
+        """The lines of the turn, given to the disk at once. Never in the way: what cannot be written is said."""
+        lines = self.lines
+        if not lines:
+            return
+        try:
+            events._refuse_read_only(self.ev)
+            if not os.path.isdir(self.ev):
+                os.mkdir(self.ev)   # (never its parents: a disk that is gone is not made again as a folder)
+            with open(os.path.join(self.ev, JOURNAL), "a+b") as f:
+                size = f.seek(0, os.SEEK_END)
+                cut = b""
+                if size:   # (a line a stop cut: ended, so that the next one is a line of its own)
+                    f.seek(size - 1)
+                    cut = b"" if f.read(1) == b"\n" else b"\n"
+                f.write(cut + "".join(json.dumps(x) + "\n" for x in lines).encode())
+                f.flush()
+                os.fsync(f.fileno())
+            self.lines = []
+        except (OSError, events.EventError, ValueError, TypeError) as e:
+            self.lines = lines[-1000:]   # (written at a later turn, when it can be)
+            self.once("the journal of the keeper cannot be written: %s" % e)
+
+    def once(self, text):
+        if text not in self.notes and len(self.notes) < 200:
+            self.notes.add(text)
+            self.say(text)
+
+    # --- the launch -----------------------------------------------------------------------------------------------
+    def _geometry(self, rec, later):
+        """The rate and the size of a frame, from the session the driver of THIS launch wrote (the first one named
+        after a time between the start of the launch and the start of the next one)."""
+        t0, t1 = _epoch(rec.get("t")), (_epoch(later[0].get("t")) if later else None)
+        if t0 is None:
+            self.once("the record of launch %d does not tell when it started: the session of its driver cannot be told" % self.n)
+            return
+        for p in self.paths.sessions():
+            m = layout.SESSION_RE.match(os.path.basename(p))
+            t = keep._utc(m.group(1) + ".0") if m else None
+            if t is None or t < t0 - 2 or (t1 is not None and t >= t1 - 2):
+                continue
+            try:
+                with open(p, "rb") as f:
+                    j = json.loads(f.read())
+                fps, fb = float(str(j.get("resulting_frame_rate") or 0).split()[0]), j.get("frame_bytes")
+            except (OSError, ValueError, TypeError, IndexError, AttributeError, RecursionError):
+                return   # (being written: read again at the next turn)
+            if 0 < fps < 1e5:
+                self.fps, self.fb = fps, fb if type(fb) is int and fb > 0 else None
+            return
+
+    def _segment(self, s, block):
+        """Reads a segment that is closed for good; s.why says why it is left alone, None when it is confirmed.
+        A file that cannot be read now is read again at the next turn (s.fis stays None)."""
+        rec = self.paths.recording
+        files = []
+        for p in (os.path.join(rec, s.stem + e) for e in (segz.EXT, ".bin")):
+            try:
+                os.lstat(p)
+                files.append(p)
+            except FileNotFoundError:
+                pass
+            except OSError as e:
+                self.once("segment %s cannot be read now (%s): asked again" % (s.stem, e))
+                return
+        if len(files) != 1:
+            s.why = "no file of images" if not files else "two files of images"
+            return
+        try:
+            st = os.lstat(files[0])
+            if not stat.S_ISREG(st.st_mode):
+                s.why = "not a plain file"
+                return
+            if segz.is_compressed(files[0]):
+                r = segz.Reader(files[0])
+                frames, closed = r.refresh(), r.complete
+            else:
+                if not self.fb or st.st_size % self.fb:
+                    s.why = "the size of its frames is not known"
+                    return
+                frames, closed = st.st_size // self.fb, False
+            rows, marks, sure = events._rows(segz.csv_path(files[0]), frames, closed)
+            if not rows or sure < len(rows) or len(rows) != frames:
+                s.why = "its .csv has not one row for each of its frames: which row goes with which frame cannot be told"
+                return
+            fis = array.array("q", (m[1] for m in marks))
+            sig = array.array("L")
+            for row in rows:
+                c = row.split(b",")
+                sig.append(keep.row_sig(c[1], c[0], c[4]))
+        except (OSError, events.Unreadable) as e:
+            self.once("segment %s cannot be read now (%s): asked again" % (s.stem, e))
+            return
+        except (segz.SegzError, events.EventError, ValueError, OverflowError, IndexError) as e:
+            s.why = str(e) or type(e).__name__
+            return
+        if fis[0] != s.first:
+            s.why = "its first Frame_Index is %d, the driver announced %d" % (fis[0], s.first)
+            return
+        for o in self.segs.values():
+            if o is not s and o.fis is not None and o.fis[0] <= fis[-1] and fis[0] <= o.fis[-1]:
+                s.why = "it holds Frame_Index that %s holds too" % o.stem
+                return
+        s.path, s.bytes, s.frames, s.fis, s.sig = files[0], st.st_size, frames, fis, sig
+        # every frame FMDT was given so far: the same time, counter and timestamp in its .csv and in the index
+        # (the rows that come later are compared as they come: _compare)
+        for n, sess in (block["sessions"].items() if block else ()):
+            if sess.broken or not len(sess.fis):
+                continue
+            a, b = bisect.bisect_left(sess.fis, fis[0]), min(bisect.bisect_right(sess.fis, fis[-1]), self.compared.get(n, 0))
+            for j in range(a, b):
+                if not self._same(s, sess, j):
+                    return
+
+    def _same(self, s, sess, j):
+        """Compares row j of a session with the row of the same frame in segment s; False (and s is left alone) when
+        they differ."""
+        k = bisect.bisect_left(s.fis, sess.fis[j])
+        if k < len(s.fis) and s.fis[k] == sess.fis[j] and s.sig[k] != sess.sig[j]:
+            s.why = "frame %d: its .csv and the index of FMDT do not say the same of it" % s.fis[k]
+            return False
+        return True
+
+    def _compare(self, block):
+        """The rows of the index that came since the last turn, compared with the .csv of the segments read."""
+        read = sorted((s.fis[0], s.fis[-1], s) for s in self.segs.values() if s.fis is not None)
+        if not read or not block:
+            return
+        firsts, top = [x[0] for x in read], read[-1][1]
+        for n, sess in block["sessions"].items():
+            if sess.broken:
+                continue
+            j = self.compared.get(n, 0)
+            while j < len(sess.fis) and sess.fis[j] <= top:
+                k = bisect.bisect_right(firsts, sess.fis[j]) - 1
+                if k >= 0 and read[k][2].why is None and not self._same(read[k][2], sess, j):
+                    s = read[k][2]
+                    s.said = None
+                    self.journal(segment=s.stem, left_alone=s.why, would_remove=False)
+                    self.once("segment %s is left alone: %s" % (s.stem, s.why))
+                j += 1
+            self.compared[n] = j
+
+    def _labels(self):
+        """(needs, problem, held) from the labels of the night. needs: each label whose first and last frames are in
+        confirmed segments of the launch, as (first, last Frame_Index, "label", what names it). problem: why the
+        labels cannot be trusted (nothing would then go). held: the segments a label is on while its other end is in a
+        segment that is not read yet."""
+        path = self.paths.gt_file
+        try:
+            st = os.stat(path)
+            sig = (st.st_mtime_ns, st.st_size, len(self.order), sum(1 for s in self.segs.values() if s.fis is not None),
+                   sum(1 for s in self.segs.values() if s.why))
+        except FileNotFoundError:
+            return [], None, set()
+        except OSError as e:
+            return [], "the labels of the night cannot be read (%s)" % e, set()
+        if sig == self.labels_sig:
+            return self.labels
+        try:
+            with open(path, "rb") as f:
+                data = json.loads(f.read())
+            entries = data["entries"] if isinstance(data, dict) else None
+            if not isinstance(entries, list):
+                raise ValueError("no list of labels")
+        except (OSError, ValueError, KeyError, RecursionError) as e:
+            return [], "the labels of the night cannot be read (%s)" % (str(e)[:100] or type(e).__name__), set()
+        needs, problem, held, lost = [], None, set(), 0
+        for e in entries:
+            if not isinstance(e, dict) or not isinstance(e.get("seg_beg"), str):
+                lost += 1
+                continue
+            a = self.segs.get(launches.stem(e["seg_beg"]))
+            b = self.segs.get(launches.stem(e["seg_end"])) if isinstance(e.get("seg_end"), str) else a
+            if a is None and b is None:
+                continue   # (a label of another launch)
+            ka, kb = e.get("k_beg"), e.get("k_end", e.get("k_beg"))
+            if a is None or b is None or a.why or b.why:
+                problem = problem or "label %s is on a segment that is left alone, or of another launch" % e.get("id")
+                continue
+            if a.fis is None or b.fis is None:   # an end in a segment that is not read yet: looked at again later
+                i, j = sorted((self.order.index(a.stem), self.order.index(b.stem)))
+                held.update(self.order[i:j + 1])
+                continue
+            if type(ka) is not int or type(kb) is not int or not (0 <= ka < len(a.fis) and 0 <= kb < len(b.fis)) or b.fis[kb] < a.fis[ka]:
+                problem = problem or "label %s names frames its segments do not hold" % e.get("id")
+                continue
+            needs.append((a.fis[ka], b.fis[kb], "label", {"label": e.get("id"), "class": e.get("class")}))
+        if lost:
+            self.once("%d label(s) of the night name no segment: they are not looked for" % lost)
+        self.labels_sig, self.labels = sig, (needs, problem, held)
+        return self.labels
+
+    def _run(self, r, entry, session):
+        """Reads on the logs of one run; returns what keep.states() takes for it."""
+        if r.done is not None:
+            return r.done
+        state = entry.get("state")
+        r.over = state != "running" or self.over
+        span = session.span() if session else None
+        blank = {"fis": [], "blind": [], "problem": None, "span": span, "tail": 0, "pending_from": None}
+        if r.opts is None and not r.why_blind:
+            try:
+                r.opts = run_options(r.dir)[0]
+            except OSError:
+                self.waiting += 1
+                return dict(blank, problem="its options cannot be read now")   # (asked again)
+            if r.opts is None:
+                if not r.over:
+                    return dict(blank, pending_from=span[0] if span else None)   # (its command.txt is not written yet)
+                r.why_blind = "its options cannot be read"
+            elif not r.opts["trk_all"]:
+                r.why_blind = "it was started without --trk-all"
+            else:
+                r.tracks = keep.RunTracks(r.opts["trk_ext_o"], r.opts["trk_meteor_max"])
+        if not r.why_blind:
+            rows = len(session.fis) if session and not session.broken else 0
+            while r.logs.n < rows or r.over:   # (a log is read once its row is: the row is what names its frame)
+                got = r.logs.next(r.over)
+                if got is None:
+                    break
+                r.tracks.feed(*got)
+            if r.logs.bad:
+                r.why_blind = "its logs cannot be read: %s" % r.logs.bad
+        if r.why_blind:
+            if r.problem != r.why_blind:
+                r.problem = r.why_blind
+                self.journal(run=r.n, not_examined=r.why_blind)
+                self.once("FMDT run %d: %s: none of its frames counts as examined" % (r.n, r.why_blind))
+            if r.over:
+                r.final, r.done, r.tracks, r.logs = True, blank, None, None
+            return blank
+        if r.logs.wait:
+            self.waiting += 1
+            return dict(blank, problem="its logs cannot be read now")   # (asked again: nothing is told meanwhile)
+        if r.over:
+            r.last = r.logs.last()
+            if r.logs.bad or r.logs.wait:
+                self.waiting += 1
+                return dict(blank, problem="its logs cannot be read now")
+            try:
+                r.clean = state == "ended" and ended_by_itself(r.dir)
+            except OSError:
+                self.waiting += 1
+                return dict(blank, problem="its output cannot be read now")
+            r.tracks.close()
+            r.final = True
+        fed = r.logs.n
+        m, problem = keep.check_run(session, fed, r.last if r.final else fed - 1, r.final)
+        if problem and problem != r.problem:
+            self.journal(run=r.n, problem=problem)
+            self.once("FMDT run %d: %s: nothing can be told of its frames" % (r.n, problem))
+        r.problem = problem
+        if problem:
+            got = dict(blank, problem=problem)
+        else:
+            for t in r.tracks.take():
+                if t["f0"] < m:   # (a track that goes past the last frame both the logs and the index have stops there)
+                    r.kept.append((session.fis[t["f0"]], session.fis[min(t["f1"], m - 1)], t["why"],
+                                   {"run": r.n, "track": t["tid"], "why": t["why"]}))
+            tail = 0 if (r.clean or not r.final) else min(m, self._tail())
+            pend = session.fis[fed] if (not r.final and session is not None and fed < len(session.fis)) else None
+            got = {"fis": session.fis[:m] if session else [], "blind": list(r.tracks.blind), "problem": None, "span": span,
+                   "tail": tail, "pending_from": pend}
+        if r.final:
+            r.done, r.tracks, r.logs = got, None, None
+        return got
+
+    def _tail(self):
+        return int(round(keep.CRASH_TAIL_S * self.fps))
+
+    def _horizon(self, block):
+        """The first Frame_Index a track still followed, a log still to come or a run that is killed may make
+        needed (None: none can: every run is over). What is below it, less the margin, can no longer change."""
+        h = None
+        back = max(keep.WALK_BACK, self._tail())
+        for r in self.runs.values():
+            if r.final:
+                continue
+            session = block["sessions"].get(r.n) if block else None
+            if session is None or not len(session.fis) or r.tracks is None:
+                # a run that has read nothing yet: what it will read comes after the last row of the index
+                x = block["last_fi"] + 1 if block and block["last_fi"] is not None else -1
+            else:
+                f = r.tracks.live_from()
+                f = max(0, min(r.logs.n if f is None else f, r.logs.n) - back)
+                x = session.fis[min(f, len(session.fis) - 1)]
+            h = x if h is None else min(h, x)
+        return h
+
+    def _sources(self, a, b):
+        """([(path of a segment, first place, how many)], the intervals of Frame_Index they are) of the stored
+        frames whose Frame_Index is in [a, b]."""
+        out, iv = [], []
+        for stem in self.order:
+            s = self.segs[stem]
+            if s.fis is None or s.why or s.fis[-1] < a or s.fis[0] > b:
+                continue
+            i, j = bisect.bisect_left(s.fis, a), bisect.bisect_right(s.fis, b)
+            if j > i:
+                out.append((s.fis[i], s.path, i, j - i))
+                iv.extend(keep.ranges(s.fis[i:j]))
+        return [x[1:] for x in sorted(out)], keep.merge(iv)
+
+    def _write(self, e, a, b, final):
+        """Writes frames [a, b] of what event `e` asks for; True when an event was written."""
+        key = (a, b)
+        if not self.over and time.monotonic() - self.failed.get(key, -1e9) < RETRY_S:
+            return False
+        src, iv = self._sources(a, b)
+        if not src:
+            return False
+        about = {"why": e["why"], "needs": e["needs"][:200], "margin_s": self.margin_s, "mode": "witness", "keeper": VERSION,
+                 "whole": bool(final and a == e["first"] and b == e["last"])}
+        try:
+            sheet = events.write(self.ev, self.n, src, about=about, frame_bytes=self.fb)
+            events.verify(self.ev, sheet["event"])
+        except events.EventError as err:
+            if key not in self.failed:
+                self.journal(event_failed=[a, b], why=str(err)[:300])
+                if "exist" in str(err):   # it may be there whole, from a turn whose check could not be done
+                    again = self._known_events()
+                    if again is not None:
+                        self.have = keep.merge(self.have + again)
+            self.failed[key] = time.monotonic()
+            if len(self.failed) > 1000:
+                self.failed.pop(next(iter(self.failed)))
+            self.once("an event could not be written (frames %d to %d): %s" % (a, b, err))
+            return False
+        self.failed.pop(key, None)
+        self.have = keep.merge(self.have + iv)
+        self.journal(event=sheet["event"], first=sheet["first"], last=sheet["last"], frames=sheet["frames"], why=e["why"],
+                     bytes=sheet["images"]["bytes"])
+        return True
+
+    def _known_events(self):
+        """The frames of this launch that are in an event already: the Frame_Index of the .csv of each event of
+        events/ that reads back as its sheet says (and what a stop left there is removed: one keeper at a time works
+        here). None when the folder cannot be listed."""
+        have = []
+        try:
+            for n in events.clean(self.ev):
+                self.journal(leftover_removed=n)
+            for name in events.names(self.ev):
+                m = events.NAME_RE.fullmatch(name)
+                if int(m.group(2)) != self.n:
+                    continue
+                try:
+                    sheet = events.verify(self.ev, name)
+                    marks = events._rows(os.path.join(self.ev, name + ".csv"), sheet["frames"], True)[1]
+                    have.extend(keep.ranges([x[1] for x in marks]))
+                except (events.EventError, OSError, ValueError, OverflowError) as e:
+                    self.journal(event_wrong=name, why=str(e)[:300])
+                    self.once("event %s does not read back as its sheet says: %s" % (name, e))
+        except events.EventError as e:
+            self.once("the events of the camera cannot be listed: %s" % e)
+            return None
+        return keep.merge(have)
+
+    # --- one turn -------------------------------------------------------------------------------------------------
+    def step(self):
+        try:
+            return self._step()
+        finally:
+            self.flush()
+
+    def _step(self):
+        out = {"launch": self.n, "ok": False, "over": False, "events": 0, "segments": len(self.order), "would_remove": 0,
+               "kept_back": 0, "missing": 0, "unread": 0}
+        if self.have is None:   # (before the launches are read: it takes time, and what is read must be of one moment)
+            self.have = self._known_events()
+            if self.have is None:
+                out.update(why="the events of the camera cannot be listed", hopeless=True)
+                return out
+        self.told.refresh()
+        entry = next((e for e in self.told.list if e["n"] == self.n), None)
+        if entry is None:
+            out.update(why="no record of launch %d" % self.n, hopeless=True)
+            self.once("%s: the keeper does nothing" % out["why"])
+            return out
+        rec = entry["record"]
+        later = [e["record"] for e in self.told.list if e["n"] > self.n and not e["record"].get("unreadable")]
+        # the launch is over: its record is closed, or its driver is gone (nothing left of its session, or the machine
+        # restarted) and either another launch came after it or enough time passed (the night runner, which waits
+        # for FMDT, died with it). A driver that may still live is never over, whatever came after it.
+        gone = launches.driver_over(rec, self.boot) is True
+        if gone and self.gone_since is None:
+            self.gone_since = time.monotonic()
+        reboot = bool(gone and self.boot and self.boot != "?" and rec.get("boot_id") and rec["boot_id"] != self.boot)
+        self.over = bool(rec.get("closed") or (gone and (later or reboot or time.monotonic() - self.gone_since >= self.grace_s)))
+        over = out["over"] = self.over
+        if not entry.get("proven"):
+            out.update(why="launch %d: %s" % (self.n, entry.get("why") or "nothing proves which segments it wrote"), hopeless=True)
+            self.once("%s: the keeper does nothing" % out["why"])
+            return out
+        if self.fps is None:
+            self._geometry(rec, later)
+        if self.fps is None:
+            out.update(why="the driver of the launch has not said the rate of its frames", hopeless=over)
+            if over:
+                self.once("launch %d: no session file of its driver says the rate of its frames: the keeper does nothing" % self.n)
+            return out
+        if self.follow is None:
+            self.follow = keep.Follow(self.paths.fmdt_index, rec.get("index_size"))
+        if not self.follow.read(later[0].get("index_size") if later else None) and not self.follow.problem:
+            out.update(why="the index of FMDT cannot be read now", hopeless=over)
+            return out
+        block = self.follow.block
+        margin = max(0, int(round(self.margin_s * self.fps)))
+
+        # 1. the segments
+        for stem, first in entry["segments"]:
+            stem = launches.stem(stem)
+            if stem not in self.segs:
+                self.segs[stem] = _Seg(stem, first)
+                self.order.append(stem)
+        for i, stem in enumerate(self.order):
+            s = self.segs[stem]
+            if s.fis is None and s.why is None and (over or i < len(self.order) - 1):
+                self._segment(s, block)
+                if s.why:
+                    self.journal(segment=stem, left_alone=s.why, would_remove=False)
+                    self.once("segment %s is left alone: %s" % (stem, s.why))
+        self._compare(block)
+        unread = [i for i, x in enumerate(self.order) if self.segs[x].fis is None and self.segs[x].why is None
+                  and (over or i < len(self.order) - 1)]
+        alone = [i for i, x in enumerate(self.order) if self.segs[x].why]   # (what they hold is not known either)
+        near = {self.order[j] for i in unread + alone for j in (i - 1, i + 1) if 0 <= j < len(self.order)}
+        out["unread"] = len(unread)
+        good = [self.segs[x] for x in self.order if self.segs[x].fis is not None and self.segs[x].why is None]
+        stored = keep.merge([r for s in good for r in keep.ranges(s.fis)])
+        out["segments"] = len(self.order)
+
+        # 2. the runs of FMDT
+        if self.follow.problem:
+            out.update(why=self.follow.problem, hopeless=True)
+            if out["why"] not in self.notes:
+                self.journal(problem=out["why"])
+            self.once(out["why"])
+            return out
+        states_in, self.waiting = [], 0
+        for fm in rec.get("fmdt") or []:
+            n = fm.get("run") if isinstance(fm, dict) else None
+            if type(n) is not int or fm.get("state") == "not started":
+                continue
+            if n not in self.runs:
+                self.runs[n] = _Run(n, os.path.join(self.paths.runs, "%s_run_%d" % (rec["launch"], n)))
+            states_in.append(self._run(self.runs[n], fm, block["sessions"].get(n) if block else None))
+        if self.waiting:   # nothing is written nor judged from what a disk could not tell at this turn: asked again
+            out.update(why="the logs of a run of FMDT cannot be read now", hopeless=over, unread=out["unread"] + self.waiting)
+            self.once("launch %d: %s: asked again" % (self.n, out["why"]))
+            return out
+        for n in (block["sessions"] if block else ()):   # a session that is the run of no record: nothing is known of it
+            if n not in self.runs:
+                states_in.append({"fis": [], "blind": [], "problem": "no run %d in the record of the launch" % n,
+                                  "span": block["sessions"][n].span(), "tail": 0, "pending_from": None})
+        detection = (rec.get("detection") or {}).get("state") if isinstance(rec.get("detection"), dict) else None
+        absent = over or (detection in ("off", "given_up") and all(r.final for r in self.runs.values()))
+        st = keep.states(stored, states_in, absent, block["last_fi"] if block else None)
+        short, long_ = keep.split_holes(st[keep.UNEXAMINED], max(0, int(round(self.hole_s * self.fps))))
+        horizon = None if absent else self._horizon(block)
+        if not absent and st[keep.PENDING]:
+            edge = st[keep.PENDING][0][0]
+            horizon = edge if horizon is None else min(horizon, edge)
+        if not over and stored:   # the driver goes on: what comes after the last closed segment is still open
+            horizon = stored[-1][1] + 1 if horizon is None else min(horizon, stored[-1][1] + 1)
+        # a hole is whole once the stored frame after it is decided, or nothing more will be examined
+        ends = [x[1] for x in stored]
+        settled, growing = [], []
+        for h in short:
+            ok = absent
+            if not ok:
+                k = bisect.bisect_left(ends, h[1])
+                nxt = h[1] + 1 if k < len(stored) and h[1] < stored[k][1] else (stored[k + 1][0] if k + 1 < len(stored) else None)
+                ok = nxt is not None and not _inside(st[keep.PENDING], nxt) and (horizon is None or nxt < horizon)
+            (settled if ok else growing).append(h)
+        growing = keep.merge([[a - margin, b + margin] for a, b in growing])
+
+        # 3. the events
+        labels, labels_problem, held = self._labels()
+        needs = [k for r in self.runs.values() for k in r.kept]
+        needs += [(a, b, "not analysed", {"hole": [a, b]}) for a, b in settled]
+        needs += labels
+        limit = None if horizon is None else horizon - margin - 1   # the last Frame_Index whose fate cannot change
+        chunk = max(1, int(round(EVENT_MAX_S * self.fps)))
+        wanted = []   # [first, last] of every frame that is to be kept, as far as it is settled
+        for e in keep.events(needs, margin, stored):
+            final = limit is None or e["last"] < limit
+            last = e["last"] if final else min(e["last"], limit)
+            if last < e["first"]:
+                continue
+            wanted.append([e["first"], last])
+            if not final and last - e["first"] + 1 < chunk:
+                continue   # (it may still grow: written when it is whole, or by pieces once it is long)
+            for a, b in keep.minus(keep.both([[e["first"], last]], stored), self.have):
+                while a <= b:
+                    c = b if final else min(b, a + chunk - 1)
+                    if not final and c - a + 1 < chunk:
+                        break
+                    if self._write(e, a, c, final):
+                        out["events"] += 1
+                    a = c + 1
+
+        # 4. each closed segment: would its images go?
+        last_fi = max([s.fis[-1] for s in good] + ([block["last_fi"]] if block and block["last_fi"] is not None else []), default=None)
+        need_iv = keep.both(keep.merge(wanted), stored)
+        out["missing"] = keep.count(keep.minus(need_iv, self.have))
+        for s in good:
+            mine = [[s.fis[0], s.fis[-1]]]
+            why = []
+            if keep.both(st[keep.UNKNOWN], mine):
+                why.append("frames of which nothing can be told")
+            if keep.both(st[keep.PENDING], mine) or (limit is not None and s.fis[-1] > limit):
+                why.append("frames not decided yet")
+            if keep.both(long_, mine):
+                why.append("a long hole FMDT did not look at")
+            if keep.both(growing, mine):
+                why.append("a hole that is not whole yet")
+            if keep.minus(keep.both(need_iv, mine), self.have):
+                why.append("frames to keep that are in no event yet")
+            if labels_problem:
+                why.append(labels_problem)
+            if s.stem in held:
+                why.append("a label that goes on in a segment that is not closed yet")
+            if s.stem in near:
+                why.append("next to a segment that is left alone or cannot be read now")
+            if not over and (last_fi is None or last_fi - s.fis[-1] <= self.buffer_s * self.fps):
+                why.append("still in the buffer")
+            try:
+                if not stat.S_ISREG(os.lstat(s.path).st_mode) or os.path.dirname(s.path) != self.paths.recording:
+                    why.append("not a plain file of recording/")
+            except OSError:
+                why.append("its file of images is not there any more")
+            verdict = tuple(why)
+            out["would_remove" if not why else "kept_back"] += 1
+            if verdict != s.said and (not why or over or s.said == ()):
+                s.said = verdict
+                self.journal(segment=s.stem, would_remove=not why, why_not=list(why), frames=s.frames, bytes=s.bytes)
+        out["kept_back"] += len(self.order) - len(good)
+        out.update(ok=True, frames={k: keep.count(v) for k, v in st.items()}, kept_frames=keep.count(self.have),
+                   holes_short=len(short), holes_long=len(long_), runs=len(self.runs), horizon=horizon)
+        return out
+
+
+def main(argv=None):
+    """The program: tools/keeper.py calls it, once the folders that are read only on this machine are known."""
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("folder", help="the folder of a camera (layout 2 or 3)")
+    ap.add_argument("--launch", type=int, required=True, help="the number of the launch to follow (acquisition/launch_<n>.json)")
+    ap.add_argument("--margin", type=float, default=2.0, help="seconds kept before and after a meteor (default 2)")
+    ap.add_argument("--hole", type=float, default=30.0, help="a hole FMDT did not look at is kept as it is up to that many seconds (default 30)")
+    ap.add_argument("--buffer", type=float, default=360.0, help="seconds of frames the buffer holds (default 360)")
+    ap.add_argument("--every", type=float, default=5.0, help="seconds between two turns (default 5)")
+    ap.add_argument("--once", action="store_true", help="one turn, then end")
+    ap.add_argument("--boot", help="the boot of the machine, as the night runner notes it (to tell that a driver is over)")
+    ap.add_argument("--grace", type=float, default=GRACE_S, help=argparse.SUPPRESS)
+    a = ap.parse_args(argv)
+    say = lambda text: (sys.stderr.write("[%s] keeper: %s\n" % (iso(), text)), sys.stderr.flush())
+    for v in (a.margin, a.hole, a.buffer, a.every):
+        if not 0 <= v < 1e6:
+            ap.error("a duration is not a number of seconds")
+    boot = a.boot
+    if not boot:
+        try:
+            with open("/proc/sys/kernel/random/boot_id") as f:
+                boot = f.read().strip()
+        except OSError:
+            pass
+    k = Keeper(os.path.abspath(a.folder), a.launch, a.margin, a.hole, a.buffer, say=say, boot=boot, grace_s=a.grace)
+    if not os.path.isdir(k.paths.acquisition):
+        say("%s is not the folder of a camera (no %s in it)" % (k.folder, os.path.basename(k.paths.acquisition)))
+        return 3
+    try:
+        events._refuse_read_only(k.ev)
+        if not os.path.isdir(k.ev):
+            os.mkdir(k.ev)
+        import fcntl
+        lock = os.open(os.path.join(k.ev, LOCK), os.O_RDWR | os.O_CREAT, 0o644)
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except events.EventError as e:
+        say(str(e))
+        return 3
+    except OSError as e:
+        say("another keeper works in %s, or its lock cannot be taken (%s)" % (k.ev, e))
+        return 4
+    k.journal(keeper="started", mode="witness", margin_s=a.margin, hole_s=a.hole, buffer_s=a.buffer, version=VERSION)
+
+    def end(got, rc):
+        k.journal(keeper="ended", **{x: got.get(x) for x in ("ok", "over", "why", "frames", "kept_frames", "would_remove", "kept_back", "missing", "unread")})
+        k.flush()
+        print(json.dumps(got))
+        return rc
+
+    bad, lost, tries = 0, None, 0
+    while True:
+        try:
+            got = k.step()
+            if got.get("over") and got.get("ok"):
+                got = k.step()   # (once more: what the end of the launch settled is written)
+                if (got.get("unread") or got.get("missing")) and tries < 5 and not a.once:
+                    tries += 1   # a file that could not be read, an event that could not be written: asked again
+                    time.sleep(max(0.2, a.every))
+                    continue
+            bad = 0
+        except Exception as e:   # what is on the disk is not what was expected: said, and tried again a few times
+            bad += 1
+            say("a turn failed (%s: %s)" % (type(e).__name__, e))
+            k.journal(turn_failed="%s: %s" % (type(e).__name__, str(e)[:300]))
+            k.flush()
+            if bad >= 5 or a.once:
+                return end({"ok": False, "why": "the turns fail (%s)" % type(e).__name__}, 1)
+            time.sleep(max(0.2, a.every))
+            continue
+        if a.once or (got.get("over") and got.get("ok")):
+            return end(got, 0 if got.get("ok") and not got.get("missing") and not got.get("unread") else (2 if got.get("ok") else 1))
+        if got.get("hopeless"):   # nothing can be done for this launch: not for ever with the lock
+            lost = time.monotonic() if lost is None else lost
+            if time.monotonic() - lost > (min(HOPELESS_S, 3 * a.every) if got.get("over") else HOPELESS_S):
+                return end(got, 1)
+        else:
+            lost = None
+        time.sleep(max(0.2, a.every))

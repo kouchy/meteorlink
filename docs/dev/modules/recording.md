@@ -3,8 +3,8 @@
 Everything that reads a recorded night, shared by Campaign and the Catalog: the readers of the formats, the frames, the
 replay, the tracks of [FMDT](https://github.com/alsoc/fmdt), the ground truth and the proposals of labels. It imports
 only itself and `meteorlink.core`. It never writes in a night, with three exceptions: the ground truth store, in its own
-files; when the application asks for it (Campaign), `trajectories.json` next to an FMDT run; and the events a caller
-asks `events.write` for, in `events/` (nothing calls it during a night yet). None is written where the application
+files; when the application asks for it (Campaign), `trajectories.json` next to an FMDT run; and the events and the
+journal of the keeper (`keeper.py`, a program of its own), in `events/`. None is written where the application
 says the night is read only (`host.read_only`).
 
 | Module | Role |
@@ -303,11 +303,13 @@ stored. Frames are named by the `Frame_Index` of their launch, never by a file n
 Two rules hold everywhere: a frame FMDT is not proven to have looked at is never taken for examined, and what cannot
 be told is `unknown`. Nothing uses these decisions to remove anything yet. `dev/keep_sim.py` plays them on a night
 recorded in full, read only, and reports what would be kept (see [Tests and local demos](../testing.md)).
+`keep.Follow` reads the block of one launch as the index grows, only what is new each time, and keeps for each
+frame what its row says of it (`row_sig`), for the keeper.
 
 ### events: the frames of an event, copied as they are
 
 `events.py` writes one event in `events/` of the folder of a camera (`layout.Paths.events`): the frames of one launch
-between two `Frame_Index`, taken from closed segments. Nothing calls it during a night yet. Three files named
+between two `Frame_Index`, taken from closed segments. The keeper calls it (below). Three files named
 `evt_<UTC of the first frame>_L<launch>_F<first Frame_Index>`:
 
 | File | What it holds |
@@ -352,6 +354,39 @@ image, and the image leaves in one of two forms.
 | 4. Make the image | `frames.display_image` | the 8 high bits of each pixel, the digital gain (it brings the low bits in), the levels as a table of 256 values, one pixel kept in `f` (Resolution 1/`f`) |
 | 5. Pack it | `frames.planes_of`, or a PNG | the compact form when the page asks `pack=zstd` or `pack=deflate` and numpy is there, else a PNG |
 | 6. Answer | `get_replay_frame` of `meteorlink/web.py` | the body, and the facts of the frame in `X-Frame-Meta`. During a night this work runs at a low priority, one image at a time for four processors (`machine/cores.py`, `Gate`): the camera comes first |
+
+### keeper: the events of a launch, and what could go (witness mode)
+
+`keeper.py` is a program of its own, started as `python3 tools/keeper.py CAMERA_FOLDER --launch N` (the tool first
+learns which folders of this machine are read only). It follows one launch while it records, or after it. **It removes nothing**: the night stays whole. Each turn (`Keeper.step`):
+
+1. the segments the driver announced and closed are read once. A segment is taken only when its first `Frame_Index`
+   is the one announced, its `.csv` is as a driver writes it with one row for each frame, and for every frame FMDT
+   was given (the rows of the index that come later are compared as they come), the `.csv` and the
+   index of FMDT say the same time, counter and timestamp. Any other segment is left alone for good, and said;
+2. the index of the launch (`keep.Follow`) and the logs of each run (`Logs`: frame files, then `frame_logs.logz`
+   once they are packed) are read on from where the turn before stopped;
+3. what is to be kept and can no longer change is written with `events.write`, then checked with `events.verify`:
+   the meteors with their margin, the short holes FMDT did not look at, the passages people labelled. An event still
+   growing is written by pieces of 60 s. Frames already in an event are never written again;
+4. each closed segment is judged, and the answer goes to `events/keeper.jsonl` when it changes: `would_remove`, or
+   why not (`why_not`: frames not decided or unknown, a long hole, frames to keep that are in no event yet, labels
+   that cannot be read or that go on in a segment still open, a short hole that may still grow, still in the buffer
+   of the driver). A segment is never said to go while a frame of it may still be needed: what a track still
+   followed, a log still to come or a run that gets killed (its last 2 s count as not examined) can reach is not
+   settled.
+
+Nothing that counts is in memory only: a keeper that starts again reads the folder again and finds the events already
+written. One keeper per camera (`flock` on `events/keeper.lock`). The lines of the journal: `keeper` (`started`,
+`ended`), `event`, `event_failed`, `event_wrong`, `leftover_removed`, `segment` with `left_alone` or `would_remove`,
+`run` with `not_examined` or `problem`, `turn_failed`. The lines of a turn are given to the disk at once. The launch
+is over when its record is closed, or when its driver is gone (nothing left of its session, or the machine
+restarted) and either another launch followed or 200 s passed. A segment or a `.csv` that cannot be read at a turn is
+asked again at the next one, and the segments next to it are held back meanwhile.
+
+Known limits, to settle before anything is removed: a label that names no segment (placed by its time in the Viewer)
+is only said, not kept; the edges of a long hole and of a run of which nothing can be told have no margin; an event
+is not verified again after the turn that wrote it.
 
 ### Three ways to the pixels
 
@@ -646,6 +681,11 @@ the labels of two files in the same spirit (its docstring says the rules).
       heading_level: 3
 
 ::: meteorlink.recording.keep
+    options:
+      show_root_heading: true
+      heading_level: 3
+
+::: meteorlink.recording.keeper
     options:
       show_root_heading: true
       heading_level: 3

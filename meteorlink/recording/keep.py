@@ -25,6 +25,7 @@ import array
 import collections
 import datetime as dt
 import os
+import zlib
 
 from meteorlink.recording import fmdtlog
 
@@ -248,11 +249,14 @@ class RunTracks:
 class Session:
     """One session of a block of the index (one run of FMDT): the Frame_Index of each of its frames, in order.
     broken: None, or why its rows cannot be trusted from there on (they are not read further). lo, hi: the smallest
-    and the largest Frame_Index of ALL its rows, those after it broke too: what it may have read."""
-    __slots__ = ("fis", "broken", "lo", "hi")
+    and the largest Frame_Index of ALL its rows, those after it broke too: what it may have read. sig: None, or for
+    each frame what its row says of the frame besides its number (row_sig), for who compares it with the .csv of
+    the segments (Follow)."""
+    __slots__ = ("fis", "broken", "lo", "hi", "sig")
 
-    def __init__(self):
+    def __init__(self, sig=False):
         self.fis, self.broken, self.lo, self.hi = array.array("q"), None, None, None
+        self.sig = array.array("L") if sig else None
 
     def span(self):
         return None if self.lo is None else (self.lo, self.hi)
@@ -295,35 +299,107 @@ def read_index(path, start=0, end=None):
     for line in _lines(path, start, end):
         at, pos = pos, pos + len(line) + 1
         if b"FMDT_Session" in line:   # (not only at its head: after a power cut, a header follows half a row)
-            cur = {"at": at, "sessions": {}, "rows": 0, "bad": 0, "t0": None, "first_fi": None, "last_fi": None}
+            cur = _block(at)
             blocks.append(cur)
             continue
         if cur is None:
-            cur = {"at": None, "sessions": {}, "rows": 0, "bad": 0, "t0": None, "first_fi": None, "last_fi": None}
+            cur = _block(None)
             blocks.append(cur)
-        parts = line.split(b",", 5)
-        try:
-            sess, fr, fi = int(parts[0]), int(parts[1]), int(parts[2])
-        except (ValueError, IndexError):
-            cur["bad"] += 1
-            continue
-        if not cur["rows"]:
-            cur["first_fi"] = fi
-            cur["t0"] = _utc(parts[4].decode("ascii", "replace")) if len(parts) > 4 else None
-        cur["rows"] += 1
-        s = cur["sessions"].get(sess)
-        if s is None:
-            s = cur["sessions"][sess] = Session()
-        s.lo, s.hi = fi if s.lo is None else min(s.lo, fi), fi if s.hi is None else max(s.hi, fi)
-        if s.broken is None:
-            if fr != len(s.fis):
-                s.broken = "frame %d of FMDT where frame %d was expected" % (fr, len(s.fis))
-            elif cur["last_fi"] is not None and fi <= cur["last_fi"]:
-                s.broken = "Frame_Index %d after %d at frame %d of FMDT" % (fi, cur["last_fi"], fr)
-            else:
-                s.fis.append(fi)
-        cur["last_fi"] = fi if cur["last_fi"] is None else max(cur["last_fi"], fi)
+        _row(cur, line)
     return blocks
+
+
+def _block(at):
+    return {"at": at, "sessions": {}, "rows": 0, "bad": 0, "t0": None, "first_fi": None, "last_fi": None}
+
+
+def row_sig(block_id, local_ut, camera_ts):
+    """What a row says of a frame besides its number, in one number: the counter of the camera, the time and the
+    timestamp, as written (bytes). The same in the index of FMDT and in the .csv of the segment for one frame."""
+    return zlib.crc32(block_id.strip() + b"," + local_ut.strip() + b"," + camera_ts.strip())
+
+
+def _row(cur, line, sig=False):
+    """One line of a block of the index, added to it."""
+    parts = line.split(b",")
+    try:
+        sess, fr, fi = int(parts[0]), int(parts[1]), int(parts[2])
+        if max(abs(sess), abs(fr), abs(fi)) >= 1 << 62:
+            raise ValueError
+    except (ValueError, IndexError):
+        cur["bad"] += 1
+        return
+    if not cur["rows"]:
+        cur["first_fi"] = fi
+        cur["t0"] = _utc(parts[4].decode("ascii", "replace")) if len(parts) > 4 else None
+    cur["rows"] += 1
+    s = cur["sessions"].get(sess)
+    if s is None:
+        s = cur["sessions"][sess] = Session(sig)
+    s.lo, s.hi = fi if s.lo is None else min(s.lo, fi), fi if s.hi is None else max(s.hi, fi)
+    if s.broken is None:
+        if fr != len(s.fis):
+            s.broken = "frame %d of FMDT where frame %d was expected" % (fr, len(s.fis))
+        elif cur["last_fi"] is not None and fi <= cur["last_fi"]:
+            s.broken = "Frame_Index %d after %d at frame %d of FMDT" % (fi, cur["last_fi"], fr)
+        elif sig and len(parts) < 6:
+            s.broken = "a row without its time at frame %d of FMDT" % fr
+        else:
+            s.fis.append(fi)
+            if sig:
+                s.sig.append(row_sig(parts[3], parts[4], parts[5]))
+    cur["last_fi"] = fi if cur["last_fi"] is None else max(cur["last_fi"], fi)
+
+
+class Follow:
+    """The block of the index of one launch, read as the file grows: only what is new is read each time.
+
+        f = Follow(path of fmdt_index.csv, the size its record noted (index_size))
+        f.read(end)     reads on (end: the size the record of the launch after it noted, None while it is the last)
+        f.block         None until its header is read, then as read_index gives it; its sessions have .sig
+        f.problem       None, or why nothing can be told of this launch from the index (it stays)
+
+    A last line that is not ended is read with what follows. The rows that come before its header in its part are
+    not its own (f.stray counts them)."""
+
+    def __init__(self, path, start):
+        self.path, self.pos, self.block, self.problem, self.stray = path, start, None, None, 0
+        if type(start) is not int or start < 0:
+            self.problem = "the record of the launch does not tell where its part of the index of FMDT is"
+
+    def read(self, end=None):
+        """Reads on. False when it could not (a problem, or the file cannot be read now: asked again)."""
+        if self.problem:
+            return False
+        try:
+            size = os.path.getsize(self.path)
+        except FileNotFoundError:
+            size = 0
+        except OSError:
+            return False
+        if size < self.pos:
+            self.problem = "the index of FMDT is shorter than it was (%d bytes)" % size
+            return False
+        if type(end) is not int and end is not None:
+            self.problem = "the record of the launch after it does not tell where its part of the index starts"
+            return False
+        if end is not None and end < self.pos:
+            return True
+        try:
+            for line in _lines(self.path, self.pos, end):
+                at, self.pos = self.pos, self.pos + len(line) + 1
+                if b"FMDT_Session" in line:
+                    if self.block is not None:
+                        self.problem = "a second header in its part of the index of FMDT: more than one start of a driver"
+                        return False
+                    self.block = _block(at)
+                elif self.block is None:
+                    self.stray += 1
+                else:
+                    _row(self.block, line, sig=True)
+        except OSError:
+            return False
+        return True
 
 
 def launch_block(path, rec, nxt=None):

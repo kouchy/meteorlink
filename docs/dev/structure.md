@@ -9,6 +9,7 @@ nightrun.py               the night runner, started by Campaign in its own syste
 tools/                    command line tools, thin entry points into the package
   segz.py                 compressed raw segments (.binz)
   logz.py                 FMDT per-frame logs (.logz)
+  keeper.py              the keeper of a launch, witness mode (removes nothing)
   night.py                the folder of a night: migrate to layout 3
 meteorlink/               the Python package
   core.py                 configuration, JSON files written atomically, commands
@@ -20,6 +21,7 @@ meteorlink/               the Python package
     events.py             an event: frames copied out of the segments as they are, written, read and checked
     fmdtlog.py            the log FMDT writes for each frame, and the options of a run that change what it means
     keep.py               which frames are kept when only the meteors are: the decisions, nothing read nor written
+    keeper.py             the keeper of a launch, witness mode: writes its events, tells what could go, removes nothing
     fastpix.c  native.py  the slow steps of the decoding, in C (optional)
   campaign/               drives a night: drivers, night runner, FMDT, checks, status
     clipenc/ffmpeg        encodes the clips of FMDT aside, so that FMDT does not wait
