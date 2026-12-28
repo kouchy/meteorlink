@@ -11,6 +11,10 @@
 #r_pvBox .srcbar { margin: 0 0 0 auto; padding: 0 var(--sp-3); min-height: var(--ctl-h-sm); display: inline-flex; align-items: center;
   border-radius: var(--r-pill); font-size: var(--fs-sm); font-weight: 500; max-width: 100%; }
 #r_imgBox { border-color: var(--border) !important; border-radius: var(--r-md) !important; }
+/* a hole of the recording crossed by the playback or by a step: said over the image for a few seconds */
+#r_note { position: absolute; top: var(--sp-2); left: 50%; transform: translateX(-50%); z-index: 3; max-width: calc(100% - 2 * var(--sp-3)); padding: var(--sp-1) var(--sp-3);
+  background: var(--surface-pop); border: 1px solid var(--warn-border); border-radius: var(--r-pill); color: var(--warn); font-size: var(--fs-sm); text-align: center; pointer-events: none; }
+#r_note[hidden] { display: none; }
 /* buttons laid over the image: opaque, readable on any sky; the lit one (full screen on) keeps the colours of a lit button
    in every state (a dark background forced here made its hover text dark on dark) */
 #r_imgBox .btn:not(.primary) { background: var(--surface-pop); }

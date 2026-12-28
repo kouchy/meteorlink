@@ -691,6 +691,93 @@ def test_tracks(base):
           where(moved) == [(1, 127, 137), (2, 27, 32)] and moved.get("moved") is True and moved["total"] == 257, (where(moved), moved.get("moved")))
 
 
+def csv_of(c, seg, times, fi0=0):
+    """The .csv of a segment written again with these times, one per frame."""
+    c.put(os.path.join(c.p.recording, os.path.splitext(seg)[0] + ".csv"), "Local_UT,Hardware_BlockID,Status,Frame_Index,Camera_Timestamp\n" + "".join(
+        "%s,1,OK,%d,1\n" % (stamp(t), fi0 + k) for k, t in enumerate(times)))
+
+
+def test_holes(base):
+    print("the moments with no frame")
+    c = Cam(base, "2026-11-20")
+    c.seg(T0, 100)
+    c.seg(T0 + 4, 100, 100)          # follows the first one: 100 frames at 25 per second
+    c.seg(T0 + 600, 100)             # the recording was started again: Frame_Index from 0, ten minutes later
+    d = c.seg(T0 + 604, 100, 100)
+    n = c.night()
+    check("a night without records: the recording started again is a hole, of the time missing between the two frames",
+          n.holes() == [[200, 592.0, 1]], n.holes())
+    check("... given with the timeline", review.replay_info({"folder": [c.folder]})["holes"] == [[200, 592.0, 1]])
+    # frames lost inside a segment: 3 s missing before its frame 50, half a second before its frame 80
+    csv_of(c, d, [T0 + 604 + k / 25 + (3 if k >= 50 else 0) + (0.5 if k >= 80 else 0) for k in range(100)], 100)
+    n = c.night()
+    check("time missing inside a segment: a hole from one second, not under", n.holes() == [[200, 592.0, 1], [350, 3.0, 0]], n.holes())
+    idx = n.idx
+    check("... not made again while the night does not change", n.holes() is n.holes(idx))
+    # the segment being written grows, with a hole in what comes
+    c.grow(d, 50)
+    csv_of(c, d, [T0 + 604 + k / 25 + (3 if k >= 50 else 0) + (0.5 if k >= 80 else 0) + (10 if k >= 120 else 0) for k in range(150)], 100)
+    n.segs[-1].csv_t = 0   # (its .csv is looked at once a second)
+    n.refresh(max_age=0)
+    check("the segment being written: the holes of its new frames come", n.holes() == [[200, 592.0, 1], [350, 3.0, 0], [420, 10.0, 0]], n.holes())
+
+    # two launches known by their records, the clock put back between them
+    c = Cam(base, "2026-11-21")
+    c.launch(1)
+    a = c.seg(T0 + 1000, 10)
+    c.announce(a, 0)
+    c.launch(2)
+    b = c.seg(T0, 10)
+    c.announce(b, 0)
+    c.launch(3)
+    e = c.seg(T0 + 0.4, 10)   # started again at once: no time missing
+    c.announce(e, 0)
+    n = c.night()
+    check("records: each new launch is listed, whatever the time missing (negative: the clock was put back)",
+          n.holes() == [[10, round(T0 - (T0 + 1000 + 9 / 25) - 0.04, 3), 1], [20, 0.0, 1]], n.holes())
+
+    # a segment whose images were removed keeps its times: no hole
+    c = Cam(base, "2026-11-22")
+    a, b, d = c.seg(T0, 100), c.seg(T0 + 4, 100, 100), c.seg(T0 + 8, 100, 200)
+    c.remove(b)
+    n = c.night()
+    check("images removed: no hole, the frames keep their times", n.holes() == [] and [s.gone for s in n.segs] == [False, True, False], n.holes())
+
+    # times that are not read in a .csv are counted from the rate of the camera: a hole only when it is sure
+    c2 = Cam(base, "2026-11-23")
+    c2.seg(T0, 100, csv=False)
+    c2.seg(T0 + 5.5, 100, csv=False)        # 1.5 s missing by the names: under what the rate is sure of
+    c2.seg(T0 + 3600, 100, csv=False)       # an hour
+    c2.seg(T0 + 3604, 100, 0)               # follows, and has a .csv
+    c2.seg(T0 + 7200, 100, 100)             # an hour again, the segment before with a .csv
+    c2.seg(T0 + 9000, 100, csv=False)       # and half an hour before one without
+    n2 = c2.night()
+    check("segments without .csv: no hole from a second or two, a hole from a long time, with or without a neighbour that has one",
+          [h[0] for h in n2.holes()] == [200, 400, 500] and abs(n2.holes()[0][1] - 3590.5) < 0.1, n2.holes())
+
+    # no video through a hole, nor of frames that were not kept
+    had = review.video.available, review.video.plan
+    review.video.available = lambda: "h264"
+    review.video.plan = lambda night, a, b, s: (a, b, 2, 2, None)
+    try:
+        def video(folder, a, b):
+            try:
+                return review.replay_video({"folder": [folder], "a": [str(a)], "b": [str(b)]})
+            except review.video.VideoError as e:
+                return str(e)
+        r = video(c.folder, 90, 110)
+        check("a video of frames that were not kept: refused, and said", isinstance(r, str) and "not kept" in r, r)
+        r = video(c.folder, 10, 60)
+        check("... of the frames before them: made", isinstance(r, dict) and r["frames"] == 51, r)
+        hole = os.path.join(base, "2026-11-20", "East")
+        r = video(hole, 190, 210)
+        check("a video through a hole: refused, with the time missing", isinstance(r, str) and "9 min 52 s" in r and "frames 200 and 201" in r, r)
+        r, r2 = video(hole, 150, 199), video(hole, 200, 240)
+        check("... of each side: made", isinstance(r, dict) and isinstance(r2, dict), (r, r2))
+    finally:
+        review.video.available, review.video.plan = had
+
+
 def main():
     base = os.path.realpath(tempfile.mkdtemp(prefix="ml-numbers-"))
     kept, gt_dir = host.host(), review.GT_DIR
@@ -705,6 +792,7 @@ def main():
         test_labels(os.path.join(base, "nights"))
         test_found(os.path.join(base, "nights"))
         test_tracks(os.path.join(base, "nights"))
+        test_holes(os.path.join(base, "nights"))
     finally:
         host.set_host(kept)
         review.GT_DIR = gt_dir

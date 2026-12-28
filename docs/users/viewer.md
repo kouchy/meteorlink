@@ -47,6 +47,17 @@ The background is striped: one stripe per file of the recording (two minutes eac
 time of its start. The timeline counts frames: a moment that was not recorded takes no room on it, the times under the
 stripes jump.
 
+Such a moment is a **hole**, and it is shown: a vertical cut with a small arrow at its top, where the frames stop and
+start again. The line is solid when the recording was stopped and started again, dashed when frames were lost while it
+ran (one second or more missing between two frames). Leave the pointer on a cut to read how long nothing was recorded.
+When the playback or a step goes through a hole, a line over the image says so for a few seconds, with the time
+missing. The durations (of an object in the list and in its card, of the zoom, of the night, *behind live*) count the
+holes: they are real times, not a number of frames divided by the rate of the camera.
+
+A hatched part of the timeline named **not kept** holds frames whose images are no longer on the disk: their numbers and
+their times are known, the image shown in their place says *not kept*, and a step goes over them, saying so. The
+playback stops when it reaches them: step once to go over, then play again.
+
 ## The image
 
 | Control | What it does |
@@ -167,7 +178,9 @@ their title. Drag a bar between two panels to resize them. Your browser remember
 **Video…** (6; in the Catalog, in the **Download** menu) makes an MP4 of the object selected, with a second before and
 after, or of two seconds around the frame shown. You choose:
 
-- the frames, from one number to another: 1500 at most (one minute at 25 images per second);
+- the frames, from one number to another: 1500 at most (one minute at 25 images per second). A video plays its frames
+  at a steady rate, so it never goes through a hole of one second or more, nor over frames that were not kept: the second
+  before and the second after stop there, and frames chosen across one are refused, with the time missing;
 - the whole image, or the part around the object;
 - the speed: that of the night, or slowed (×½, ×¼);
 - what is drawn over it: the labels, the detections of FMDT, the UTC time.

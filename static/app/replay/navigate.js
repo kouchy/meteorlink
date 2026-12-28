@@ -8,8 +8,8 @@ import {
   gtSelect, gtSelectTrack, gtSetFrame, gtStep, gtToggleLink, rActions, rLoadSources, rRows, rSelect, rSrcValue,
 } from './groundtruth.js';
 import {rLoadInfo} from './load.js';
-import {keysHelp, LIVE_PIPE, ovHide, rFetch, rLive, rPause, rPeriod, rRate, rSeek} from './overlays.js';
-import {R, rDetected, rExpected, rFixedRO, rMeteors, rReadOnly, rRowsM, rTotal, tlList} from './source.js';
+import {keysHelp, LIVE_PIPE, ovHide, rFetch, rLive, rNote, rPause, rPeriod, rRate, rSeek} from './overlays.js';
+import {R, rDetected, rExpected, rFixedRO, rGone, rHoles, rMeteors, rReadOnly, rRowsM, rSpan, rTotal, tlList} from './source.js';
 
 // frame by frame follows Speed too: x1 = 1 frame per step, x2 = 2, x10 = 10 (x0.25 / x0.5: 1); Shift = 25 steps
 const rStep = sh => Math.max(1, Math.round(parseFloat($('#r_speed').value) || 1)) * (sh ? 25 : 1);
@@ -17,7 +17,15 @@ const rStep = sh => Math.max(1, Math.round(parseFloat($('#r_speed').value) || 1)
 // same width, when the playhead would leave it
 function rStepTo(g) {
   const total = Math.max(1, rTotal()), span = R.v1 - R.v0;
+  const fwd = g >= R.g;   // (the side asked, before the ends of the night hold it)
   g = Math.max(0, Math.min(total - 1, g));
+  // a step never stops in the frames that were not kept: it goes on to the first one kept on that side, when there is one
+  let skip = null;
+  for (let z = rGone(g), n = 0; z && n < 1000; z = rGone(g), n++) {
+    const to = fwd ? z[1] + 1 : z[0] - 1; if (to < 0 || to > total - 1) { skip = null; break; }
+    skip = skip ? [Math.min(skip[0], z[0]), Math.max(skip[1], z[1])] : z; g = to;
+  }
+  if (skip) rNote(`frames ${skip[0] + 1} to ${skip[1] + 1} were not kept: the step goes over them`);
   if (g < R.v0 || g > R.v1) { R.v0 = Math.max(0, Math.min(total - span, g - span / 2)); R.v1 = R.v0 + span; }
   rSeek(g);
 }
@@ -61,7 +69,10 @@ export function rMeteorNav() {
 }
 // Where a jump to an object lands: 5 frames before it starts. The label of the ground truth says when it really
 // starts (often earlier than the FMDT track): it wins over the detection when there is one.
-function rLead(t) { const e = t.class === undefined ? gtOf(t) || t : t; return Math.max(0, e.gbeg - 5); }
+function rLead(t) {   // a few frames before the object, or its first ones kept when those before were not
+  const e = t.class === undefined ? gtOf(t) || t : t, g = Math.max(0, e.gbeg - 5), z = rGone(g);
+  return z && z[1] < e.gbeg ? z[1] + 1 : g;
+}
 function rJumpMeteor(dir) {   // goes to the next / previous meteor and selects it (its label if it has one)
   const t = rMeteorNext(dir); if (!t) return;
   if (t.class === undefined) gtSelectTrack(t); else gtSelect(t);
@@ -182,7 +193,13 @@ export function init() {
       rZoom(at(e), e.deltaY > 0 ? 1.4 : 1 / 1.4);
     }, {passive: false});
     c.ondblclick = rZoomAll;
-    c.onmousemove = e => { if (R.info) c.title = `frame ${Math.round(at(e))}`; };
+    c.onmousemove = e => {
+      if (!R.info) return;
+      const g = Math.round(at(e)), near = 4 * (R.v1 - R.v0) / Math.max(1, c.clientWidth);   // (4 px each side of a cut)
+      const hl = rHoles().filter(h => Math.abs(h[0] - g) <= near && (h[1] >= 0.05 || h[2])).sort((a, b) => Math.abs(a[0] - g) - Math.abs(b[0] - g))[0];   // (the nearest cut)
+      c.title = `frame ${g}` + (rGone(g) ? ' · not kept' : '') +
+        (hl ? ` · before frame ${hl[0]}: ` + (hl[1] >= 0.05 ? `nothing recorded for ${rSpan(hl[1])}` : 'no time missing') + (hl[2] ? ', the recording was started again' : '') : '');
+    };
     window.addEventListener('resize', rDrawTimeline);
   })();
   $('#r_wheel').onclick = () => { store('r_wheel', rWheelOn() ? '0' : '1'); rWheelShow(); rDrawTimeline(); };

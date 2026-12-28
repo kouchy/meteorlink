@@ -10,7 +10,7 @@ import {GTC} from './base/theme.js';
 import {gtEntries, gtName, gtReady, gtSave, gtSelect, rSrcValue} from './replay/groundtruth.js';
 import {rDrawImage, rDrawTimeline} from './replay/draw.js';
 import {rPause, rSeek} from './replay/overlays.js';
-import {R, rFps, rReadOnly, rWhere} from './replay/source.js';
+import {R, rDurOf, rReadOnly, rWhere} from './replay/source.js';
 
 // key: the night it was compared with; file: the parsed file (compared again after each change); decided: object ->
 // 'accepted' | 'refused' | 'gone'; saving: objects being saved; at: the object looked at; tok: changes at each load
@@ -166,7 +166,7 @@ function rowHtml(row, i) {
       `<button class="btn" data-pref="${i}" title="Leave the ground truth as it is"${P.all ? ' disabled' : ''}><ui-icon name="x" size="sm"></ui-icon>Refuse</button>`;
   return `<div class="gtprow${s === P.at ? ' on' : ''}${st ? ' done' : ''}" style="--c:${col}"><span class="dot"></span>` +
     `<a href="#" class="mono pfr" data-pgo="${i}" title="Show this object (it is drawn dashed)">${p.gbeg}–${p.gend}</a>` +
-    `<span class="pwhat">${what}${p.note && (row.status === 'new' || row.changes.includes('note')) ? ` <span class="muted">“${esc(p.note)}”</span>` : ''} <span class="muted mono">${n} fr · ${(n / rFps()).toFixed(2)} s</span></span>` +
+    `<span class="pwhat">${what}${p.note && (row.status === 'new' || row.changes.includes('note')) ? ` <span class="muted">“${esc(p.note)}”</span>` : ''} <span class="muted mono">${n} fr · ${rDurOf(p.gbeg, p.gend).toFixed(2)} s</span></span>` +
     `<span class="acts">${acts}</span></div>`;
 }
 function catalogSaid(D) {   // what the team of MeteorLink Catalog already decided, said once

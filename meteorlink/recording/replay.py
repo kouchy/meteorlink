@@ -101,6 +101,9 @@ class Segment:
         self.gone, self.launch = False, None
 
 
+HOLE_S = 1.0   # Night.holes(): the time missing between two frames that follow each other, from which it is a hole
+
+
 GEN_RE = re.compile(r"(\d{1,7})\.([0-9a-f]{1,16})\.(\d{1,12})")
 _EPOCH = itertools.count(1)   # Index.epoch: a number no other state of any night of this process has
 
@@ -670,6 +673,59 @@ class Night:
         not kept."""
         idx = idx or self.look()
         return [[idx.starts[i], s.n, round(s.utc0, 3)] + ([1] if s.gone else []) for i, s in enumerate(idx.segs)]
+
+    def holes(self, idx=None):
+        """The moments of the night with no frame, from the real times of the frames (their .csv), for the timeline
+        and the durations: [[g, seconds, new]...] in the order of the frames. g: the first frame after the hole.
+        seconds: the time missing before it, beyond one period of the camera. new: 1 when another launch starts at
+        g (then listed whatever the time missing, which a clock put back makes negative), else 0. Listed: HOLE_S
+        and more (a recording stopped and started again, frames lost by the camera or by the machine), and every
+        new launch. The segments whose images were not kept are no holes: their frames keep their times (bands())."""
+        idx = idx or self.look()
+        with self.__dict__.setdefault("holes_lock", threading.Lock()):   # (one request at a time: what is kept is shared)
+            return self._holes_of(idx)
+
+    def _holes_of(self, idx):
+        last = idx.segs[-1] if idx.segs else None
+        if last is not None:
+            self._load_csv(last)   # (its last lines may come after its last frame: looked at, once a second at most)
+        key = (idx.epoch, idx.total, len(last.uts) if last is not None and last.uts is not None else -1)
+        kept = self.__dict__.get("_holes")
+        if kept and kept[0] == key:
+            return kept[1]
+        inner = self.__dict__.setdefault("_inner", {})   # stem -> (frames looked at, holes inside the segment)
+        out, prev = [], None
+        for i, s in enumerate(idx.segs):
+            if not s.n:
+                continue
+            step = 1.0 / (s.fps or 25.0)
+            first = self.frame_utc(s, 0)   # (reads its .csv when it is not read yet)
+            if prev is not None:
+                if s.launch is not None and prev.launch is not None:
+                    new = s.launch != prev.launch
+                else:   # no record of the launches: Frame_Index starts again at each of them
+                    new = bool(s.fis and prev.fis and s.fis[0] <= prev.fis[-1])
+                gap = first - self.frame_utc(prev, prev.n - 1) - step
+                # a time that is not read in a .csv is counted from the rate of the camera: over a whole segment it
+                # is not sure to the second, and no hole is made of it
+                real = bool(s.uts) and prev.uts is not None and len(prev.uts) >= prev.n
+                if new or (gap >= HOLE_S and (real or gap >= 2 * HOLE_S + 0.01 * prev.n * step)):
+                    out.append([idx.starts[i], round(gap, 3), 1 if new else 0])
+            u = s.uts
+            m = min(len(u), s.n) if u is not None else 0
+            had = inner.get(s.stem)
+            if not had or had[0] > m:
+                had = (1, [])
+            if had[0] < m:   # (the segment being written: only its new frames)
+                lim = step + HOLE_S
+                more = [[k, round(u[k] - u[k - 1] - step, 3), 0] for k in range(had[0], m) if u[k] - u[k - 1] >= lim]
+                had = inner[s.stem] = (m, had[1] + more)
+            out += [[idx.starts[i] + k, sec, z] for k, sec, z in had[1]]
+            prev = s
+        for stem in set(inner) - {s.stem for s in idx.segs}:
+            del inner[stem]
+        self._holes = (key, out)
+        return out
 
     def launches(self, paths=None):
         """Launch ids of the night (from the FMDT run folders), sorted, with their UTC. paths: the folders of the night

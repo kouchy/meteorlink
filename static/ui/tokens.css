@@ -54,6 +54,7 @@ html { font-size: calc(14px * var(--ui-scale)); }
   --c-missed: #7fd08f; --c-expected: #5a96e0; --c-expected-dim: #4a6f9a; --c-select: #ffffff; --c-aim: #7dff9a;
   /* canvases (timeline, charts): read by the scripts, a canvas cannot use var() */
   --tl-band-a: #111419; --tl-band-b: #0b0d11; --tl-sep: #1a1e25; --tl-text: #5b6068; --tl-name: #9aa0aa;
+  --tl-hole: #b08a2e; --tl-hole-bg: #000000; --tl-gone: #000000b0;
   --tl-playhead: #d0d4da; --tl-live: #3f8a4a; --tl-on-mark: #000000;
   --ch-1: #3f8a4a; --ch-2: #4a6f9a; --ch-3: #9a7420; --ch-4: #6e5a8a; --ch-5: #5b6068; --ch-6: #b8443c; --ch-7: #7a7a4a;
   --ch-8: #6a5a7a; --ch-9: #8a6a4a; --ch-10: #4a7a7a; --ch-axis: #5b6068;
@@ -85,6 +86,7 @@ html { font-size: calc(14px * var(--ui-scale)); }
   --c-star: #ffe066; --c-other: #ff7fc6; --c-noise: #aab3c4;
   --c-missed: #9dffb5; --c-expected: #6fb1ff; --c-expected-dim: #5b8fd6; --c-select: #ffffff; --c-aim: #7dff9a;
   --tl-band-a: #1a2340; --tl-band-b: #121a31; --tl-sep: #2c3a62; --tl-text: #8fa0c4; --tl-name: #c9d4ee;
+  --tl-hole: #ffc24d; --tl-hole-bg: #070b16; --tl-gone: #070b16b0;
   --tl-playhead: #ffffff; --tl-live: #3ddc84; --tl-on-mark: #000000;
   --ch-1: #3ddc84; --ch-2: #5aa9ff; --ch-3: #ffb347; --ch-4: #b08cff; --ch-5: #aab3c4; --ch-6: #ff6b63; --ch-7: #e6e06a;
   --ch-8: #d28cff; --ch-9: #ff9a3d; --ch-10: #3fd5e8; --ch-axis: #8fa0c4;
@@ -116,6 +118,7 @@ html { font-size: calc(14px * var(--ui-scale)); }
   --c-star: #e0b100; --c-other: #e0559f; --c-noise: #8a94a6;
   --c-missed: #4fd27a; --c-expected: #3d8bf0; --c-expected-dim: #6f9ad6; --c-select: #ffffff; --c-aim: #3fdc6a;
   --tl-band-a: #dfe6f1; --tl-band-b: #eaeff6; --tl-sep: #c3ccda; --tl-text: #5b687e; --tl-name: #2b374c;
+  --tl-hole: #a86500; --tl-hole-bg: #ffffff; --tl-gone: #ffffffb0;
   --tl-playhead: #0e1626; --tl-live: #17803f; --tl-on-mark: #ffffff;
   --ch-1: #17803f; --ch-2: #1f6fd1; --ch-3: #c98500; --ch-4: #7c4ddb; --ch-5: #5b687e; --ch-6: #c8322b; --ch-7: #8a8a1f;
   --ch-8: #a04ddb; --ch-9: #e06a10; --ch-10: #0f9fb2; --ch-axis: #5b687e;

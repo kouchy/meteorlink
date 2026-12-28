@@ -455,7 +455,7 @@ def replay_info(q):
     seg0 = idx.segs[0] if idx.segs else None
     r = dict(det, kind="night", folder=folder, name=os.path.basename(folder), total=idx.total,
              fps=seg0.fps if seg0 else 25.0, w=seg0.w if seg0 else 0, h=seg0.h if seg0 else 0,
-             fmt=seg0.fmt if seg0 else None, bands=n.bands(idx), live=live, simulated=simulated(folder, n),
+             fmt=seg0.fmt if seg0 else None, bands=n.bands(idx), holes=n.holes(idx), live=live, simulated=simulated(folder, n),
              detector=n.detector if isinstance(n, rmsnight.PiecesNight) else "FMDT",   # what found the tracks (the page names it)
              gen=idx.gen())
     if not all(idx.holds(g) for g in _gens(q)):
@@ -504,6 +504,16 @@ def replay_frame(q):
     return display_png(data, meta, q)
 
 
+def _span(sec):
+    """A time missing, in words: 2.5 s, 3 min 20 s, 2 h 05 min."""
+    if sec < 60:
+        return "%.1f s" % sec
+    m, s = divmod(int(round(sec)), 60)
+    if m < 60:
+        return "%d min %02d s" % (m, s)
+    return "%d h %02d min" % divmod(m, 60)
+
+
 def replay_video(q, out=None):
     """A video (MP4) of frames a..b of a recorded night as the page shows them (video.py). out None: what it would be
     ({first, last, frames, width, height, codec}), without making it. ValueError: what cannot be made, said."""
@@ -523,7 +533,15 @@ def replay_video(q, out=None):
     ov = overlay.parse((q.get("ov") or [""])[0])
     if ov and not overlay.available():
         raise video.VideoError("no overlay on this machine: numpy is not installed")
+    for i, seg in enumerate(idx.segs):   # (said before a frame is read: the first one asked may be one of them)
+        if seg.gone and idx.starts[i] <= max(a, b) and min(a, b) < idx.starts[i] + seg.n:
+            raise video.VideoError("frames %d to %d were not kept: only the frames around the meteors of this night were"
+                                   % (idx.starts[i] + 1, idx.starts[i] + seg.n))
     a0, b0, vw, vh, _ = video.plan(n, a, b, s)
+    for g, sec, _new in n.holes(idx):   # a video plays its frames at a steady rate: a hole would not be seen in it
+        if a0 < g <= b0 and sec >= replay.HOLE_S:
+            raise video.VideoError("nothing was recorded for %s between frames %d and %d: make a video of one side"
+                                   % (_span(sec), g, g + 1))
     if out is None:
         return {"first": a0, "last": b0, "frames": b0 - a0 + 1, "width": vw, "height": vh, "codec": codec, "max_frames": video.MAX_FRAMES}
     u0 = n.frame(a0)[1].get("utc")

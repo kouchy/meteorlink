@@ -3,7 +3,7 @@ import {FKC, GTC, PAL, store} from '../base/theme.js';
 import {rDrawImage, rDrawTimeline} from './draw.js';
 import {gtEntries, gtMoved, gtName, gtOf, rActions} from './groundtruth.js';
 import {rMeteorNav} from './navigate.js';
-import {R, rDetected, rExpected, rFps, rQuery, rReadOnly, rTotal, utcStr} from './source.js';
+import {R, rDetected, rExpected, rFps, rGone, rHolesIn, rQuery, rReadOnly, rSecs, rSpan, rTotal, utcStr} from './source.js';
 
 // what is drawn over the image: kept from one visit to the next
 export function ovHide(v) { OV.hide = v; const b = $('#r_ovhide'); b.textContent = v ? 'Show (h)' : 'Hide (h)'; b.classList.toggle('primary', v); rDrawImage(); }
@@ -237,6 +237,7 @@ function netWatch() {
 async function rLoad(g, signal) {
   const I = R.info, era = R.era || 0, gen = I.gen;
   g = g < 0 ? -1 : Math.max(0, Math.min(I.total - 1, Math.round(g)));   // -1: newest frame (live follow)
+  if (g >= 0 && rGone(g)) return {gone: true, g};   // its images were not kept (the timeline says so): nothing to ask
   const q = new URLSearchParams({g, scale: $('#r_scale').value, gain: $('#r_gain').value, stretch: $('#r_stretch').value, auto: $('#r_auto').checked ? '1' : '0'});
   if (pack()) q.set('pack', pack());
   if (gen) q.set('gen', gen);
@@ -244,7 +245,7 @@ async function rLoad(g, signal) {
   let r;
   try { r = await fetch(url, {signal}); } catch (e) { return e.name === 'AbortError' ? {aborted: true} : {net: true}; }
   if ((R.era || 0) !== era) return {aborted: true};
-  if (!r.ok) return {error: (await r.json().catch(() => ({}))).error || r.status};
+  if (!r.ok) { const j = await r.json().catch(() => ({})); return j.not_kept && g >= 0 ? {gone: true, g} : {error: j.error || r.status}; }
   const meta = JSON.parse(r.headers.get('X-Frame-Meta') || '{}'), t1 = performance.now();
   if (meta.moved) { gtMoved(); return {aborted: true}; }
   try {
@@ -280,7 +281,31 @@ function rAround(g) {
   const last = rTotal() - 1;
   for (let d = 1; d <= AROUND; d++) for (const x of [g + d, g - d]) if (x >= 0 && x <= last) rGet(x);
 }
+// A moment said over the image for a few seconds (a hole crossed by the playback or by a step).
+export function rNote(text) {
+  let n = $('#r_note');
+  if (!n) { n = document.createElement('div'); n.id = 'r_note'; n.setAttribute('role', 'status'); $('#r_imgBox').appendChild(n); }
+  n.textContent = text; n.hidden = false;
+  clearTimeout(rNote.t); rNote.t = setTimeout(() => { n.hidden = true; }, 4000);
+}
+// The frame shown goes from a to b by the playback or by a step (not by a jump elsewhere in the night): the holes
+// between the two are said, since the timeline gives them no room.
+const NEAR = 2000;
+function rCrossed(a, b) {
+  if (a == null || a === b || Math.abs(b - a) > NEAR) return;
+  const H = rHolesIn(Math.min(a, b), Math.max(a, b)); if (!H.length) return;
+  const s = H.reduce((t, h) => t + Math.max(0, h[1]), 0), launch = H.some(h => h[2]);
+  rNote((s >= 0.05 ? `nothing recorded for ${rSpan(s)}` : 'no time missing') + (launch ? ' · the recording was started again' : '') + (b > a ? ' (before this frame)' : ' (after this frame)'));
+}
 function rFailed(f) {   // a frame that did not come: said, and the playback stops
+  if (f.gone) {   // its images were not kept: a picture of its own in place of the image, no error
+    const [a, b] = rGone(f.g) || [f.g, f.g];
+    R.img = null; R.meta = null; R.gone = f.g; R.g = f.g; R.shownG = null; rMeteorNav();
+    if ($('#r_note')) $('#r_note').hidden = true;
+    rDrawImage(); rDrawTimeline();
+    $('#r_info').textContent = `global ${f.g + 1}/${R.info.total} · not kept: only the frames around the meteors of this night were (frames ${a + 1} to ${b + 1} are not on the disk)`;
+    return rPause();
+  }
   if (f.net) { setNet(true); $('#r_info').textContent = 'no answer from ' + NET.server; } else $('#r_info').textContent = 'error: ' + f.error;
   rPause();
 }
@@ -289,7 +314,8 @@ export function rNew(meta) { const id = [meta.segment, meta.frame_in_segment, me
 function rShow(f) {   // a frame that came: drawn, with its facts
   const I = R.info, meta = f.meta, t0 = performance.now();
   if ((f.era || 0) !== (R.era || 0)) return;   // asked before the frames changed their numbers: its number may name another frame now
-  R.img = f.bmp; R.meta = meta; R.g = meta.g; rNew(meta); rMeteorNav();
+  rCrossed(R.shownG, meta.g);
+  R.img = f.bmp; R.meta = meta; R.g = meta.g; R.gone = null; R.shownG = meta.g; rNew(meta); rMeteorNav();
   // More frames than the timeline knows: the page takes the state this frame was read in, which the server checked
   // to hold the one the request named. Only when that one is still the state of the page: two states that both
   // hold a third may number their new frames differently.
@@ -301,7 +327,7 @@ function rShow(f) {   // a frame that came: drawn, with its facts
   const here = [...rDetected(), ...rExpected()].filter(t => R.g >= t.gbeg && R.g <= t.gend).map(t => { const e = gtOf(t); return e ? `${e.class} ${gtName(e)} (FMDT ${t.type} #${t.tid})` : `${t.type} #${t.tid}`; })
     .concat(gtEntries().filter(e => R.g >= e.gbeg && R.g <= e.gend).map(e => 'truth: ' + e.class));
   $('#r_info').textContent = `${utcStr(meta.utc)} · ${meta.video || meta.segment}${meta.fmt ? ' · ' + meta.fmt : ''} · frame ${meta.frame + 1}/${meta.frames} · global ${meta.g + 1}/${I.total}` +
-    (I.live ? (R.follow ? ' · LIVE' : ` · ${fmtDur((I.total - 1 - meta.g) / rFps())} behind live`) : '') +
+    (I.live ? (R.follow ? ' · LIVE' : ` · ${fmtDur(rSecs(meta.g, I.total - 1))} behind live`) : '') +
     ` · levels ${meta.black}-${meta.white}` + (here.length ? ' · ' + here.join(', ') : '') +
     ` · ${f.kb < 10 ? f.kb.toFixed(1) : Math.round(f.kb)} kB ${packName(meta)} · ${Math.round(f.ms)} ms`;
   if (f.tm) R.tm = {...f.tm, draw: performance.now() - t0, kb: f.kb, srv: meta.srv, pack: packName(meta)};

@@ -257,6 +257,15 @@ GET /api/replay/info?folder=...&all=1&since=5f0c1a2b.1.1
 - Everything else in the answer (`total`, `bands`, `live`...) is always whole.
 - Without `since`, the answer is the whole list with no `stamp` and no `uids`, as before.
 
+**The holes of a night.** The timeline is linear in frames, so the answer names the moments with no frame, from the
+real times of the frames (their `.csv`): `holes` is a list of `[g, seconds, new]` in the order of the frames. `g` is
+the first frame after the hole, `seconds` the time missing before it beyond one period of the camera, and `new` is 1
+when another launch starts at `g`. A hole is listed from one second missing (`replay.HOLE_S`); a new launch is always
+listed, whatever the time (negative when the clock was put back). A segment whose images were not kept is no hole:
+its item in `bands` has a fourth value, 1, and its frames answer 404 with `not_kept: true`. The page counts the holes
+in every duration it shows (`rDurOf`, `rSecs` in `replay/source.js`). `GET /api/replay/video.mp4` refuses frames that
+span a hole or that were not kept (400, with the time missing). MeteorLink Catalog does not send `holes` yet.
+
 ### Frames: PNG or packed
 
 The two frame routes take the same display settings and answer the same way.

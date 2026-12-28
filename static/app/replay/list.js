@@ -5,7 +5,7 @@ import {
 } from './groundtruth.js';
 import {rLoadInfo} from './load.js';
 import {rSeek} from './overlays.js';
-import {R, rDet, rFps, rRecorded, rUtcOf, utcStr} from './source.js';
+import {R, rDet, rDurOf, rRecorded, rUtcOf, utcStr} from './source.js';
 
 function rCat(t, c) {
   const e = c === 'gt' ? t : gtOf(t);
@@ -71,6 +71,7 @@ export function rList() {
   // columns: [key, header, tooltip, cell (HTML), sort value (number or string, null = empty: always last)]
   const gtE = (t, c) => c === 'gt' ? t : gtOf(t), cat = Object.fromEntries(RCATS.map(([k, , col]) => [k, col]));
   const dur = (t, c) => { const e = gtE(t, c) || t; return e.gend - e.gbeg + 1; };   // the label when there is one, else FMDT
+  const durs = (t, c) => { const e = gtE(t, c) || t; return rDurOf(e.gbeg, e.gend); };
   const rate = (t, c) => { const e = gtE(t, c); return e && e.class === 'meteor' ? (TR.get(e) || gtTrackRate(e)).rate : null; };
   const num = v => v == null ? '' : String(v);
   // geometry: from the label when the object has one, else from the FMDT track (straight line first point -> last point)
@@ -87,7 +88,7 @@ export function rList() {
     ['utc', 'UTC', 'time of the first frame of the object', (t, c) => { const u = rUtcOf(t.gbeg) ?? t.utc; return esc(u == null ? '' : utcStr(u).slice(11, 23)); }, t => t.gbeg, 'mono'],
     ['frame', 'where', 'first frame of the object on this timeline', t => `frame ${t.gbeg}${t.approx ? ' (≈)' : ''}`, t => t.gbeg, 'mono'],
     ['dur', 'frames', 'duration in number of frames: from the ground truth label when the object has one, else from the FMDT track', (t, c) => `<span title="${gtE(t, c) ? 'from the ground truth label' : 'from the FMDT track'}">${dur(t, c)}</span>`, dur, 'mono'],
-    ['durs', 'duration', 'duration in seconds (number of frames / frames per second): from the ground truth label when the object has one, else from the FMDT track', (t, c) => (dur(t, c) / rFps()).toFixed(2) + ' s', dur, 'mono'],
+    ['durs', 'duration', 'duration in seconds (number of frames / frames per second, plus the time of a hole in the recording inside it): from the ground truth label when the object has one, else from the FMDT track', (t, c) => durs(t, c).toFixed(2) + ' s', durs, 'mono'],
     ['track', 'track', '', (t, c) => c === 'gt' ? '' : (t.launch ? esc(t.launch) + ' run ' + (t.run || '') + ' ' : '') + '#' + t.tid, (t, c) => c === 'gt' ? null : `${t.launch || ''} ${String(t.run || 0).padStart(6, '0')} ${String(t.tid).padStart(8, '0')}`, 'mono'],
     ['fmdt', rDet(), `What ${rDet()} says the object is`, (t, c) => c === 'gt' ? '<span class="lvl warn">not detected</span>' : `<span style="color:${FC[t.type] || FKC.noise}">${esc(t.type)}</span>`, (t, c) => c === 'gt' ? null : t.type, ''],
     ['gt', 'GT', 'Ground truth: what the object really is', truth, (t, c) => { const e = gtE(t, c); return e ? e.class + ' ' + gtName(e) : null; }, ''],

@@ -1,4 +1,4 @@
-import {$} from '../base/core.js';
+import {$, fmtDur} from '../base/core.js';
 import {GT, gtEntries, gtHas, gtOf, gtSame, rRows} from './groundtruth.js';
 
 // ---------------- replay: running night / recorded nights / camera preview ----------------
@@ -27,6 +27,22 @@ export function rUtcOf(g) {
   const B = (R.info && R.info.bands) || []; let lo = 0, hi = B.length - 1;
   while (lo < hi) { const m = (lo + hi + 1) >> 1; if (B[m][0] <= g) lo = m; else hi = m - 1; }
   const b = B[lo]; return b && b[2] != null && g >= b[0] && g < b[0] + b[1] ? b[2] + (g - b[0]) / rFps() : null;
+}
+// The moments of the night with no frame (info.holes of a night of Campaign: [g, seconds, new], g the first frame
+// after the hole, in the order of the frames; new: another launch starts there). The timeline is linear in frames:
+// a hole takes no room on it, so it is drawn, said when it is crossed, and counted in every duration.
+export const rHoles = () => (R.info && R.info.holes) || [];
+export function rHolesIn(a, b) { const out = []; for (const h of rHoles()) { if (h[0] > b) break; if (h[0] > a) out.push(h); } return out; }   // holes after frame a, up to b
+export const rHoleSecs = (a, b) => rHolesIn(a, b).reduce((s, h) => s + Math.max(0, h[1]), 0);
+// the real time an object of frames a..b lasts, and the one from frame a to frame b
+export const rDurOf = (a, b) => (b - a + 1) / rFps() + rHoleSecs(a, b);
+export const rSecs = (a, b) => (b - a) / rFps() + rHoleSecs(a, b);
+export const rSpan = s => s < 60 ? `${s.toFixed(1)} s` : fmtDur(s);   // a time missing, in words
+// [first, last] frames of the segment of frame g when its images were not kept (info.bands, fourth item), else null
+export function rGone(g) {
+  const B = (R.info && R.info.bands) || []; let lo = 0, hi = B.length - 1;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (B[m][0] <= g) lo = m; else hi = m - 1; }
+  const b = B[lo]; return b && b[3] && g >= b[0] && g < b[0] + b[1] ? [b[0], b[0] + b[1] - 1] : null;
 }
 export function rDetected() {   // orange: what FMDT detected during the night
   if (!R.info || !R.src || R.src.kind === 'preview') return [];

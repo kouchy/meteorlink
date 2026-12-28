@@ -5,7 +5,7 @@ import {GT, gtBar, gtKey, gtLoad, gtRenumbered, rActions, rNightTxt} from './gro
 import {rList, rWantOthers} from './list.js';
 import {rHeld, rMerge} from './merge.js';
 import {rFetch} from './overlays.js';
-import {R, rFps, rQuery, rRecorded} from './source.js';
+import {R, rDurOf, rQuery, rRecorded} from './source.js';
 
 // The loading bar of a night being opened: shown only if the answer takes more than 0.4 s (the first opening since the
 // dashboard started reads the times of every frame); the server tells how far it is. Returns the function that ends it.
@@ -62,7 +62,7 @@ export async function rLoadInfo(reset) {
   $('#r_live').style.display = I.live ? '' : 'none';
   $('#r_periodL').style.display = '';   // live (the newest frame) or playback (a frame every that long): overlays.js rPeriod
   $('#r_live').className = 'btn ' + (R.follow ? 'danger' : '');
-  const kind = `${I.live ? 'RUNNING ' : ''}${I.simulated ? 'simulated night' : 'night'} ${I.name} · ${I.w}x${I.h} ${I.fmt} · ${I.total} frames (${fmtDur(I.total / rFps())})`;
+  const kind = `${I.live ? 'RUNNING ' : ''}${I.simulated ? 'simulated night' : 'night'} ${I.name} · ${I.w}x${I.h} ${I.fmt} · ${I.total} frames (${fmtDur(rDurOf(0, I.total - 1))})`;
   $('#r_srcbar').textContent = 'Source: ' + kind;
   $('#r_srcbar').className = 'srcbar ' + (I.simulated ? 'demo' : 'night');
   // a night: everything is in the Source list (kept up to date for the running night); the bar stays for the camera

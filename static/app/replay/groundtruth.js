@@ -6,7 +6,7 @@ import {rList, rListSel} from './list.js';
 import {rLoadInfo} from './load.js';
 import {rMeteorNav} from './navigate.js';
 import {rForget, rPause, rSeek} from './overlays.js';
-import {R, rDet, rDetected, rExpected, rFixedRO, rFps, rReadOnly, rRecorded, rSrcKey, rTotal, rWhere, utcStr} from './source.js';
+import {R, rDet, rDetected, rDurOf, rExpected, rFixedRO, rReadOnly, rRecorded, rSrcKey, rTotal, rWhere, utcStr} from './source.js';
 
 // ---- ground truth: labels made by hand (bottom lane of the timeline)
 // ONE colour per kind of object, used everywhere (image, timeline, list, legend, aiming cursor):
@@ -148,7 +148,7 @@ export function gtRenumbered() {
   R.era = (R.era || 0) + 1;   // what was read before (a frame on its way, a label held by a field or a list) is not taken any more
   rPause();
   GT.data = null; GT.raw = ''; GT.gen = null; GT.sel = null; GT.trk = null; GT.arm = null; GT.draft = null;
-  rForget(); R.img = null; R.meta = null; gtBar();
+  rForget(); R.img = null; R.meta = null; R.gone = null; R.shownG = null; gtBar();
   const cv = $('#r_img');   // (the image of before is not left on the screen under numbers that are not its own)
   if (cv && cv.getContext) cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
   GT.lost = true;   // (navigate.js: the labels are asked again even if the night could not be read again at once)
@@ -245,6 +245,7 @@ async function gtLabelTrackSave(t, cls) {
 // (a frame asked that has not come or did not come, the newest frame of a night followed, counted before its image
 // is there). The playhead is put on the image; with no image shown, nothing is done.
 function gtHere() {
+  if (R.gone != null && !R.img) { notify('info', 'This frame was not kept: a label is made or moved on a frame that is shown.', 5000); return false; }
   if (!R.img || !R.meta || R.meta.g == null) { notify('info', 'No image is shown yet: wait for it, then do it again.', 4000); return false; }
   if (R.meta.g !== R.g) { R.g = R.meta.g; rDrawTimeline(); }
   return true;
@@ -349,7 +350,7 @@ export function gtBar() {
       `<button class="btn ${GT.arm === arm ? 'primary' : ''}" id="${pt}" title="Then click the object in the image: ${k} frame = current frame, ${arm} point = the click (${pkey})">${I('crosshair')}Point<kbd>${pkey}</kbd></button></span>`;
     ed.innerHTML = `<div class="gtcard">` +
       `<div class="gthd" style="--c:${GTC[e.class] || GTC.plane}"><span class="dot"></span><b class="mono" title="Numbers follow the time: they shift when an earlier object is added or deleted. Fixed id of this label, for a durable reference: ${esc(e.id)}">${gtName(e)}</b><span class="what">${esc(e.class)}</span>` +
-        `<span class="len mono">${n} frame${n > 1 ? 's' : ''} · ${(n / rFps()).toFixed(2)} s</span><button class="btn x" id="gt_close" title="Unselect (q, or Esc out of full screen)">${X}</button></div>` +
+        `<span class="len mono">${n} frame${n > 1 ? 's' : ''} · ${rDurOf(e.gbeg, e.gend).toFixed(2)} s</span><button class="btn x" id="gt_close" title="Unselect (q, or Esc out of full screen)">${X}</button></div>` +
       `<div class="gtsec"><div class="gtk">Class</div>${cls(e.class, 'data-set')}</div>` +
       `<div class="gtsec"><div class="gtk">Start and end</div><div class="gtends">` +
         endRow('first', 'Start', e.gbeg, e.xbeg, e.ybeg, 'gt_go0', 'gt_f0', '[', 'gt_p0', 'start', 's') + endRow('last', 'End', e.gend, e.xend, e.yend, 'gt_go1', 'gt_f1', ']', 'gt_p1', 'end', 'e') + `</div></div>` +
@@ -404,7 +405,7 @@ function gtBarRO(D) {
       `<button class="btn" id="${go}" title="Show the ${k} frame of this label">${I(k === 'first' ? 'arrow-left' : 'arrow-right')}Go</button></span>`;
     ed.innerHTML = `<div class="gtcard">` +
       `<div class="gthd" style="--c:${GTC[e.class] || GTC.plane}"><span class="dot"></span><b class="mono">${gtName(e)}</b><span class="what">${esc(e.class)}</span>` +
-        `<span class="len mono">${n} frame${n > 1 ? 's' : ''} · ${(n / rFps()).toFixed(2)} s</span><button class="btn x" id="gt_close" title="Unselect (q, or Esc out of full screen)">${X}</button></div>` +
+        `<span class="len mono">${n} frame${n > 1 ? 's' : ''} · ${rDurOf(e.gbeg, e.gend).toFixed(2)} s</span><button class="btn x" id="gt_close" title="Unselect (q, or Esc out of full screen)">${X}</button></div>` +
       `<div class="gtsec"><div class="gtk">Start and end</div><div class="gtends">${end('Start', e.gbeg, e.xbeg, e.ybeg, 'gt_go0', 'first')}${end('End', e.gend, e.xend, e.yend, 'gt_go1', 'last')}</div></div>` +
       `<div class="gtsec"><div class="gtk">Same object for ${rDet()}</div><div class="gttracks">` +
         (T.length ? T.map(t => `<span class="trk" style="--c:${FKC[t.type] || FKC.noise}"><span class="dot"></span><span class="mono">${esc(t.type)} #${t.tid}</span></span>`).join('')
@@ -492,7 +493,7 @@ export async function rLoadSources(keep) {
 export function rNightTxt(n, total) {
   const fr = total != null ? total : n.frames;
   return `${n.name}` + (n.disk ? ` · on ${n.disk}` : '') + ` · ${utcStr(n.start).slice(0, 16)} → ${utcStr(n.end).slice(11, 16)}` +
-    (total != null ? ` (${fmtDur(total / rFps())})` : n.hours != null ? ` (${fmtDur(n.hours * 3600)})` : '') + (n.w ? ` · ${n.w}x${n.h} ${n.fmt}` : '') + (fr != null ? ` · ${fr} frames` : '') +
+    (total != null ? ` (${fmtDur(rDurOf(0, total - 1))})` : n.hours != null ? ` (${fmtDur(n.hours * 3600)})` : '') + (n.w ? ` · ${n.w}x${n.h} ${n.fmt}` : '') + (fr != null ? ` · ${fr} frames` : '') +
     ` · ${n.gb} GB` + (n.ratio ? ` (compressed ÷${n.ratio})` : '') + ` · ${n.clips} clips` + (n.labels ? ` · ${n.labels} label${n.labels === 1 ? '' : 's'}` : '');
 }
 export function rSrcValue() { return R.src ? (R.src.kind === 'night' ? 'night:' + R.src.folder : R.src.kind === 'catalog' ? rSrcKey() : R.src.kind) : ''; }
@@ -502,8 +503,9 @@ export async function rSelect(v) {
 export async function rOpen(src) {   // show this source (see R.src in source.js): the choice of the Source list, or a page that names one
   rPause();
   R.src = src;
-  R.info = null; R.img = null; R.meta = null;
+  R.info = null; R.img = null; R.meta = null; R.gone = null; R.shownG = null;   // (gone, shownG: what overlays.js showed last)
   R.era = (R.era || 0) + 1;   // (an answer on its way for the source of before is not taken for this one)
+  rForget();   // (the frames kept are of the time before: a night opened again would be shown none of them, and nothing asked)
   GT.data = null; GT.raw = ''; GT.gen = null; GT.sel = null; GT.trk = null; GT.arm = null; GT.undo = []; GT.redo = []; gtBar();   // another ground truth file
   up.srcChanged();
   const pv = R.src.kind === 'preview';

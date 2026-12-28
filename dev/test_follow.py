@@ -220,6 +220,9 @@ def the_request():
             def bands(self, idx=None):
                 return []
 
+            def holes(self, idx=None):
+                return []
+
         class Clock:
             now = 1000.0
 

@@ -8,6 +8,12 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **Viewer: the holes of a recording are shown.** A moment with no frame (the recording stopped and started again,
+  or a second or more of frames lost) took no room on the timeline and nothing said it. It is now a cut drawn on the
+  timeline, with the time missing under the pointer; the playback and a step say when they go through one; and the
+  durations (objects, zoom, night, *behind live*) are real times that count it, no longer frames divided by the rate
+  of the camera. A video is refused across a hole. Frames whose images are no longer on the disk are hatched and
+  named *not kept*, with a picture of their own in place of the image.
 - **A folder of the nights that is read only is never written.** In Machine, Disks and folders, a folder whose
   *write* is not ticked was only kept out of Start: the Viewer still wrote the labels of its nights, and the
   positions of the tracks, into them. Now MeteorLink writes nothing in such a folder, makes nothing in it and removes

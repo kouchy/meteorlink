@@ -4,7 +4,7 @@ import {FKC, GTC, PAL, US} from '../base/theme.js';
 import {GT, gtEntries, gtHas, gtName, gtOf, gtPairs, gtSame, gtTracks, rRows} from './groundtruth.js';
 import {rMeteorNav} from './navigate.js';
 import {ovAlphaOf, ovSelAlpha, ovTxtSize, ovTypeOf, rFitCanvas, rPaint, rShownW} from './overlays.js';
-import {R, rDet, rDetected, rExpected, rFps, rRowsM, tlList, utcStr} from './source.js';
+import {R, rDet, rDetected, rExpected, rHoles, rRowsM, rSecs, tlList, utcStr} from './source.js';
 
 const SN_H = () => US(34);   // height of the "stars & noise" lane, shown only when they are asked for
 export function rOthers() {   // what FMDT called star or noise (memoized with rDetected)
@@ -35,11 +35,13 @@ function rDrawTimelineNow() {
   const x = c.getContext('2d'); x.scale(dpr, dpr); x.clearRect(0, 0, w, h);
   const span = Math.max(1, R.v1 - R.v0), X = g => (g - R.v0) / span * w;
   let lastLabel = -1e9;
+  const gone = [];   // [x0, x1] of the segments whose images were not kept
   (I.bands || []).forEach((b, i, B) => {
     // the segment being written grows between two refreshes of the list: it is drawn up to the newest frame known
     const end = i === B.length - 1 ? Math.max(b[0] + b[1], I.total || 0) : b[0] + b[1];
     if (X(end) < 0 || X(b[0]) > w) return;
     x.fillStyle = i % 2 ? PAL.bandB : PAL.bandA; x.fillRect(X(b[0]), 0, Math.max(1, X(end) - X(b[0])), h);
+    if (b[3]) gone.push([Math.max(0, X(b[0])), Math.min(w, X(end))]);
     if (X(b[0]) - lastLabel > 46 && b[2]) {
       x.fillStyle = PAL.tlText; x.font = US(10) + 'px sans-serif'; x.fillText(utcStr(b[2]).slice(11, 16), Math.max(0, X(b[0])) + 3, h - 4);
       lastLabel = X(b[0]);
@@ -116,12 +118,47 @@ function rDrawTimelineNow() {
     else if (sn) { const O = rOthers(); if (O.includes(t)) mark(t, PAL.select, snY, snH, true, rRowsM(O)(t)); }
   });
   if (I.live) { x.fillStyle = PAL.live; x.fillRect(X(I.total) - 1, 0, 2, h); }
+  // the segments whose images were not kept: hatched over what is drawn there, and named when there is room
+  for (const [x0, x1] of gone) {
+    x.save(); x.beginPath(); x.rect(x0, 0, Math.max(1, x1 - x0), h); x.clip();
+    x.fillStyle = PAL.tlGone; x.fillRect(x0, 0, x1 - x0, h);
+    x.strokeStyle = PAL.tlText; x.globalAlpha = .45; x.lineWidth = 1; x.beginPath();
+    for (let d = x0 - h; d < x1; d += 7) { x.moveTo(d, h); x.lineTo(d + h, 0); }
+    x.stroke(); x.globalAlpha = 1;
+    if (x1 - x0 > 60) { x.fillStyle = PAL.tlName; x.font = US(10) + 'px sans-serif'; x.fillText('not kept', x0 + 4, US(11)); }
+    x.restore();
+  }
+  // the holes: a moment with no frame takes no room here, so a cut is drawn where it is (the time under it jumps)
+  for (const [g, s, launch] of rHoles()) {
+    const xh = X(g); if (xh < -2 || xh > w + 2 || (s < 0.05 && !launch)) continue;
+    x.fillStyle = PAL.tlHoleBg; x.fillRect(xh - 2, 0, 4, h);
+    x.strokeStyle = PAL.tlHole; x.lineWidth = 1.5; x.setLineDash(launch ? [] : [3, 3]); x.beginPath(); x.moveTo(xh, 0); x.lineTo(xh, h); x.stroke(); x.setLineDash([]);
+    x.fillStyle = PAL.tlHole; x.beginPath(); x.moveTo(xh - 4, 0); x.lineTo(xh + 4, 0); x.lineTo(xh, 5); x.fill();
+  }
   up.timelineOver(x, X, h);
   x.fillStyle = PAL.playhead; x.fillRect(X(R.g) - 1, 0, 2, h);   // playhead
-  if (span < I.total && h >= US(60)) { x.fillStyle = PAL.tlText; x.font = US(10) + 'px sans-serif'; const zt = `zoom ${fmtDur(span / rFps())} · double-click or d: all`; x.fillText(zt, w - x.measureText(zt).width - 8, US(11)); }
+  if (span < I.total && h >= US(60)) { x.fillStyle = PAL.tlText; x.font = US(10) + 'px sans-serif'; const zt = `zoom ${fmtDur(rSecs(Math.max(0, Math.round(R.v0)), Math.min(I.total - 1, Math.round(R.v1))))} · double-click or d: all`; x.fillText(zt, w - x.measureText(zt).width - 8, US(11)); }
+}
+// In place of a frame whose images were not kept (R.gone: its number): a picture that says so, of the size of the
+// images of the night, so that nobody takes the image of before for this frame.
+function rDrawGone(c) {
+  const I = R.info || {}, W = I.w || 640, H = I.h || 480, u = Math.max(12, W / 28);
+  if (c.width !== W || c.height !== H) { c.width = W; c.height = H; rFitCanvas(); }
+  const x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0);
+  x.fillStyle = '#05070c'; x.fillRect(0, 0, W, H);
+  x.strokeStyle = '#ffffff14'; x.lineWidth = Math.max(1, u / 10); x.beginPath();
+  for (let d = -H; d < W; d += u * 1.6) { x.moveTo(d, H); x.lineTo(d + H, 0); }
+  x.stroke();
+  x.fillStyle = '#c9d2e4'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.font = `600 ${u * 1.6}px sans-serif`; x.fillText('not kept', W / 2, H / 2 - u);
+  x.font = `${u * .8}px sans-serif`; x.fillStyle = '#8b96ad';
+  x.fillText(`frame ${R.gone + 1}: only the frames around the meteors`, W / 2, H / 2 + u * .7);
+  x.fillText('of this night were kept', W / 2, H / 2 + u * 1.8);
+  x.textAlign = 'start'; x.textBaseline = 'alphabetic';
 }
 export function rDrawImage() {
-  const c = $('#r_img'); if (!R.img || !R.meta) return;
+  const c = $('#r_img'); if (R.gone != null && !R.img) return rDrawGone(c);
+  if (!R.img || !R.meta) return;
   const m = R.meta;
   // An image smaller than it is shown (64×48 on a 1000 px wide panel) is drawn S times larger, its pixels kept square,
   // so that the names and lines drawn over it are sharp; everything is drawn in pixels of the image (setTransform).

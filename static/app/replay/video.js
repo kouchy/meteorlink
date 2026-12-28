@@ -6,7 +6,7 @@
 
 import {$} from '../base/core.js';
 import {GT} from './groundtruth.js';
-import {R, rFps, rWhere} from './source.js';
+import {R, rFps, rGone, rHolesIn, rWhere} from './source.js';
 
 export const VIDEO_SPEEDS = [['1', '×1'], ['0.5', '×½'], ['0.25', '×¼']];
 // what may be drawn over the frames (meteorlink/recording/overlay.py): needs numpy on the server
@@ -30,8 +30,16 @@ export function videoObject() {
 // [first, last] frames: the object selected with a second before and after, else two seconds around the frame shown
 export function videoRange() {
   const f = Math.round(rFps()), total = R.info ? R.info.total : 0, o = GT.sel || GT.trk;
-  const [a, b] = o ? [o.gbeg - f, o.gend + f] : [R.g - f, R.g + f];
-  return [Math.max(0, a), Math.max(0, Math.min(total - 1, b))];
+  let [a, b] = o ? [o.gbeg - f, o.gend + f] : [R.g - f, R.g + f];
+  a = Math.max(0, a); b = Math.max(0, Math.min(total - 1, b));
+  // a video never spans a hole of the recording, nor frames that were not kept: the second before and the second
+  // after stop there (the server refuses the rest)
+  const c0 = Math.max(a, Math.min(b, o ? o.gbeg : R.g)), c1 = Math.max(c0, Math.min(b, o ? o.gend : R.g));
+  for (const h of rHolesIn(a, c0)) if (h[1] >= 1) a = h[0];
+  for (const h of rHolesIn(c1, b).reverse()) if (h[1] >= 1) b = h[0] - 1;
+  for (let z = rGone(a); z && z[1] < c0; z = rGone(a)) a = z[1] + 1;
+  for (let z = rGone(b); z && z[0] > c1; z = rGone(b)) b = z[0] - 1;
+  return [a, b];
 }
 
 // the part of the image around the object: its first and last positions with a margin, 4:3, inside the image
