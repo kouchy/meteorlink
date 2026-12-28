@@ -253,7 +253,7 @@ class Keeper:
         self.failed = {}                    # (first, last) of an event that could not be written -> when
         self.notes = set()                  # what was said once
         self.lines = []                     # the lines of the journal of this turn
-        self.labels_sig, self.labels = None, ([], None, set())
+        self.labels_sig, self.labels = None, ([], None, [])
         self.fps, self.fb, self.waiting = None, None, 0
 
     # --- what is written ------------------------------------------------------------------------------------------
@@ -409,17 +409,17 @@ class Keeper:
     def _labels(self):
         """(needs, problem, held) from the labels of the night. needs: each label whose first and last frames are in
         confirmed segments of the launch, as (first, last Frame_Index, "label", what names it). problem: why the
-        labels cannot be trusted (nothing would then go). held: the segments a label is on while its other end is in a
-        segment that is not read yet."""
+        labels cannot be trusted (nothing would then go). held: for each label that has an end in a segment that is
+        not read yet, the Frame_Index it may be on ([first, no end]): what is that near is not judged yet."""
         path = self.paths.gt_file
         try:
             st = os.stat(path)
             sig = (st.st_mtime_ns, st.st_size, len(self.order), sum(1 for s in self.segs.values() if s.fis is not None),
                    sum(1 for s in self.segs.values() if s.why))
         except FileNotFoundError:
-            return [], None, set()
+            return [], None, []
         except OSError as e:
-            return [], "the labels of the night cannot be read (%s)" % e, set()
+            return [], "the labels of the night cannot be read (%s)" % e, []
         if sig == self.labels_sig:
             return self.labels
         try:
@@ -429,8 +429,8 @@ class Keeper:
             if not isinstance(entries, list):
                 raise ValueError("no list of labels")
         except (OSError, ValueError, KeyError, RecursionError) as e:
-            return [], "the labels of the night cannot be read (%s)" % (str(e)[:100] or type(e).__name__), set()
-        needs, problem, held, lost = [], None, set(), 0
+            return [], "the labels of the night cannot be read (%s)" % (str(e)[:100] or type(e).__name__), []
+        needs, problem, held, lost = [], None, [], 0
         for e in entries:
             if not isinstance(e, dict) or not isinstance(e.get("seg_beg"), str):
                 lost += 1
@@ -444,8 +444,10 @@ class Keeper:
                 problem = problem or "label %s is on a segment that is left alone, or of another launch" % e.get("id")
                 continue
             if a.fis is None or b.fis is None:   # an end in a segment that is not read yet: looked at again later
-                i, j = sorted((self.order.index(a.stem), self.order.index(b.stem)))
-                held.update(self.order[i:j + 1])
+                lo = min(a.first, b.first)   # (from the first frame its driver announced there, when no more is known)
+                if a.fis is not None and type(ka) is int and 0 <= ka < len(a.fis) and a.first <= b.first:
+                    lo = a.fis[ka]
+                held.append([lo, 1 << 62])
                 continue
             if type(ka) is not int or type(kb) is not int or not (0 <= ka < len(a.fis) and 0 <= kb < len(b.fis)) or b.fis[kb] < a.fis[ka]:
                 problem = problem or "label %s names frames its segments do not hold" % e.get("id")
@@ -743,6 +745,7 @@ class Keeper:
 
         # 3. the events
         labels, labels_problem, held = self._labels()
+        held = keep.merge([[a - margin, b] for a, b in held])
         needs = [k for r in self.runs.values() for k in r.kept]
         needs += [(a, b, "not analysed", {"hole": [a, b]}) for a, b in settled]
         needs += labels
@@ -785,8 +788,8 @@ class Keeper:
                 why.append("frames to keep that are in no event yet")
             if labels_problem:
                 why.append(labels_problem)
-            if s.stem in held:
-                why.append("a label that goes on in a segment that is not closed yet")
+            if keep.both(held, mine):
+                why.append("a label in a segment that is not closed yet")
             if s.stem in near:
                 why.append("next to a segment that is left alone or cannot be read now")
             if not over and (last_fi is None or last_fi - s.fis[-1] <= self.buffer_s * self.fps):
