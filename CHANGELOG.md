@@ -167,7 +167,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
   stay at the top of the screen while the timeline, the labels and the list scroll under them; each bar is one
   line, and the card of a label is one column. On its side, the image is on the left, as high as the screen, and
   the rest scrolls on the right. The panels are under the timeline there, whatever place they have on a computer,
-  which keeps its own. Nothing changes on a wide screen.
+  which keeps its own. Each of the three blocks (preview, ground truth, list) folds to one line with the arrow
+  before its title, to leave the screen to the others. Nothing changes on a wide screen.
 - **Viewer**: the *refresh* list is as wide as the choice shown, and no longer as its longest choice.
 - **Machine, Site**: the time zone of the site is chosen there, under the position, and no longer in *Disks and
   folders*. The setting is the same, kept in the same file. The section has two parts, *Position* and *Time zone*.
@@ -276,6 +277,11 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- **On a phone, the bubbles with a table no longer jump**: the timings of an image (the *fps* button of the
+  Viewer) and what the USB devices may ask (*Power*, Monitor) were shown as cards, one cell per line, and went back
+  and forth between two shapes each time they were written again. They are tables again. The tables of the page
+  that are shown as cards (services, networks) no longer lose the titles of their cells for an instant at each
+  refresh.
 - **Viewer: a label is never written on other frames than the ones shown.** The page names a frame by its number
   on the timeline, and the numbers of a night changed when a segment came before others or went away (a night being
   copied, files moved by hand, a clock put back between two starts): a page opened before then wrote a label on

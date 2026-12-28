@@ -45,6 +45,7 @@
 /* ---- panels: ground truth, list of objects ----------------------------------------------------------------------- */
 #gt_bar, #ol_bar { padding: var(--sp-2) var(--sp-3) !important; }
 #gt_bar .gt-head, #ol_bar .ol-head { gap: var(--sp-2); margin-bottom: var(--sp-2) !important; }
+.foldbtn { display: none !important; }   /* folds a block to one line: on a phone only (phone.css shows it) */
 #gt_bar .gt-head > b, #ol_bar .ol-head > b { color: var(--text-strong); font-size: var(--fs-md); margin-right: var(--sp-2); }
 /* panel headers are toolbars: compact, quiet buttons */
 #gt_bar .gt-head .btn, #ol_bar .ol-head .btn { height: var(--ctl-h-sm); padding: 0 var(--sp-2); font-size: var(--fs-sm); background: transparent;

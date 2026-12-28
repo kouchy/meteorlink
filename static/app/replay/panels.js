@@ -1,8 +1,8 @@
 import {$, esc, placePop} from '../base/core.js';
 import {store, US} from '../base/theme.js';
-import {rDrawTimeline} from './draw.js';
+import {rDrawImage, rDrawTimeline} from './draw.js';
 import {rList} from './list.js';
-import {rFitCanvas} from './overlays.js';
+import {rFitCanvas, rPause} from './overlays.js';
 
 // ---------------- Ground truth and object list panels: where they go (drag the grip, or the three small buttons) ----------------
 // Each panel is under the timeline (its home), or left / right of the preview; the panels at the same side are stacked.
@@ -32,6 +32,20 @@ function smallFit() {
   wasSmall = !wasSmall;
   Object.keys(DOCK).forEach(id => dockSet(id, store(DOCK[id].key)));
   tpSet(store('r_tp'), true); dockLayout(); rFitCanvas();
+}
+// On a phone each of the three blocks of the tab (preview, ground truth, list) folds to one line, to leave the screen
+// to the others: its button .foldbtn, which phone.css alone shows, as it alone hides what a folded block holds. Kept
+// in this browser (r_fold_<block>).
+const FOLD = {pv: '#r_pvBox', gt: '#gt_bar', ol: '#ol_bar'};
+function foldSet(k, on, init) {
+  const box = $(FOLD[k]), b = box.querySelector('.foldbtn');
+  box.classList.toggle('folded', on);
+  b.textContent = on ? '▸' : '▾'; b.setAttribute('aria-expanded', String(!on));
+  if (init) return;
+  store('r_fold_' + k, on ? '1' : '0');
+  if (k === 'pv' && on) rPause();   // (a playback nobody sees, its buttons folded with it)
+  dockLayout(); rFitCanvas();
+  if (k === 'pv' && !on) rDrawImage();   // (an image drawn while folded had no size: its names and lines are drawn again)
 }
 function dockSet(id, where, init) {
   where = ['left', 'right'].includes(where) ? where : 'below';
@@ -210,6 +224,8 @@ export function init() {
   Object.keys(DOCK).forEach(id => dockSet(id, store(DOCK[id].key), true));
   if (store('r_tp') === 'top') tpSet('top', true);
   wasSmall = small(); addEventListener('resize', smallFit);
+  Object.keys(FOLD).forEach(k => { foldSet(k, store('r_fold_' + k) === '1', true);
+    $(FOLD[k]).querySelector('.foldbtn').onclick = e => { e.stopPropagation(); foldSet(k, !$(FOLD[k]).classList.contains('folded')); }; });
   OLP.forEach(([b, p], i) => $(b).onclick = e => { e.stopPropagation(); olPop(i, $(p).hidden); });
   // (the path of the click, not where its target is now: "all", "default" and "meteors only" write their panel again)
   document.addEventListener('click', e => { if (OLP.some(([b, p]) => !$(p).hidden) && !e.composedPath().some(x => x.matches && x.matches('#ol_bar .pop, #ol_bar .setw > .btn'))) olPop(-1, false); });

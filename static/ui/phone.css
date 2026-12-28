@@ -31,7 +31,7 @@
   /* the bubbles of the page (menus of a toolbar, details of a tile): a sheet above the tabs, the width of the screen */
   main .pop { position: fixed !important; left: var(--sp-2) !important; right: var(--sp-2) !important; top: auto !important;
     bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + var(--sp-2)) !important; width: auto !important; height: auto !important;
-    min-width: 0 !important; min-height: 0 !important; max-width: none; max-height: 70dvh; overflow: auto; resize: none; white-space: normal;
+    min-width: 0 !important; min-height: 0 !important; max-width: none; max-height: 70dvh !important; overflow: auto; resize: none; white-space: normal;
     box-sizing: border-box; z-index: 40; background: linear-gradient(var(--surface-pop), var(--surface-pop)), var(--page); }
 
   /* ---- tabs: a bar at the bottom, under the thumb ------------------------------------------------------------ */
@@ -58,7 +58,7 @@
   code, a, .note { overflow-wrap: anywhere; }
   /* a table wider than the screen scrolls in its own frame; the page never moves sideways */
   table { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
-  table.setsnd, .tile table { display: table; }
+  table.setsnd, .tile table, .pop table { display: table; }
   /* a table as cards (app/phone.js marks it and names the cells): a line is a card, its cells follow each other,
      each under the title of its column */
   table.stack, table.stack > tbody, table.stack > thead { display: block; overflow: visible; }
@@ -175,6 +175,9 @@
   #dtPop .dtside { flex-direction: row; align-items: flex-end; justify-content: space-between; gap: var(--sp-3); }
   #dtPop .dttime { margin-top: 0; }
   #dtPop .dtfoot { flex-direction: column; align-items: stretch; }
+  /* the table of a bubble stays a table (app/phone.js): the timings of an image give their room to the names */
+  .pop.rfpspop col.cg { width: 4.2rem; } .pop.rfpspop col.cn { width: 3.2rem; } .pop.rfpspop col.cb { width: 2.6rem; }
+  .pop.rfpspop th { letter-spacing: 0; text-transform: none; }
 }
 
 /* ---- Viewer on a phone held upright ------------------------------------------------------------------------------
@@ -193,7 +196,7 @@
   #r_pvBox { padding: var(--sp-1); }
   #r_pvBox .pvhead { flex-wrap: nowrap; gap: var(--sp-1); margin-bottom: var(--sp-1); overflow-x: auto; scrollbar-width: none; }
   #r_pvBox .pvhead > *, #r_ovrow { flex: none; flex-wrap: nowrap; }
-  #r_pvBox .pvtitle, #r_wheel.primary, #r_tpGrip, .gt-docks, #r_splitH { display: none !important; }   /* (the zoom is shown when it is off: two fingers on the timeline need it on) */
+  #r_wheel.primary, #r_tpGrip, .gt-docks, #r_splitH { display: none !important; }   /* (the zoom is shown when it is off: two fingers on the timeline need it on) */
   #r_imgBox { flex: none; height: min(62.5vw, 40dvh); }   /* (the frame of a 16:10 image; another one is centred in it) */
   #r_transport .transport { grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-2); margin-top: var(--sp-1); }
   #r_transport .transport label:not(#r_pvMin) { gap: 0; font-size: 0; }   /* (refresh, Speed: the lists say what they are) */
@@ -215,6 +218,7 @@
   #gt_bar, #ol_bar { padding: var(--sp-2) !important; }
   #gt_bar .gt-head, #ol_bar .ol-head, #r_right .cs-head { padding-right: 0; row-gap: var(--sp-2); }
   #gt_bar .gt-head::after { margin-right: 0; }
+  #gt_bar .gt-head > b { flex: 1 1 0; min-width: 0; margin-right: 0; white-space: nowrap; }
   #gt_bar .gt-head #gt_add { flex: 1 1 100%; justify-content: center; }
   /* under it, one line: the video, a proposal, the file for fmdt-check */
   #gt_bar .gt-head #gt_video, #gt_bar .gt-head #gt_prop, #gt_bar .gt-head #gt_export { order: 5; flex: 1 1 auto; min-width: 0; height: var(--ctl-h-sm);
@@ -225,13 +229,33 @@
   #gt_bar:not(.side) .gtcard { display: block; }
   #gt_bar:not(.side) .gtcard > .gtsec + .gtsec { border-left: none; border-top: 1px solid var(--border); }
   #gt_bar kbd { display: none; }
-  #gt_bar .gtclasses { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  /* the first and last frame of a label: its three buttons on one line under it (as in a panel docked on a side) */
-  #gt_bar .gtends { grid-template-columns: auto 1fr auto; }
-  #gt_bar .gtends .xy { text-align: right; }
-  #gt_bar .gtends .acts { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); margin-bottom: var(--sp-2); }
-  #gt_bar .gtends .acts:last-child { margin-bottom: 0; }
-  #gt_bar .gtends .acts .btn { padding: 0 var(--sp-1); }
+  #gt_bar .gtclasses { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr); }   /* (the middle one: "false positive") */
+  #gt_bar .gtcls { gap: var(--sp-1); padding: 0 var(--sp-1); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; }
+  /* the first and the last frame of a label side by side: where each is, and its three buttons under it */
+  #gt_bar .gtends { grid-template-columns: auto auto minmax(0, 1fr) auto auto minmax(0, 1fr); gap: var(--sp-1); }
+  #gt_bar .gtends > :nth-child(1) { grid-area: 1 / 1; } #gt_bar .gtends > :nth-child(2) { grid-area: 1 / 2; } #gt_bar .gtends > :nth-child(3) { grid-area: 1 / 3; }
+  #gt_bar .gtends > :nth-child(5) { grid-area: 1 / 4; padding-left: var(--sp-2); } #gt_bar .gtends > :nth-child(6) { grid-area: 1 / 5; } #gt_bar .gtends > :nth-child(7) { grid-area: 1 / 6; }
+  #gt_bar .gtends > :nth-child(4) { grid-area: 2 / 1 / 3 / 4; } #gt_bar .gtends > :nth-child(8) { grid-area: 2 / 4 / 3 / 7; padding-left: var(--sp-2); }
+  #gt_bar .gtends .xy { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #gt_bar .gtends .acts { display: flex; flex-wrap: nowrap; gap: 2px; min-width: 0; }
+  #gt_bar .gtends .acts .btn { flex: 1 1 auto; min-width: 0; padding: 0 var(--sp-1); font-size: var(--fs-xs); }
+  #gt_bar .gtends .acts ui-icon { display: none; }
+  /* less air in the card */
+  #gt_bar .gthd { padding: var(--sp-2) var(--sp-3); }   /* (the length takes what is left of the line, or the next one with the cross) */
+  #gt_bar .gthd .len { flex: 1 1 6rem; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--fs-xs); }
+  #gt_bar .gthd .btn.x { flex: none; }
+  #gt_bar .gtcard { margin-top: var(--sp-2); }
+  #gt_bar .gtsec { padding: var(--sp-2) var(--sp-3); }
+  #gt_bar .gtsec .gtk { margin-bottom: var(--sp-1); }
+  #gt_bar .gtmore { margin-top: var(--sp-1); }
+  /* a block folded to one line (static/app/replay/panels.js): its button and its title */
+  main .btn.foldbtn, #gt_bar .gt-head .foldbtn, #ol_bar .ol-head .foldbtn { display: inline-flex !important; order: -1; flex: none; width: var(--ctl-h-sm); height: var(--ctl-h-sm); padding: 0; justify-content: center; font-size: var(--fs-lg); }
+  #r_pvBox:not(.folded) .pvtitle { display: none; }
+  #r_pvBox.folded > :not(.pvhead), #r_pvBox.folded .pvhead > :not(.pvtitle):not(.foldbtn),
+  #gt_bar.folded > :not(.gt-head), #gt_bar.folded .gt-head > :not(b):not(.foldbtn),
+  #ol_bar.folded > :not(.ol-head), #ol_bar.folded .ol-head > :not(b):not(.foldbtn) { display: none !important; }
+  #r_pvBox.folded .pvhead, #gt_bar.folded .gt-head, #ol_bar.folded .ol-head { margin-bottom: 0 !important; }
+  #gt_bar.folded .gt-head::after { content: none; }
 }
 /* a low screen held upright: a lower image, for the timeline and a label to be in sight under it */
 @media (max-width: 700px) and (orientation: portrait) and (max-height: 620px) {
@@ -258,7 +282,7 @@
   #r_pvBox { padding: var(--sp-1); }
   #r_pvBox .pvhead { flex-wrap: nowrap; gap: var(--sp-1); margin-bottom: var(--sp-1); overflow-x: auto; scrollbar-width: none; }
   #r_pvBox .pvhead > *, #r_ovrow { flex: none; flex-wrap: nowrap; }
-  #r_pvBox .pvtitle, #r_wheel.primary, #r_tpGrip, #r_fps, .gt-docks, .gt-grip, #r_splitH { display: none !important; }
+  #r_wheel.primary, #r_tpGrip, #r_fps, .gt-docks, .gt-grip, #r_splitH { display: none !important; }
   /* the playback bar: one line, refresh on the left, the speed on the right, their words left out */
   #r_transport .transport { grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--sp-1); margin-top: var(--sp-1); }
   #r_transport .transport .tgrp { grid-column: 2; grid-row: 1; justify-self: stretch; }
@@ -281,6 +305,7 @@
   #gt_bar, #ol_bar { padding: var(--sp-2) !important; }
   #gt_bar .gt-head, #ol_bar .ol-head, #r_right .cs-head { padding-right: 0; row-gap: var(--sp-2); }
   #gt_bar .gt-head::after { margin-right: 0; }
+  #gt_bar .gt-head > b { flex: 1 1 0; min-width: 0; margin-right: 0; white-space: nowrap; }
   #gt_bar .gt-head #gt_add { flex: 1 1 100%; justify-content: center; }
   #gt_bar .gt-head #gt_video, #gt_bar .gt-head #gt_prop, #gt_bar .gt-head #gt_export { order: 5; flex: 1 1 auto; min-width: 0; height: var(--ctl-h-sm);
     margin-right: 0; padding: 0 var(--sp-1); justify-content: center; white-space: nowrap; font-size: var(--fs-xs); }
@@ -288,14 +313,38 @@
   #gt_bar:not(.side) .gtcard { display: block; }
   #gt_bar:not(.side) .gtcard > .gtsec + .gtsec { border-left: none; border-top: 1px solid var(--border); }
   #gt_bar kbd { display: none; }
-  #gt_bar .gtclasses { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  /* the first and last frame of a label: its three buttons on one line under it (as in a panel docked on a side) */
-  #gt_bar .gtends { grid-template-columns: auto 1fr auto; }
-  #gt_bar .gtends .xy { text-align: right; }
-  #gt_bar .gtends .acts { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); margin-bottom: var(--sp-2); }
-  #gt_bar .gtends .acts:last-child { margin-bottom: 0; }
-  #gt_bar .gtends .acts .btn { padding: 0 var(--sp-1); }
+  #gt_bar .gtclasses { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr); }   /* (the middle one: "false positive") */
+  #gt_bar .gtcls { gap: var(--sp-1); padding: 0 var(--sp-1); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; }
+  /* the first and the last frame of a label side by side: where each is, and its three buttons under it */
+  #gt_bar .gtends { grid-template-columns: auto auto minmax(0, 1fr) auto auto minmax(0, 1fr); gap: var(--sp-1); }
+  #gt_bar .gtends > :nth-child(1) { grid-area: 1 / 1; } #gt_bar .gtends > :nth-child(2) { grid-area: 1 / 2; } #gt_bar .gtends > :nth-child(3) { grid-area: 1 / 3; }
+  #gt_bar .gtends > :nth-child(5) { grid-area: 1 / 4; padding-left: var(--sp-2); } #gt_bar .gtends > :nth-child(6) { grid-area: 1 / 5; } #gt_bar .gtends > :nth-child(7) { grid-area: 1 / 6; }
+  #gt_bar .gtends > :nth-child(4) { grid-area: 2 / 1 / 3 / 4; } #gt_bar .gtends > :nth-child(8) { grid-area: 2 / 4 / 3 / 7; padding-left: var(--sp-2); }
+  #gt_bar .gtends .xy { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #gt_bar .gtends .acts { display: flex; flex-wrap: nowrap; gap: 2px; min-width: 0; }
+  #gt_bar .gtends .acts .btn { flex: 1 1 auto; min-width: 0; padding: 0 var(--sp-1); font-size: var(--fs-xs); }
+  #gt_bar .gtends .acts ui-icon { display: none; }
+  /* less air in the card */
+  #gt_bar .gthd { padding: var(--sp-2) var(--sp-3); }   /* (the length takes what is left of the line, or the next one with the cross) */
+  #gt_bar .gthd .len { flex: 1 1 6rem; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--fs-xs); }
+  #gt_bar .gthd .btn.x { flex: none; }
+  #gt_bar .gtcard { margin-top: var(--sp-2); }
+  #gt_bar .gtsec { padding: var(--sp-2) var(--sp-3); }
+  #gt_bar .gtsec .gtk { margin-bottom: var(--sp-1); }
+  #gt_bar .gtmore { margin-top: var(--sp-1); }
+  /* a block folded to one line (static/app/replay/panels.js): its button and its title */
+  main .btn.foldbtn, #gt_bar .gt-head .foldbtn, #ol_bar .ol-head .foldbtn { display: inline-flex !important; order: -1; flex: none; width: var(--ctl-h-sm); height: var(--ctl-h-sm); padding: 0; justify-content: center; font-size: var(--fs-lg); }
+  #r_pvBox:not(.folded) .pvtitle { display: none; }
+  #r_pvBox.folded > :not(.pvhead), #r_pvBox.folded .pvhead > :not(.pvtitle):not(.foldbtn),
+  #gt_bar.folded > :not(.gt-head), #gt_bar.folded .gt-head > :not(b):not(.foldbtn),
+  #ol_bar.folded > :not(.ol-head), #ol_bar.folded .ol-head > :not(b):not(.foldbtn) { display: none !important; }
+  #r_pvBox.folded .pvhead, #gt_bar.folded .gt-head, #ol_bar.folded .ol-head { margin-bottom: 0 !important; }
+  #gt_bar.folded .gt-head::after { content: none; }
   #r_listBox { max-height: none; }
+  /* the preview folded: one column, the line of the preview above the rest */
+  #tab-replay.active:has(#r_pvBox.folded) { grid-template-columns: minmax(0, 1fr); }
+  #tab-replay.active:has(#r_pvBox.folded) > * { grid-column: 1; }
+  #tab-replay.active:has(#r_pvBox.folded) > #r_view { grid-row: 1; height: auto; }
   #r_right select, #r_right input { max-width: 100%; }   /* (the settings of a camera: no wider than their column) */
 }
 @media (max-height: 500px) and (max-width: 700px) and (orientation: landscape) and (pointer: coarse) {   /* (the tabs are a bar at the bottom there) */
@@ -303,4 +352,9 @@
   #r_transport .transport #r_period, #r_transport .transport #r_speed { width: 3.7rem; padding-left: var(--sp-1); }   /* (room for the five buttons under a finger) */
   #r_live { width: var(--ctl-h-sm); padding: 0; font-size: 0; }   /* (a running night followed: the dot alone) */
   #r_live::before { content: '●'; font-size: var(--fs-sm); }
+  /* a narrow column: two columns of classes, and the two ends of a label one under the other */
+  #gt_bar .gtclasses { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); }
+  #gt_bar .gtends { grid-template-columns: auto 1fr auto; }
+  #gt_bar .gtends > :nth-child(n) { grid-area: auto; padding-left: 0; }
+  #gt_bar .gtends > .acts { grid-column: 1 / -1; }
 }

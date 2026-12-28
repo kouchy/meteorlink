@@ -152,6 +152,12 @@ left, as high as the screen, and the rest scrolls on the right. The panels are a
 the places chosen on a computer (a panel beside the image, the height of the image) are kept for the computer.
 **Wheel zoom** is shown only when it is off, to turn it on again.
 
+Each of the three blocks of the Viewer (the preview, the ground truth, the list of objects) has a small arrow
+before its title there: a tap folds the block to one line, another one unfolds it. Fold the preview to read the
+list, or the list and the ground truth to see the timeline under the image. What is folded stays so in this
+browser. The card of a label is denser too: the first and the last frame side by side, each with its three
+buttons under it.
+
 ## Other parts of MeteorLink Campaign
 
 | Where | Keys or mouse | What |

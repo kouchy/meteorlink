@@ -14,6 +14,7 @@ const HTML = `
   <div class="vsplit" id="r_splitL" style="display:none" title="Drag: width of the panels at the left (double-click: default width)"></div>
   <div id="r_pvBox">
   <div class="tb pvhead">
+    <button class="btn foldbtn" type="button" data-fold="pv" aria-expanded="true" title="Fold the preview to one line, or unfold it">▾</button>
     <b class="pvtitle">Preview</b>
     <span class="setw">
       <button class="btn" type="button" id="r_imgSetBtn" title="How the image is shown: resolution, gain, curve, levels (display only, the data are not changed)">Image ▾</button>
@@ -133,6 +134,7 @@ const HTML = `
   <div id="gt_bar" style="display:none; border:1px solid var(--line); border-radius:6px; padding:8px 10px; margin-bottom:10px">
     <div class="row gt-head" style="align-items:center; margin-bottom:6px">
       <span class="gt-grip" id="gt_grip" title="Drag this panel to the left or the right of the image (or back under the timeline); with two panels at the same side, drop it in the upper or the lower half to put it above or below the other. The bars between the panels resize them.">⠿</span>
+      <button class="btn foldbtn" type="button" data-fold="gt" aria-expanded="true" title="Fold the ground truth to one line, or unfold it">▾</button>
       <b>Ground truth</b>
       <span class="gt-docks" title="Where this panel goes (stored in this browser)"><button class="btn" type="button" data-dock="left" title="left of the image">◧</button><button class="btn" type="button" data-dock="below" title="under the timeline">⬓</button><button class="btn" type="button" data-dock="right" title="right of the image">◨</button></span>
       <button class="btn" id="gt_add" data-op title="Add an object FMDT did not detect, starting at the current frame (a)">＋ Add object here</button>
@@ -154,6 +156,7 @@ const HTML = `
       <div id="ol_bar">
         <div class="ol-head">
           <span class="gt-grip" title="Drag this panel to the left or the right of the preview (or back under the timeline); with two panels at the same side, drop it in the upper or the lower half to put it above or below the other. The bars between the panels resize them.">⠿</span>
+          <button class="btn foldbtn" type="button" data-fold="ol" aria-expanded="true" title="Fold the list to one line, or unfold it">▾</button>
           <b>Objects on this timeline</b>
           <span class="setw"><button class="btn" type="button" id="ol_showBtn" title="Which kinds of objects are listed">Show ▾</button>
             <div id="ol_showPop" class="pop" hidden style="right:auto; left:0"><b>Objects listed</b><div id="r_filt" class="filt"></div></div></span>

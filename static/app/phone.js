@@ -7,7 +7,9 @@
 //   everything): the fingers are translated into that mouse, so that the Viewer itself does not change. One finger
 //   moves, two fingers pinch to zoom, two quick taps show everything.
 const PH = {mq: null, t: null, press: null, tip: null, hide: null};
-const KEEP = '#r_list, .setsnd, .tile table, [style*="table-layout"], .nostack';   // lists and grids that scroll in their frame instead
+// lists and grids that scroll in their frame instead; the table of a bubble (.pop: timings of an image, what the USB
+// devices ask) stays a table: it is small, and written again each second, which made it jump between the two shapes
+const KEEP = '#r_list, .setsnd, .tile table, .pop table, [style*="table-layout"], .nostack';
 const CONTROL = 'button, a, input, select, textarea, label, summary, [role=button], canvas';
 
 function label() {   // gives the cells the title of their column
@@ -29,6 +31,16 @@ function label() {   // gives the cells the title of their column
   }
 }
 function later() { if (!PH.t) PH.t = setTimeout(label, 150); }
+// What changed in the page. A table written again (the services, the networks: at each refresh) is named at once,
+// before it is drawn: named later, its cards were seen without their titles, then with them (they jumped). Anything
+// else waits, as the tables are all read each time.
+const TABLE = 'table, thead, tbody, tr';
+function changed(muts) {
+  if (!PH.mq.matches) return;
+  const now = muts.some(m => (m.target.closest && m.target.closest(TABLE)) ||
+    [...m.addedNodes].some(n => n.nodeType === 1 && (n.matches(TABLE) || n.querySelector('table'))));
+  if (now) { clearTimeout(PH.t); label(); } else later();
+}
 
 function tipShow(el) {
   const text = el.getAttribute('title') || el.dataset.t0;
@@ -79,7 +91,7 @@ export function init() {
   PH.tip = Object.assign(document.createElement('div'), {id: 'phTip', hidden: true});
   PH.tip.setAttribute('role', 'status');
   document.body.appendChild(PH.tip);
-  new MutationObserver(later).observe(document.querySelector('main'), {childList: true, subtree: true});
+  new MutationObserver(changed).observe(document.querySelector('main'), {childList: true, subtree: true});
   PH.mq.addEventListener('change', later);
   later();
   if (document.querySelector('#r_tl')) fingers(document.querySelector('#r_tl'));
