@@ -276,6 +276,30 @@ shows, as a PNG or in a compact form (next section); `native` loads the optional
 of it; `video` and `overlay` make the MP4 extracts of the viewer (ffmpeg, never through a shell); `rms_write` writes
 FF and FTPdetectinfo files.
 
+### fmdtlog and keep: what FMDT said, and which frames are kept
+
+`fmdtlog.py` reads the log FMDT writes for each frame (`parse_frame`: the objects of the frame, the track each one
+belongs to and the type of that track at this frame, what each object follows) and the options of a run that change
+what its logs mean (`options_of_command` from its `command.txt`, `options_of_header` from what FMDT printed when it
+started). The reader of a night (`replay.FrameLogReader`) and `keep.py` both read a log through it: the same text
+gives the same tracks to both.
+
+`keep.py` decides which frames of a launch would be kept by a night that keeps only its meteors. It reads no file of
+a night by itself and writes nothing; it is given the logs frame by frame, the index of FMDT and the frames a launch
+stored. Frames are named by the `Frame_Index` of their launch, never by a file name nor by the clock.
+
+| Piece | What it tells |
+|---|---|
+| `RunTracks` | the tracks of one run that are finished (in none of the last `--trk-ext-o` + 1 logs that have their table) and kept: a track that was a meteor the last time FMDT saw it, and a *long meteor*, turned to noise only because it lasted `--trk-meteor-max` frames. Bounded: only the tracks still followed are held |
+| `read_index`, `launch_block` | the blocks of `fmdt_index.csv` and their sessions, with what is wrong in them; the block of a launch, the only header between the sizes its record and the next one noted (`launches.py`) |
+| `check_run` | whether the logs of a run and its session tell the same frames: while the run goes on, and once it is over (what one side has more at the end is then no fault) |
+| `states` | the state of every frame stored: `examined` (a row in the index and a log with its table), `unexamined` (for sure not), `pending` (not decided yet), `unknown` (a run whose logs and session do not agree) |
+| `events` | the frames to keep, as intervals: each need with its margin, those that touch made one |
+
+Two rules hold everywhere: a frame FMDT is not proven to have looked at is never taken for examined, and what cannot
+be told is `unknown`. Nothing uses these decisions to remove anything yet. `dev/keep_sim.py` plays them on a night
+recorded in full, read only, and reports what would be kept (see [Tests and local demos](../testing.md)).
+
 ## A frame, from the disk to the bytes sent
 
 The Viewer asks for one frame at a time (`/api/replay/frame.png`, answered by `review.replay_frame`). On a small

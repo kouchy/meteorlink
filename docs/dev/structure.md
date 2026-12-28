@@ -17,6 +17,8 @@ meteorlink/               the Python package
     segz.py  logz.py      the code of the two tools above; layout.py: of night.py
     launches.py           the record of each start of the driver, and the segments of each launch
     removed.py            the register of the segments whose images were removed (read)
+    fmdtlog.py            the log FMDT writes for each frame, and the options of a run that change what it means
+    keep.py               which frames are kept when only the meteors are: the decisions, nothing read nor written
     fastpix.c  native.py  the slow steps of the decoding, in C (optional)
   campaign/               drives a night: drivers, night runner, FMDT, checks, status
     clipenc/ffmpeg        encodes the clips of FMDT aside, so that FMDT does not wait

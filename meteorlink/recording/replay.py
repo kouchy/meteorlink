@@ -36,6 +36,7 @@ import re
 import threading
 import time
 
+from meteorlink.recording import fmdtlog
 from meteorlink.recording import host
 from meteorlink.recording import launches as records
 from meteorlink.recording import layout
@@ -927,37 +928,8 @@ class FrameLogReader:
         return self._parse_lines(lines, frame)
 
     def _parse_lines(self, lines, frame):
-        """RoIs of frame t (track id, type, centre) and associations RoI(t-1) -> RoI(t)."""
-        section, rois, assoc = None, {}, {}
-        for line in lines:
-            if line.startswith("# Frame n"):
-                section = "t" if ("(t)" in line and "(t-1)" not in line) else None
-                continue
-            if line.startswith("# Associations"):
-                section = "assoc"
-                continue
-            if line.startswith("# Motion") or line.startswith("# Tracks"):
-                section = None
-                continue
-            if not section or line.startswith("#") or not line.strip():
-                continue
-            parts = line.split("||")
-            try:
-                if section == "t" and len(parts) >= 5:
-                    rid = int(parts[0])
-                    tid_s, typ = [x.strip() for x in parts[1].split("|")[:2]]
-                    cx, cy = [float(x) for x in parts[4].split("|")[:2]]
-                    surf = int(parts[3].split("|")[0])
-                    try:   # "-" when FMDT does not compute it
-                        mag = float(parts[5]) if len(parts) > 5 else None
-                    except ValueError:
-                        mag = None
-                    rois[rid] = (int(tid_s) if tid_s.isdigit() else 0, typ, cx, cy, surf, mag)
-                elif section == "assoc" and len(parts) >= 2:
-                    prev, cur = [int(x) for x in parts[0].split("|")[:2]]
-                    assoc[cur] = prev
-            except (ValueError, IndexError):
-                continue
+        """RoIs of frame t (track id, type, centre) and associations RoI(t-1) -> RoI(t): fmdtlog.parse_frame."""
+        rois, assoc, _ = fmdtlog.parse_frame(lines)
         self.window[frame] = (rois, assoc)
         self.window.pop(frame - 32, None)
         for rid, (tid, typ, cx, cy, surf, mag) in rois.items():
@@ -1021,7 +993,7 @@ class FrameLogReader:
                         continue
                     if frame > self.next or n >= budget:
                         break
-                    lines = text.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+                    lines = fmdtlog.split_text(text)
                     with self.lock:
                         self._parse_lines(lines, frame)
                         self.next += 1
