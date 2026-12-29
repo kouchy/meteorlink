@@ -12,7 +12,9 @@ export function tickClock() {
   const utc = t.toISOString().slice(0, 19).replace('T', ' ');
   const loc = `${p(t.getHours())}:${p(t.getMinutes())}:${p(t.getSeconds())}`;
   const tz = tzLabel(t.getTime());
-  $('#utc').textContent = `${utc} UTC · ${loc} ${tz}`;
+  // (the date in an element of its own: a phone, short of room, shows the hour first)
+  const u = $('#utc'); if (!u.firstElementChild) u.innerHTML = '<span class="cdate"></span><span></span>';
+  u.firstElementChild.textContent = utc.slice(0, 11); u.lastElementChild.textContent = `${utc.slice(11)} UTC · ${loc} ${tz}`;
   $('#utc').title = `The machine's clock (synchronized on the time source chosen in Machine, GPS or Internet, when Clock says sync; set by hand with the manual time source); ${tz} = time zone of this computer` +
     (Math.abs(CLK.off) > 1000 ? ` · this computer's own clock is ${(CLK.off / 1000).toFixed(1)} s off` : '');
 }

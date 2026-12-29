@@ -14,6 +14,7 @@
   header > .badge { flex: none; padding: 0 var(--sp-2); font-size: .7rem; letter-spacing: 0; }
   header > .clock { font-size: var(--fs-xs); }
   header > #utc { flex: 1 9 0; }
+  header > #utc .cdate { display: none; }   /* (the hour first, in the little room the buttons leave) */
   header > #elapsed:empty { display: none; }
   header > .spacer { flex: 0 1 0; }
   header .btn.hicon { width: var(--ctl-h-sm); min-width: var(--ctl-h-sm); height: var(--ctl-h-sm); padding: 0; }
