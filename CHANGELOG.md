@@ -190,7 +190,7 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 ### Changed
 
 - **Viewer on a phone: the rows of the list of objects are lower**, so that more of them fit on the screen; the list
-  is titled *Objects list*.
+  is titled *Objects list*. The four blocks of the page are the same distance apart.
 - **Logs: the states of the services shown are in a menu, Show**, as the lists of the Viewer, in place of a row of
   boxes above the table. Its button is in the top right corner of the section.
 - **Logs on a phone: the table of the services and the log scroll sideways.** The services were shown as cards and
