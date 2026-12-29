@@ -281,6 +281,9 @@ tr.selrow td, tr.selrow:hover td { background: var(--sel-bg); box-shadow: inset 
 #ntfList .ni.error { color: var(--err); } #ntfList .ni.warn { color: var(--warn); } #ntfList .ni.ok { color: var(--ok); }
 #ntfList .ni.info { color: var(--info); }
 #ntfBtn.err { border-color: var(--err-border); color: var(--err); } #ntfBtn.wrn { border-color: var(--warn-border); color: var(--warn); }
+/* the center open: the bell keeps the colour of what is active (not the blue of an open bubble) */
+#ntfBtn.err.primary, #ntfBtn.err.primary:hover { background: var(--err-bg); border-color: var(--err); color: var(--err); }
+#ntfBtn.wrn.primary, #ntfBtn.wrn.primary:hover { background: var(--warn-bg); border-color: var(--warn); color: var(--warn); }
 #ntfN { background: var(--err); color: var(--on-accent); }
 #ntfN.error { background: var(--err); } #ntfN.warn { background: var(--warn); } #ntfN.unread { background: var(--accent); }
 .ntfh { color: var(--text-muted); font-size: var(--fs-xs); font-weight: 700; letter-spacing: .08em; }
