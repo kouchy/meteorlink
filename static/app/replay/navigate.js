@@ -5,7 +5,7 @@ import {store} from '../base/theme.js';
 import {mapWin, rDrawImage, rDrawTimeline, rOthers, tlGeo} from './draw.js';
 import {
   GT, gtAdd, gtArm, gtBar, gtDelete, gtEntries, gtHas, gtLabelTrack, gtLoad, gtOf, gtReviewNext, gtSame, gtSave,
-  gtSelect, gtSelectTrack, gtSetFrame, gtStep, gtToggleLink, rActions, rLoadSources, rRows, rSelect, rSrcValue,
+  gtPick, gtSelect, gtSelectTrack, gtSetFrame, gtStep, gtToggleLink, rActions, rLoadSources, rRows, rSelect, rSrcValue,
 } from './groundtruth.js';
 import {rLoadInfo} from './load.js';
 import {keysHelp, LIVE_PIPE, ovHide, rFetch, rLive, rNote, rPause, rPeriod, rRate, rSeek} from './overlays.js';
@@ -75,7 +75,7 @@ function rLead(t) {   // a few frames before the object, or its first ones kept 
 }
 function rJumpMeteor(dir) {   // goes to the next / previous meteor and selects it (its label if it has one)
   const t = rMeteorNext(dir); if (!t) return;
-  if (t.class === undefined) gtSelectTrack(t); else gtSelect(t);
+  gtPick(t);
   rSeek(rLead(t));
 }
 // wheel zoom of the timeline: can be switched off (a trackpad or a touchy wheel zooms it while scrolling the page)

@@ -183,6 +183,12 @@ export function gtSelect(e, seek) {
   GT.sel = e; GT.trk = null; GT.arm = null;
   gtBar(); if (seek && e) rSeek(e.gbeg); else { rDrawTimeline(); rDrawImage(); }
 }
+// The same for who goes to the object right after (rSeek), a label or a detection: the image is not drawn again here. It
+// still shows the frame being left: drawn now, the object left would show there for an instant as one that is not selected.
+export function gtPick(t) {
+  const e = t.class === undefined ? gtOf(t) : t;
+  GT.sel = e || null; GT.trk = e ? null : t; GT.arm = null; gtBar(); rDrawTimeline();
+}
 export function gtSelectTrack(t) {   // a marker of FMDT: its label if it has one, else the verdict buttons
   const e = gtOf(t);
   GT.sel = e || null; GT.trk = e ? null : t; GT.arm = null; gtBar(); rDrawTimeline(); rDrawImage();
@@ -227,7 +233,7 @@ export function gtReviewNext(dir = 1, from = null) {   // the next (dir < 0: pre
   const L = gtToReview(); if (!L.length) { notify('ok', 'Every FMDT meteor of this timeline has a verdict.'); return; }
   const g = from ? from.gbeg : R.g + 5;   // a jump lands 5 frames before the detection
   const t = dir > 0 ? L.find(x => x.gbeg > g) || L[0] : [...L].reverse().find(x => x.gbeg < g) || L[L.length - 1];
-  rPause(); R.follow = false; gtSelectTrack(t); rSeek(t.gbeg - 5);
+  rPause(); R.follow = false; gtPick(t); rSeek(t.gbeg - 5);
 }
 const gtAuto = () => store('gt_auto') === '1';   // after a verdict, straight to the next detection to review
 export async function gtLabelTrack(cls) {   // verdict on a detection: the label takes its time window and its two points

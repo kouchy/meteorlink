@@ -344,6 +344,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- **Viewer: going to another object no more flashes the one being left.** The image still showed the frame being
+  left when the selection changed, and was drawn again at once: the object left appeared for an instant in the
+  colour of its class, before the new frame came.
 - **Viewer on a phone: its introduction is shown when Introductions is on** (⚙). It was always hidden there,
   whatever the setting said.
 - **Viewer on a touch screen: a tap right after a swipe starts the playback.** In full screen, a finger across the

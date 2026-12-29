@@ -1,7 +1,7 @@
 import {$, esc} from '../base/core.js';
 import {FKC, GTC, RCATS, store} from '../base/theme.js';
 import {
-  GT, gtByTip, gtEntries, gtHas, gtName, gtOf, gtPairs, gtSame, gtSelect, gtSelectTrack, gtStats,
+  GT, gtByTip, gtEntries, gtHas, gtName, gtOf, gtPairs, gtPick, gtSame, gtStats,
 } from './groundtruth.js';
 import {rLoadInfo} from './load.js';
 import {rSeek} from './overlays.js';
@@ -133,7 +133,7 @@ export function rList() {
     store('r_sort', JSON.stringify({k: th.dataset.sort, d: sc[0] === th.dataset.sort ? -sd : 1})); rList(); });
   R.rows = rows; R.listAt = null; rListSel();   // listAt: the row last clicked, until the list is built again
   // a click on a row: 5 frames before the object starts, by its ground truth label when it has one, else by FMDT
-  const pick = ({t, c}) => { if (c === 'gt') gtSelect(t); else gtSelectTrack(t); rSeek(Math.max(0, (gtE(t, c) || t).gbeg - 5)); };
+  const pick = ({t, c}) => { gtPick(t); rSeek(Math.max(0, (gtE(t, c) || t).gbeg - 5)); };
   document.querySelectorAll('#r_list tr[data-i]').forEach(r => r.onclick = ev => {
     if (ev.target.closest('a')) return;
     const o = rows[+r.dataset.i], i = r.dataset.i, y0 = r.getBoundingClientRect().top; R.listAt = +i; pick(o);
