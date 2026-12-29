@@ -146,8 +146,8 @@ MeteorLink Campaign on a screen under 700 px wide (a phone):
 | two fingers on the timeline, spread or pinched | zoom in / out, unless **Wheel zoom** is off |
 | two quick taps on the timeline | the whole timeline |
 | one finger on the strip under a zoomed timeline | move the part shown along the night |
-| one finger across the image of the Viewer | to the left: the next meteor; to the right: the one before. In full screen, a tap right after it plays that meteor |
-| a tap on the image in full screen | play, or pause (on an object: select it) |
+| one finger across the image of the Viewer | to the left: the next meteor; to the right: the one before. A tap right after it plays that meteor |
+| a tap on the image | play, or pause (on an object: select it) |
 | a tap on the line above the Start button | the whole line (what the start will do, cut to two lines); another tap cuts it again |
 
 The Viewer has its own layout on a phone. Held upright, the image stays at the top of the screen with the playback

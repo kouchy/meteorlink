@@ -545,7 +545,7 @@ export function init() {
     const tools = () => [$('#r_play').closest('.tgrp'), $('#r_pvgrp'), $('#r_speed').closest('label'), $('#r_live'), $('#r_periodL'), $('#r_fps'), $('#r_fpsPop'),
                          $('#r_imgSetBtn').closest('.setw'), $('#r_camW'), $('#r_drawBtn').closest('.setw'), $('#r_ovhide')].filter(Boolean);
     const pops = () => { imgPop(false); drawPop(false); rRatePop(false); if ($('#r_camPop')) { $('#r_camPop').hidden = true; $('#r_camBtn').classList.remove('primary'); } };
-    const barSet = on => { bar.hidden = !on; tg.textContent = on ? '▾' : '▴ tools'; tg.title = on ? 'Hide the bar of the tools' : 'Show the tools: playback, speed, Image, Draw...'; };
+    const barSet = on => { bar.hidden = !on; tg.textContent = on ? '▾' : '▴ toolbar'; tg.title = on ? 'Hide the toolbar' : 'Show the toolbar: playback, speed, Image, Draw...'; };
     const upd = () => {
       const on = page || fsEl() === box;
       if (on && !back.length) {

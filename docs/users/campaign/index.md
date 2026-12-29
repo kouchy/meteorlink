@@ -120,7 +120,8 @@ sheets.
 | one finger on the timeline of the Viewer | moves in the night |
 | two fingers on the timeline | zoom, unless **Wheel zoom** is off |
 | two quick taps on the timeline | the whole night |
-| one finger across the image of the Viewer | to the left the next meteor, to the right the one before; in full screen, a tap right after it plays that meteor |
+| one finger across the image of the Viewer | to the left the next meteor, to the right the one before; a tap right after it plays that meteor |
+| a tap on the image of the Viewer | play, or pause (on an object: select it) |
 
 Labelling objects in the image still needs a mouse.
 

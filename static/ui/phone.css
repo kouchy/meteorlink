@@ -51,6 +51,8 @@
   main { padding: var(--sp-2) var(--sp-1) var(--sp-2); }
   section.tab { padding: var(--sp-2); border-radius: var(--r-md); }
   .intro { font-size: var(--fs-sm); }
+  .intro .by-mouse { display: none; }   /* (the keys and the wheel: of no use here) */
+  .intro .by-touch { display: inline; }
 
   /* nothing wider than its frame */
   input, select, textarea, button, .btn, img, canvas, video, svg, pre, code, .row > *, label { max-width: 100%; }
@@ -308,6 +310,8 @@
   #tab-replay.active { display: grid; grid-template-columns: minmax(0, 58fr) minmax(0, 42fr); column-gap: var(--sp-2); align-items: start; padding: var(--sp-1); }
   #tab-replay.active > * { grid-column: 2; min-width: 0; }
   #r_view { --one-column: 1; }   /* (read by the page, whatever the tab shown: static/app/replay/panels.js) */
+  .intro .by-mouse { display: none; }
+  .intro .by-touch { display: inline; }
   #tab-replay.active > #r_view { grid-column: 1; grid-row: 1 / span 40; position: sticky; top: 0; z-index: 4;
     height: calc(100dvh - var(--vw-bottom, 0px) - 2px); min-height: 0; }
   #r_srcRow { flex-wrap: nowrap; gap: var(--sp-1); margin: 0 0 var(--sp-2); }

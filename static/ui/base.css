@@ -88,6 +88,7 @@ section.tab > h2:first-child, .intro + h2 { margin-top: var(--sp-2); }
   border-radius: 0 var(--r-sm) var(--r-sm) 0; background: var(--surface-2); color: var(--text-muted); font-size: var(--fs-sm);
   max-width: 110ch; }
 .intro b { color: var(--text); }
+.intro .by-touch { display: none; }   /* an introduction written for a finger: shown on a phone instead of the one for a mouse (phone.css) */
 
 /* ---- buttons ----------------------------------------------------------------------------------------------------- */
 button.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2); height: var(--ctl-h);

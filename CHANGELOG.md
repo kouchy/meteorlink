@@ -202,6 +202,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- **Viewer under a finger: a tap on the image plays or pauses outside the full screen too**, and the tab has an
+  introduction of its own on a phone (the gestures instead of the keys). The button that shows the tools of the full
+  screen is named **toolbar**.
 - **Viewer on a phone: the Source list is a sheet of cards.** The list of the browser wrapped each source as one
   long line. A button of two lines now says the source shown, and opens a sheet with a card per source: its name,
   where and when it was recorded, then what it holds. On a computer the list is unchanged.

@@ -537,10 +537,10 @@ export function init() {
     c.addEventListener('pointerdown', ev => { finger = ev.pointerType === 'touch'; });   // (said before the press the browser makes of a tap)
     // one finger across the image: to the left the next meteor (as a page is turned), to the right the one before. Quick, long enough and
     // mostly sideways (up and down the page scrolls); not while a point of an object waits for its place
-    // A tap that follows such a swipe at once starts the playback of the meteor it went to, in full screen: a browser gives no press
+    // A tap that follows such a swipe at once starts the playback of the meteor it went to: a browser gives no press
     // for a touch that comes so soon after another (it waits to see a gesture of several), so the tap is read here, from the touch
     // itself, and the press of it, should the browser give one after all, is left alone (jumped, tapped: when, ms)
-    const TAP_AFTER = 700, fsFree = () => $('#r_imgBox').classList.contains('fs') && !$('#r_imgBox').querySelector('.pop:not([hidden])');
+    const TAP_AFTER = 700, fsFree = () => !$('#r_imgBox').querySelector('.pop:not([hidden])');   // (no bubble of the image is open: the touch would close it)
     let swipe = null, jumped = -1e9, tapped = -1e9;
     c.addEventListener('touchstart', e => { swipe = e.touches.length === 1 ? {x: e.touches[0].clientX, y: e.touches[0].clientY, t: performance.now()} : null; }, {passive: true});
     c.addEventListener('touchcancel', () => { swipe = null; }, {passive: true});
@@ -590,8 +590,8 @@ export function init() {
         const le = OV.hide || !$('#r_ovgt').checked ? null : best(gtEntries()), lt = !OV.hide && $('#r_tracks').checked ? best([...rDetected(), ...rExpected()]) : null;
         if (le && (!lt || le[0] <= lt[0] || gtOf(lt[1]) === le[1])) gtSelect(le[1]);
         else if (lt) { gtSelectTrack(lt[1]); rDrawTimeline(); rDrawImage(); }
-        // a finger on the image in full screen, on no object: play, or pause (the bar of the tools may be hidden)
-        else if (finger && $('#r_imgBox').classList.contains('fs') && !$('#r_imgBox').querySelector('.pop:not([hidden])')) $('#r_play').click();   // (not the touch that closes a bubble)
+        // a finger on the image, on no object: play, or pause (in full screen the toolbar may be hidden)
+        else if (finger && !$('#r_imgBox').querySelector('.pop:not([hidden])')) $('#r_play').click();   // (not the touch that closes a bubble)
         return;
       }
       if (e && GT.arm) {
