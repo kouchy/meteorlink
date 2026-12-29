@@ -196,7 +196,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
   connected. The full screen of the page is a line of the settings (⚙), on a phone too where the browser allows it.
   On a phone the clock shows the hour without the date.
 - **Viewer on a phone: the rows of the list of objects are lower**, so that more of them fit on the screen; the list
-  is titled *Objects list*. The four blocks of the page are the same distance apart.
+  is titled *Objects list*. The four blocks of the page are the same distance apart,
+  and the bubble of **Stats ▾** is as wide as the others.
 - **Logs: the states of the services shown are in a menu, Show**, as the lists of the Viewer, in place of a row of
   boxes above the table. Its button is in the top right corner of the section.
 - **Logs on a phone: the table of the services and the log scroll sideways.** The services were shown as cards and

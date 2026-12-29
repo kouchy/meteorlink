@@ -33,7 +33,7 @@
   /* the bubbles of the page (menus of a toolbar, details of a tile): a sheet above the tabs, the width of the screen */
   main .pop { position: fixed !important; left: var(--sp-2) !important; right: var(--sp-2) !important; top: auto !important;
     bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + var(--sp-2)) !important; width: auto !important; height: auto !important;
-    min-width: 0 !important; min-height: 0 !important; max-width: none; max-height: 70dvh !important; overflow: auto; resize: none; white-space: normal;
+    min-width: 0 !important; min-height: 0 !important; max-width: none !important; max-height: 70dvh !important; overflow: auto; resize: none; white-space: normal;
     box-sizing: border-box; z-index: 40; background: linear-gradient(var(--surface-pop), var(--surface-pop)), var(--page); }
 
   /* ---- tabs: a bar at the bottom, under the thumb ------------------------------------------------------------ */
