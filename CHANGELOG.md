@@ -8,6 +8,11 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **Monitor: Buffer left.** A night that keeps the meteors only and does not reach its end (stopped by hand, a
+  driver that failed, the machine shut down) keeps what is left of its buffer. Monitor now lists these nights, the
+  one shown and the last 20 of before, each with **Remove what is left**: the keeper writes the last events, then
+  removes the images that hold nothing to keep, with the widest margin the night was followed with. Refused in a
+  folder that is read only, and while the night records or its camera driver may still run.
 - **Viewer: the tools in full screen.** With the image in full screen (**⛶**), the playback (previous and next
   meteor, step, play, speed, refresh) and the display (**Image**, **Draw**, **Hide**) are on one line at the bottom
   of the image, which a button hides. A phone that cannot put an element in full screen shows the image over the
@@ -299,6 +304,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- **On a phone, a part that folds** (*How to read the sources*, *Advanced settings*...) had lost the triangle that
+  says so.
+- **Viewer in full screen**: Play and Pause have one width, the line of the tools no longer moves.
 - **On a phone, the bubbles with a table no longer jump**: the timings of an image (the *fps* button of the
   Viewer) and what the USB devices may ask (*Power*, Monitor) were shown as cards, one cell per line, and went back
   and forth between two shapes each time they were written again. They are tables again. The tables of the page

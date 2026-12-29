@@ -3273,7 +3273,7 @@ POST_ROUTES = {
     "/api/storage/folder": stor_folder, "/api/storage/browse": stor_browse, "/api/storage/mkdir": stor_mkdir,
     "/api/storage/timezone": stor_timezone,
     "/api/fmdt/preset": save_preset, "/api/fmdt/preset/delete": delete_preset, "/api/fmdt/apply": apply_fmdt_live,
-    "/api/fmdt/pause": fmdt_pause, "/api/fmdt/retry": lambda w, now, p: (200, {"ok": True}), "/api/night/end": set_night_end,
+    "/api/fmdt/pause": fmdt_pause, "/api/fmdt/retry": lambda w, now, p: (200, {"ok": True}), "/api/keeper/drain": lambda w, now, p: (200, {"ok": True, "unit": None}), "/api/night/end": set_night_end,
     "/api/gt/save": gt_save, "/api/gt/delete": gt_delete, "/api/gt/undo": lambda w, now, p: gt_step(w, now, p, False),
     "/api/gt/redo": lambda w, now, p: gt_step(w, now, p, True), "/api/gt/proposal": gt_proposal,
     "/api/machine/indexer": indexer_set, "/api/machine/indexer/flush": indexer_flush, "/api/machine/bt/scan": bt_scan,

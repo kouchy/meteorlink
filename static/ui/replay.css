@@ -381,7 +381,7 @@ button.btn.primary.kflash { background: var(--accent); border-color: var(--accen
 #r_fsBar .btn, #r_fsBar select { height: var(--ctl-h-sm) !important; min-height: 0 !important; font-size: var(--fs-sm); }
 #r_fsBar > label { flex-direction: row; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); color: #b8c0d0; }   /* (on the dark bar, whatever the theme) */
 #r_fsBar .tgrp { padding: 1px; }
-#r_fsBar .tgrp #r_play { min-width: 0; padding: 0 var(--sp-3); margin: 0; }
+#r_fsBar .tgrp #r_play { flex: none !important; width: 5.8rem; min-width: 5.8rem; padding: 0; margin: 0; justify-content: center; text-align: center; }   /* (Play and Pause: one width, the bar does not move) */
 #r_imgBox:not(.fs) #r_fsBar { display: none; }
 /* (over the header and the tabs of the page, under its dialogs: the view is a layer of its own on a phone) */
 #r_view:has(#r_imgBox.fspage) { z-index: 45 !important; }

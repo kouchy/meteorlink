@@ -1407,6 +1407,18 @@ class Runner:
                 "off": self.keeper_off}
 
     def end_keeper(self, out, quick, drain=False):
+        """_end_keeper(), then the night that kept its buffer is noted for Monitor, which offers to remove it once
+        this night is no more the one shown (after the last turn is handed over: the note may ask a disk)."""
+        self.buffer_kept = None
+        self._end_keeper(out, quick, drain)
+        if self.buffer_kept:
+            try:   # (never in the way of the end of the night)
+                from meteorlink.campaign import keepleft
+                keepleft.note(self.buffer_kept, self.state_dir, prune=False)
+            except Exception:   # noqa: BLE001
+                pass
+
+    def _end_keeper(self, out, quick, drain=False):
         """At the end of the launch. The runner never waits for the keeper (the status of the night, and a night that
         is tried again, do not wait): the keeper of the launch is stopped (what it wrote is whole), and its last turn,
         which writes the events the end of the launch settled, is handed to a process that outlives this one (a
@@ -1436,8 +1448,9 @@ class Runner:
                     cmd += ["--mode", launches.METEORS, "--drain"]
                     self.say("(II) keeper: the night reached its end: its last turn also removes what is left of the buffer")
                 else:
-                    self.say("(WW) keeper: the night did not reach its end: what is left of the buffer is kept. To remove it "
-                             "by hand: %s --mode %s --drain" % (by_hand, launches.METEORS))
+                    self.say("(WW) keeper: the night did not reach its end: what is left of the buffer is kept. To remove it: "
+                             "Monitor, or by hand: %s --mode %s --drain" % (by_hand, launches.METEORS))
+                    self.buffer_kept = out
             self.keeper_off = "the launch is over"
             self.save(keeper=self.keeper_state())
             if quick:

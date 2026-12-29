@@ -417,7 +417,7 @@ same for the launches before it in that folder (also those a witness ended well:
 buffer, and the night tried again reached its end), each only when its own record says `meteors`, it is over, and
 with the margin, the hole and the buffer its own keepers were started with (the `started` lines of the journal; of several, the
 widest margin and the shortest hole; none: a witness). After any other end (a stop by hand, a driver that failed, a shutdown) the last turn is a witness: the
-buffer stays, and the log gives the command that empties it, with the margin of the night. The log of the runner says the mode in capitals, and
+buffer stays, and the log gives the command that empties it, with the margin of the night; the runner notes the night (`campaign/keepleft.py`, `keep_left.json` in the state folder, the last 20), and Monitor lists the nights noted and shown that still hold a buffer (`keep_left` of `/api/status`), each with a button that runs that command (`POST /api/keeper/drain`: only a night listed, never one that records nor one in a folder that is read only; the margin, the hole and the buffer are read from the journal of the keepers, `keeper.journal_facts`). The log of the runner says the mode in capitals, and
 the Keeper tile of Monitor shows **REMOVES**. The bench of the keeper and the bench of nights (`--keeper-removes`, which asks it as Start does)
 play it. In that mode a segment that could go has its file of images removed, and only that file: its `.csv`
 stays, and the register (`removed.py`, `events/removed.jsonl`) is given its line first, so that the reader of a

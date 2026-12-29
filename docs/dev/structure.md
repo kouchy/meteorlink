@@ -26,6 +26,7 @@ meteorlink/               the Python package
   campaign/               drives a night: drivers, night runner, FMDT, checks, status
     keepkey.py            the trial key of the keeper: a night recorded in full with a witness keeper
     keepmode.py           Keep = Meteors only, as Start asks it: its settings, when it is refused
+    keepleft.py           the buffer a night of that mode kept when it did not reach its end: the list, its removal
   machine/                the computer: network, audio, time source, processor, power
   catalog/                MeteorLink Catalog: index, site, accounts, proposals, runner
 static/                   the browser side, served as it is (no build step)

@@ -84,6 +84,9 @@
   input[type=checkbox], input[type=radio] { width: 1.35rem; height: 1.35rem; }
   label.cb { min-height: var(--ctl-h-sm); align-items: center; }
   summary { min-height: var(--ctl-h-sm); display: flex; align-items: center; }
+  /* (a summary laid out as a line loses the triangle of the browser: drawn here) */
+  summary::before { content: '▸'; flex: none; width: 1.1em; }
+  details[open] > summary::before { content: '▾'; }
   .tb .btn, .tb select, .tb input[type=number], .subnav .btn, .btn.sm { height: var(--ctl-h-sm); min-height: var(--ctl-h-sm); }
 
   /* ---- Monitor: two tiles per line ---------------------------------------------------------------------------- */

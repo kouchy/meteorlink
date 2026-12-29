@@ -714,6 +714,12 @@ def build_status():
     except Exception as e:
         print("schedules: %s: %s" % (type(e).__name__, e), flush=True)
         r["schedules"] = []
+    try:   # the nights that kept the meteors only, did not reach their end and still hold their buffer
+        from meteorlink.campaign import keepleft
+        r["keep_left"] = keepleft.listing([b["night"].get("out") for b in blocks], [b["night"].get("out") for b in rec])
+    except Exception as e:   # noqa: BLE001
+        print("keep_left: %s: %s" % (type(e).__name__, e), flush=True)
+        r["keep_left"] = []
     r["alerts"] = alerts
     return r
 

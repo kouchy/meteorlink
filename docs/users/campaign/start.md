@@ -182,9 +182,9 @@ a longer one keeps its raw segments whole, and Monitor tells it.
 
 When the night **reaches its end**, what is left of the buffer is emptied in the same way, a few minutes after the
 end. A night that ends otherwise (stopped by hand, a camera that failed, the machine shut down) **keeps its
-buffer**: the log of the night gives the command that empties it (not after a power cut, where nothing could be
-written), and a night started again in the same folder that
-reaches its end empties it too.
+buffer**. Monitor then lists it under **Buffer left**, with the button **Remove what is left**
+([Watch the night](watch.md)); the log of the night also gives the command that empties it (not after a power cut,
+where nothing could be written), and a night started again in the same folder that reaches its end empties it too.
 
 The mode is refused, and the line beside the button says why, when:
 

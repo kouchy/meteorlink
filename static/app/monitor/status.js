@@ -1,4 +1,4 @@
-import {$, api, CLK, esc, fmtDur, notify, num, PHASE, placePop, renderAlerts, setPHASE, setST, ST} from '../base/core.js';
+import {$, api, ask, busy, CLK, esc, fmtDur, notify, num, PHASE, placePop, renderAlerts, setPHASE, setST, ST} from '../base/core.js';
 import {renderSchedules} from '../schedule.js';
 import {refreshS} from '../base/refresh.js';
 import {PAL, tok, US} from '../base/theme.js';
@@ -92,6 +92,27 @@ export function drawCharts(s) {
 }
 // ---------------- the camera Monitor shows: one block of the status per camera (its night runner) ----------------
 export const MON = {rid: null, raw: null, phases: {}};   // rid: the runner shown ('' the runner of before)
+// The nights that kept the meteors only and did not reach their end: what is left of their buffer, and the button
+// that has the keeper remove it (drawn again only when it changed: a button being pressed is not replaced).
+let KL = '';
+function keepLeft(L) {
+  const sig = JSON.stringify(L);
+  $('#keepLeft').hidden = !L.length;
+  if (sig === KL) return;
+  KL = sig;
+  $('#keepLeftRows').innerHTML = L.map((x, i) => `<tr><td class="mono" style="overflow-wrap:anywhere">${esc(x.out)}</td>
+    <td>${x.segments} segment${x.segments === 1 ? '' : 's'} with images</td>
+    <td>${x.busy ? '<span class="muted">the keeper works…</span>' : x.read_only ? `<span class="muted" title="${esc(x.read_only)}">read only</span>`
+      : `<button class="btn" type="button" data-op data-kl="${i}">${x.why ? 'Try again' : 'Remove what is left'}</button>`}${x.why && !x.busy ? `<div class="note">not done: ${esc(x.why)}</div>` : ''}</td></tr>`).join('');
+  $('#keepLeftRows').querySelectorAll('[data-kl]').forEach(b => { b.onclick = () => busy(b, async () => {
+    const x = L[+b.dataset.kl];
+    if (!await ask({title: 'Remove what is left of the buffer?', yes: 'Remove', danger: true,
+      html: `<span class="mono">${esc(x.out)}</span><br>The keeper writes the last events of this night, then <b>removes the images</b> of the segments that hold nothing to keep (${x.segments} segment${x.segments === 1 ? '' : 's'} still hold images). The meteors with their margin, the labels and what FMDT did not look at are kept, so some segments may stay. This cannot be undone.`})) return;
+    const r = await api('/api/keeper/drain', {out: x.out});
+    if (r.error) notify('error', 'Not removed: ' + r.error); else notify('ok', 'The keeper works: this line goes when it is done');
+    KL = ''; setTimeout(poll, 2000);
+  }); });
+}
 const BLOCK = ['night', 'acq', 'fmdt', 'meteors', 'summary', 'paths', 'console_tail', 'disk', 'black', 'phase', 'camera_usb', 'keeper'];
 export const camRid = b => (b && b.runner) || '';
 export function pickCamera(raw) {   // the status with the block of the camera shown at the top (what every tab reads)
@@ -271,6 +292,7 @@ export function render(s) {
     $('#kevents').innerHTML = (K.events || []).length ? K.events.map(n => `<tr><td class="mono">${esc(n)}</td></tr>`).join('')
       : '<tr><td class="muted">no event yet</td></tr>';
   }
+  keepLeft(s.keep_left || []);
   const tg = (name, T) => T.length ? `<div class="tgroup"><div class="tgk">${name}</div><div class="grid">${T.join('')}</div></div>` : '';
   const onUsb = document.activeElement && document.activeElement.id === 'usbBtn';
   $('#tiles').innerHTML = tg('Acquisition', tA) + tg('Detection', tD) + tg('Machine', tM);

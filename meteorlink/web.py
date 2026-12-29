@@ -24,7 +24,7 @@ from meteorlink import roles
 from meteorlink.campaign.camera import configure_camera, set_camera_name, start_preview, stop_preview
 from meteorlink.campaign.checks import check_clock, preflight
 from meteorlink.core import CFG, HERE, STATE_DIR
-from meteorlink.campaign import campresets, checks, disks, drivers, nightctl, presets, schedule, site
+from meteorlink.campaign import campresets, checks, disks, drivers, keepleft, nightctl, presets, schedule, site
 from meteorlink.campaign.fmdt import apply_fmdt_live, fmdt_pause, fmdt_retry
 from meteorlink.campaign.live import black_measure, compress_estimate, live_frame
 from meteorlink.campaign.launch import defaults, set_night_end, start_night, stop_night
@@ -552,7 +552,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/storage/browse": disks.browse, "/api/storage/timezone": disks.set_time_zone, "/api/storage/mkdir": disks.make_dir,
                   "/api/fmdt/preset": presets.save, "/api/fmdt/preset/delete": presets.delete,
                   "/api/camera/preset": campresets.save, "/api/camera/preset/delete": campresets.delete, "/api/fmdt/apply": apply_fmdt_live,
-                  "/api/fmdt/pause": fmdt_pause, "/api/fmdt/retry": fmdt_retry, "/api/night/end": set_night_end,
+                  "/api/fmdt/pause": fmdt_pause, "/api/fmdt/retry": fmdt_retry, "/api/keeper/drain": keepleft.drain, "/api/night/end": set_night_end,
                   "/api/gt/save": gt_save, "/api/gt/delete": gt_delete, "/api/gt/undo": gt_undo, "/api/gt/redo": gt_redo, "/api/gt/proposal": gt_proposal, "/api/preview/stop": lambda p: stop_preview(camera=p.get("camera") or None),
                   "/api/machine/indexer": machine.indexer_set, "/api/machine/indexer/flush": machine.indexer_flush,
                   "/api/machine/bt/scan": machine.bt_scan, "/api/machine/bt": machine.bt_action,

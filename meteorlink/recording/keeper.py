@@ -992,6 +992,35 @@ class Keeper:
         return out
 
 
+def journal_facts(ev):
+    """What the journal of the keepers of a night says of its launches: (done, drained, own), each by launch number.
+    done: its LAST "ended" line says ok, over, nothing missing, nothing unread and no why. drained: that last keeper
+    also removed what was left of the buffer (--mode meteors --drain). own: [margin_s, hole_s, buffer_s] its own
+    keepers were started with; of several, what keeps the most: the widest margin and buffer, the SHORTEST hole (a
+    longer hole than that keeps its segments whole; a keeper run by hand since, with other values, takes nothing
+    away). OSError when the journal cannot be read."""
+    done, drained, cur, own = {}, {}, {}, {}
+    with open(os.path.join(ev, JOURNAL), "rb") as f:
+        for line in f:
+            try:
+                x = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(x, dict) or type(x.get("launch")) is not int:
+                continue
+            if x.get("keeper") == "started":
+                cur[x["launch"]] = x.get("mode") == "meteors" and x.get("drain") is True
+                v = [x.get(y) for y in ("margin_s", "hole_s", "buffer_s")]
+                if not x.get("after") and all(type(y) in (int, float) and 0 <= y < 1e7 for y in v):
+                    was = own.get(x["launch"])
+                    own[x["launch"]] = [max(was[0], v[0]), min(was[1], v[1]), max(was[2], v[2])] if was else v
+            elif x.get("keeper") == "ended":
+                done[x["launch"]] = bool(x.get("ok") and x.get("over") and not x.get("why") and not x.get("missing")
+                                         and not x.get("unread"))
+                drained[x["launch"]] = done[x["launch"]] and bool(cur.get(x["launch"]))
+    return done, drained, own
+
+
 def main(argv=None):
     """The program: tools/keeper.py calls it, once the folders that are read only on this machine are known."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1093,28 +1122,8 @@ def main(argv=None):
         "meteors", and only with the margin, the hole and the buffer its own keepers were started with (the journal
         says them; of several, the widest margin and the shortest hole; not found: a witness). Those are done again even when a witness ended them well: a launch whose
         driver failed kept its buffer, and the night that was tried again reached its end."""
-        done, drained, cur, own = {}, {}, {}, {}
         try:
-            with open(os.path.join(k.ev, JOURNAL), "rb") as f:
-                for line in f:
-                    try:
-                        x = json.loads(line)
-                    except ValueError:
-                        continue
-                    if not isinstance(x, dict) or type(x.get("launch")) is not int:
-                        continue
-                    if x.get("keeper") == "started":
-                        cur[x["launch"]] = x.get("mode") == "meteors" and x.get("drain") is True
-                        v = [x.get(y) for y in ("margin_s", "hole_s", "buffer_s")]
-                        if not x.get("after") and all(type(y) in (int, float) and 0 <= y < 1e7 for y in v):
-                            was = own.get(x["launch"])   # (what keeps the most of all it was followed with: the widest margin
-                            # and buffer, the SHORTEST hole: a longer hole than that keeps its segments whole. A keeper run by
-                            # hand since, with other values, takes nothing away)
-                            own[x["launch"]] = [max(was[0], v[0]), min(was[1], v[1]), max(was[2], v[2])] if was else v
-                    elif x.get("keeper") == "ended":
-                        done[x["launch"]] = bool(x.get("ok") and x.get("over") and not x.get("why") and not x.get("missing")
-                                                 and not x.get("unread"))
-                        drained[x["launch"]] = done[x["launch"]] and bool(cur.get(x["launch"]))
+            done, drained, own = journal_facts(k.ev)
             k.told.refresh()
             rec_mode = {e["n"]: (e.get("record") or {}).get("mode") for e in k.told.list}
             todo = [e["n"] for e in k.told.list if e["n"] < a.launch and e.get("proven")

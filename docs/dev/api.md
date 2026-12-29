@@ -98,6 +98,7 @@ asks (0.5 s at least) for as long as it goes on asking (`SysMonitor`, see
 |---|---|
 | `cameras` | a block per camera Monitor shows: `runner`, `name`, `night`, `acq`, `fmdt`, `meteors`, `disk`... The keys of the first one (the one that records, else the newest) are also at the top |
 | `recording` | how many cameras record |
+| `keep_left` | the nights that kept the meteors only and still hold what was left of their buffer (the nights shown, and the last 20 noted in `keep_left.json`): `[{out, launch, segments, why, busy, read_only}]`; `why`: what the last keeper asked to remove it said when it could not; see `POST /api/keeper/drain` |
 | `schedules` | the scheduled nights, a block per camera that has a schedule, as `GET /api/schedule` gives them (the last 14 evenings of `history`) |
 | `alerts` | `[{"level", "msg", "key"}]`; `key` stays the same while the numbers of the message change |
 | `sys` | the machine: `cpu_pct`, `cpu_max_pct`, `cpu_max_core`, `cpu_window_s`, `iowait_pct` (means of the last 10 s), `load`, `temp_c`, `speed`, `power`, the memory; `history`, its curves; `power_hour`, the power of the last hour (`t0`, `step` in seconds, `watts`: one mean per step up to now, `null` for a step without a measure), `null` when nothing measured it in that hour |
@@ -181,6 +182,7 @@ What is checked, and where: [Inside Campaign](campaign-internals.md#what-a-start
 | `POST /api/fmdt/apply` | `runner`, `values`, `opts`, `preset` | new values for FMDT during the night: FMDT alone restarts |
 | `POST /api/fmdt/pause` | `runner`, `paused` | stop FMDT, or start it again; the recording goes on |
 | `POST /api/fmdt/retry` | `runner` | try FMDT again after it was given up |
+| `POST /api/keeper/drain` | `out` | remove what is left of the buffer of a night that kept the meteors only and did not reach its end (one of `keep_left` of `/api/status`); 409 when it records, its camera driver may still run, a keeper works in it, it is read only, or it has nothing left |
 
 ## The Viewer and the ground truth
 

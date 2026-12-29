@@ -157,6 +157,14 @@ home, to change before a night in the field. These ask you to act:
   segments went, and how far behind the camera it is. An alert says so when nothing is removed although it was asked
   (the keeper stopped, a condition of the mode that no longer holds): the night is then recorded in full, and the
   disk fills at the rate of the camera. With this mode the hours left on the disk are an estimate.
+- **Buffer left**, when a night that keeps the meteors only did not reach its end (stopped by hand, a camera that
+  failed, the machine shut down): such a night keeps what was left of its buffer. Each night in that case is listed
+  with how many segments still hold their images: the one shown, and the last 20 of before that Campaign saw end
+  that way. **Remove what is left** (operator) has the keeper write the last events of the night, then remove the
+  images that hold nothing to keep, with the widest margin the night was followed with. The meteors, the labels and
+  what FMDT did not look at stay, so some segments may keep their images. The line goes when the keeper has ended;
+  when it says it could not finish, the line says why and offers **Try again**. Nothing is removed from a folder that is
+  read only, nor while the camera driver of that night may still run.
 
 ## Scheduled nights
 
