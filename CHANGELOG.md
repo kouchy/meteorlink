@@ -8,6 +8,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **Monitor, once a night of meteors only is over: what the last turn of its keeper left.** The tile of the keeper
+  says *done* and how many segments had their images removed, or that the buffer is kept, and warns of images not
+  written, of segments not read or not removed.
 - **Logs, systemd services: the programs of a night, one by one.** FMDT, the camera driver and the keeper are not
   services of their own; the line of a night that runs now unfolds (a triangle before its name) into a line per
   program, with how long it has run, its CPU and its memory. The works of the end of a night (last pass of the
@@ -195,6 +198,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- **Header: the `?` button is a line of the settings** (the gear, *Introductions*: show or hide), on a phone too,
+  where it was not shown.
 - **Viewer on a touch screen: a finger across the image goes to the next meteor (to the left) or to the one before
   (to the right).**
 - **Viewer in full screen on a phone: a finger on the image plays, or pauses.** On an object drawn over the image
@@ -326,6 +331,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- **Monitor, buffer left by a night of meteors only: a removal that was refused a segment** (its labels changed
+  during the turn), or that was stopped before it removed everything, was told as done, and the line left Monitor
+  while images were still there. The line now stays and says why.
 - **On a phone, a part that folds** (*How to read the sources*, *Advanced settings*...) had lost the triangle that
   says so.
 - **Viewer in full screen**: Play and Pause have one width, the line of the tools no longer moves.

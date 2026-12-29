@@ -27,11 +27,11 @@ export function tabFromHash() {
 let palTheme, palScale;   // set in init()
 // ---------------- introductions of the tabs ----------------
 // The few lines at the top of a tab that say what it is for (in the Viewer: how to use it). Shown by default,
-// hidden with the ? button of the header, next to the notifications: one state for the whole application, kept in
-// localStorage ui_intro. The button is lit while they are shown.
+// hidden with a line of the settings (the gear of the header): one state for the whole application, kept in
+// localStorage ui_intro. The button says what a click does, and is lit while they are shown.
 function introSet(on) {
   document.documentElement.classList.toggle('no-intro', !on); store('ui_intro', on ? '1' : '0');
-  $('#introBtn').classList.toggle('primary', on); $('#introBtn').setAttribute('aria-pressed', on);
+  $('#introBtn').classList.toggle('primary', on); $('#introBtn').setAttribute('aria-pressed', on); $('#introBtn').textContent = on ? 'hide' : 'show';
 }
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.

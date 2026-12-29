@@ -39,7 +39,6 @@
   <span class="clock" id="elapsed"></span>
   <span class="spacer"></span>
   <button class="btn danger" id="stopBtn" data-op style="display:none"><ui-icon name="circle-stop"></ui-icon>Stop night</button>
-  <button class="btn hicon" id="introBtn" type="button" title="Show / hide the introduction at the top of every tab">?</button>
   <span class="setw" id="ntfW">
     <button class="btn hicon" id="ntfBtn" type="button" title="Notifications: the last messages and the alerts that appeared / were resolved" aria-haspopup="true"><ui-icon name="bell"></ui-icon><span id="ntfN" hidden></span></button>
     <div id="ntfPop" class="pop" hidden>
@@ -55,7 +54,7 @@
     <div id="rolePop" class="pop rolepop" hidden></div>
   </span>
   <span class="setw">
-    <button class="btn hicon" id="setBtn" type="button" title="Settings: theme, interface size, brightness, night vision, refresh period, sounds" aria-haspopup="true"><ui-icon name="settings"></ui-icon></button>
+    <button class="btn hicon" id="setBtn" type="button" title="Settings: theme, interface size, full screen, introductions, brightness, night vision, refresh period, sounds" aria-haspopup="true"><ui-icon name="settings"></ui-icon></button>
     <div id="setPop" class="pop" hidden style="min-width:24rem">
       <div class="setgrp">
         <span class="t">Appearance</span>
@@ -66,6 +65,8 @@
           <button class="btn hicon" type="button" data-ui-scale-reset title="Back to 100 %" style="height:var(--ctl-h-sm);width:var(--ctl-h-sm);min-width:0"><ui-icon name="rotate-ccw" size="sm"></ui-icon></button></div>
         <div class="setrow" id="fsRow" title="The page over the whole screen, without the bars of the browser (Esc, or this button again, to leave)"><span class="l"><ui-icon name="maximize"></ui-icon>Full screen</span>
           <button class="btn" id="fsBtn" type="button" style="height:var(--ctl-h-sm)"></button></div>
+        <div class="setrow" title="The few lines at the top of every tab that say what it is for"><span class="l"><ui-icon name="circle-help"></ui-icon>Introductions</span>
+          <button class="btn" id="introBtn" type="button" style="height:var(--ctl-h-sm)"></button></div>
       </div>
       <div class="setgrp">
         <span class="t">Data</span>

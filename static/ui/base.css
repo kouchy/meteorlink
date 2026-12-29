@@ -314,9 +314,8 @@ header > #elapsed { flex-shrink: 1; color: var(--text); }
 /* a bubble opened from a toolbar keeps the text of a bubble, not of the toolbar */
 .tb .pop label.cb { color: var(--text); font-size: var(--fs-md); gap: var(--sp-2); }
 
-/* introductions of the tabs, hidden with the ? button of the header (introSet) */
+/* introductions of the tabs, hidden with a line of the settings (introSet) */
 .no-intro section.tab > .intro { display: none; }
-#introBtn { font-size: var(--fs-md); font-weight: 700; }
 
 /* ---- date and time picker: a typed field, a calendar button, a bubble drawn by the page (it follows the theme and the
    red light, which the calendar of the browser does not) ------------------------------------------------------------ */

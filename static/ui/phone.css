@@ -19,7 +19,7 @@
   header > .spacer { flex: 0 1 0; }
   header .btn.hicon { width: var(--ctl-h-sm); min-width: var(--ctl-h-sm); height: var(--ctl-h-sm); padding: 0; }
   header .btn.hicon.htext { width: auto; padding: 0 var(--sp-2); gap: var(--sp-1); }
-  header #roleTxt, header #introBtn { display: none; }
+  header #roleTxt { display: none; }
   header #pplN::before { display: none !important; }
   header #stopBtn { height: var(--ctl-h-sm); padding: 0 var(--sp-2); font-size: 0; gap: 0; }   /* its icon: the word is in its title */
   header #stopBtn ui-icon { font-size: 1rem; }
