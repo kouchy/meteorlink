@@ -1,11 +1,18 @@
 #!/usr/bin/env python3
 """The keeper of one launch: it writes the events of the launch while it records, and tells what could go.
 
-WITNESS MODE ONLY: NOTHING IS EVER REMOVED BY THIS PROGRAM. The night is recorded in full, as always. The keeper
+WITNESS MODE, the one Campaign starts: NOTHING IS EVER REMOVED. The night is recorded in full, as always. The keeper
 adds the events (events.py) to it, in events/ of the folder of the camera, and writes in events/keeper.jsonl, for
 each segment, whether a night that keeps only its meteors would have removed its images, and if not, why not.
 
     python3 tools/keeper.py CAMERA_FOLDER --launch N [--margin 2] [--hole 30] [--buffer 360] [--every 5] [--once]
+
+MODE "meteors" (--mode meteors; nothing of Campaign starts it yet, the bench of the keeper does): the images of a
+segment that could go ARE REMOVED, and only them: its .csv stays, and the register (removed.py) says the segment
+existed before its file goes (Keeper._take_away says in which order, and what is checked again at that moment).
+Two locks more than the option: the record of the launch must say the mode "meteors" (the night runner writes
+"full"), and once the launch is over nothing more goes without --drain (a night that ended in a way nobody chose
+keeps its buffer until somebody asks).
 
 (tools/keeper.py first learns which folders of this machine are read only; this module alone does not know them.)
 
@@ -23,7 +30,8 @@ records prove which segments that launch wrote. At each turn (Keeper.step):
        once no track still followed and no log still to come can touch it, and never twice;
     4. each closed segment is judged: would its images go? All of these at once: its frames are all decided and
        none is unknown, no track still followed may need them, every frame of it that is to be kept is in an event
-       written and verified, it holds no long hole, the labels of the night could be read, it is a plain file of
+       written and verified, it holds no long hole and none of the frames within the margin of one (nor of frames
+       of which nothing can be told), the labels of the night could be read, it is a plain file of
        recording/, and it left the buffer (the driver recorded `buffer` seconds since its last frame, or the launch
        is over). The answer goes to the journal when it changes.
 
@@ -33,9 +41,11 @@ holds a lock in events/ for as long as it lives (the class alone takes none). It
 is read only.
 
 What a turn costs grows with the launch (the states of its frames are worked out again): fine for a night. Known
-limits, to settle before a keeper removes anything: a label that names no segment is only said, not kept; the
-edges of a long hole and of a run of which nothing can be told have no margin; an event is not verified again
-after the turn that wrote it.
+limits: a label that names no segment is only said, not kept; the edges of a long hole and of a run of which
+nothing can be told keep their margin only as segments that do not go (no event is made of them); the labels are
+read again just before a file goes, but no lock is shared with who saves them: a label saved in that instant on a
+segment that leaves the buffer is not kept; a track FMDT would first call noise or star and a meteor only after the
+segment left the buffer would have lost its first frames (FMDT only goes from meteor to noise).
 
 Standard library only.
 """
@@ -51,7 +61,7 @@ import stat
 import sys
 import time
 
-from meteorlink.recording import events, fmdtlog, host, keep, launches, layout, logz, segz
+from meteorlink.recording import events, fmdtlog, host, keep, launches, layout, logz, removed, segz
 
 VERSION = 1
 JOURNAL = "keeper.jsonl"
@@ -64,7 +74,7 @@ HOPELESS_S = 120.0      # a launch of which nothing can be done: the program end
 ROOM_LEFT = 256 << 20   # an event is written only when the disk keeps that much free after it
 LOCK_WAIT_S = 120       # with --give-up (the last turn handed over): the lock of the keeper before is waited for that long
 END_MARKS = (b"End of the program", b"Tracks statistics")   # what FMDT prints when it ends by itself (tracks.txt)
-ENDED = ("ok", "over", "why", "frames", "kept_frames", "would_remove", "kept_back", "missing", "unread")   # of an "ended" line
+ENDED = ("ok", "over", "why", "frames", "kept_frames", "would_remove", "removed", "kept_back", "missing", "unread", "events_wrong")   # of an "ended" line
 
 
 def iso(t=None):
@@ -206,10 +216,12 @@ class Logs:
 
 
 class _Seg:
-    __slots__ = ("stem", "path", "first", "fis", "sig", "frames", "bytes", "why", "said")
+    __slots__ = ("stem", "path", "first", "fis", "sig", "frames", "bytes", "why", "said", "gone", "refused")
 
     def __init__(self, stem, first):
         self.stem, self.first, self.path, self.fis, self.sig, self.frames, self.bytes = stem, first, None, None, None, 0, 0
+        self.gone = False   # its images were removed, and the register says so (its .csv tells its frames)
+        self.refused = None  # (when, why) its images could not be removed at the last try
         self.why, self.said = None, None   # why: None (confirmed, or not read yet), or why it is left alone for good
 
 
@@ -247,8 +259,13 @@ class Keeper:
 
     stopping = False
 
-    def __init__(self, folder, n, margin_s=2.0, hole_s=30.0, buffer_s=360.0, say=None, boot=None, grace_s=GRACE_S):
+    def __init__(self, folder, n, margin_s=2.0, hole_s=30.0, buffer_s=360.0, say=None, boot=None, grace_s=GRACE_S,
+                 remove=False, drain=False):
         self.folder, self.n, self.margin_s, self.hole_s, self.buffer_s = folder, n, margin_s, hole_s, buffer_s
+        # remove: the images of a segment that could go are removed (only for a launch whose record says the mode
+        # "meteors"); drain: also once the launch is over (without it, what is left when a launch ends is kept)
+        self.remove, self.drain, self.evs = bool(remove), bool(drain), {}   # evs: event -> the Frame_Index it holds
+        self.wrong = set()                  # the events of the launch that do not read back as their sheet says
         self.paths = layout.Paths(folder, layout.LAYOUT)
         self.ev = self.paths.events
         self.say = say or (lambda text: None)
@@ -337,6 +354,24 @@ class Keeper:
                 pass
             except OSError as e:
                 self.once("segment %s cannot be read now (%s): asked again" % (s.stem, e))
+                return
+        if not files:   # removed by a keeper, which wrote it in the register first? Its .csv still tells its frames
+            try:
+                line = removed.read(self.paths.removed).get(s.stem)
+                if line and line["launch"] == self.n and line["first"] == s.first:
+                    rows, marks, sure = events._rows(os.path.join(rec, s.stem + ".csv"), line["frames"], True)
+                    if rows and sure == len(rows) == line["frames"] and marks[0][1] == s.first and marks[-1][1] == line["last"]:
+                        s.fis = array.array("q", (m[1] for m in marks))
+                        s.sig = array.array("L", (keep.row_sig(c[1], c[0], c[4]) for c in (row.split(b",") for row in rows)))
+                        s.frames, s.gone = line["frames"], True
+                        return
+                    s.why = "its images were removed, and its .csv is not the one the register describes"
+                    return
+            except (OSError, events.Unreadable) as e:
+                self.once("segment %s cannot be read now (%s): asked again" % (s.stem, e))
+                return
+            except (events.EventError, ValueError, OverflowError, IndexError) as e:
+                s.why = "its images were removed, and its .csv cannot be read (%s)" % (str(e)[:100] or type(e).__name__)
                 return
         if len(files) != 1:
             s.why = "no file of images" if not files else "two files of images"
@@ -571,7 +606,7 @@ class Keeper:
         out, iv = [], []
         for stem in self.order:
             s = self.segs[stem]
-            if s.fis is None or s.why or s.fis[-1] < a or s.fis[0] > b:
+            if s.fis is None or s.why or s.gone or s.fis[-1] < a or s.fis[0] > b:
                 continue
             i, j = bisect.bisect_left(s.fis, a), bisect.bisect_right(s.fis, b)
             if j > i:
@@ -587,7 +622,7 @@ class Keeper:
         src, iv = self._sources(a, b)
         if not src:
             return False
-        about = {"why": e["why"], "needs": e["needs"][:200], "margin_s": self.margin_s, "mode": "witness", "keeper": VERSION,
+        about = {"why": e["why"], "needs": e["needs"][:200], "margin_s": self.margin_s, "mode": "meteors" if self.remove else "witness", "keeper": VERSION,
                  "whole": bool(final and a == e["first"] and b == e["last"])}
         try:
             self._room(src)
@@ -607,6 +642,7 @@ class Keeper:
             return False
         self.failed.pop(key, None)
         self.have = keep.merge(self.have + iv)
+        self.evs[sheet["event"]] = iv
         self.journal(event=sheet["event"], first=sheet["first"], last=sheet["last"], frames=sheet["frames"], why=e["why"],
                      bytes=sheet["images"]["bytes"])
         self.flush()   # (its line at once: a keeper stopped later in this turn leaves no event without a line)
@@ -627,6 +663,84 @@ class Keeper:
         if free < need + ROOM_LEFT:
             raise events.EventError("no room on the disk for it (%.1f MB to write)" % (need / 1e6))   # (the same words at each try)
 
+    def _take_away(self, s, need, labels):
+        """Removes the images of segment s, which this turn found nothing against. None when they are gone, or why
+        they stay. need: the Frame_Index of the launch that are to be kept; labels: what the labels asked for at this
+        turn. In this order, and the first thing that is not as it must be ends it:
+          1. nothing is written in this folder (read only): nothing is removed there either;
+          2. each event that holds a frame of the segment reads back from the disk as its sheet says, and those events
+             hold every frame of the segment that is to be kept;
+          3. the labels of the night, read again, ask for what they asked;
+          4. the file is the one that was read: a plain file of recording/, of the same size, with its .csv;
+          5. the register says the segment existed (its line and the folders are on the disk);
+          6. the labels did not change meanwhile; then the file of images is removed, and nothing else.
+        A stop between 5 and 6 leaves the file and its line: the file wins, and a later turn does it all again."""
+        mine = [[s.fis[0], s.fis[-1]]]
+        try:
+            for folder in (self.folder, self.paths.recording, self.ev):
+                closed = host.refusal(folder)
+                if closed:
+                    return closed
+            if os.path.islink(self.paths.recording) or os.path.islink(self.ev):
+                return "recording/ or events/ is a link"
+            held = []
+            for name, iv in sorted(self.evs.items()):
+                if keep.both(iv, mine):
+                    events.verify(self.ev, name)
+                    held.extend(iv)
+            if keep.minus(keep.both(need, mine), keep.merge(held)):
+                return "frames to keep that are in no event that reads back"
+            gt = self._gt_sig()
+            self.labels_sig = None
+            if self._labels() != labels or labels[1]:
+                return "the labels of the night changed during the turn"
+            st, csv = os.lstat(s.path), os.path.join(self.paths.recording, s.stem + ".csv")
+            if not stat.S_ISREG(st.st_mode) or os.path.dirname(s.path) != self.paths.recording or st.st_size != s.bytes \
+                    or launches.stem(os.path.basename(s.path)) != s.stem or not stat.S_ISREG(os.lstat(csv).st_mode):
+                return "not the plain file of recording/ that was read"
+            fd = os.open(csv, os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+            line = {"segment": os.path.basename(s.path), "frames": s.frames, "launch": self.n, "first": s.fis[0], "last": s.fis[-1],
+                    "bytes": s.bytes, "t": iso()}
+            said = removed.read(self.paths.removed).get(s.stem) if os.path.exists(self.paths.removed) else None
+            with open(self.paths.removed, "a+b") as f:
+                size = f.seek(0, os.SEEK_END)
+                cut = b""
+                if size:   # (a line a stop cut: ended, so that this one is a line of its own)
+                    f.seek(size - 1)
+                    cut = b"" if f.read(1) == b"\n" else b"\n"
+                if said is None or any(said[x] != line[x] for x in said):   # (a try that failed after its line: not written twice)
+                    f.write(cut + (json.dumps(line) + "\n").encode())
+                    f.flush()
+                os.fsync(f.fileno())
+            events._sync_dir(self.ev)
+            events._sync_dir(self.paths.recording)
+            if removed.read(self.paths.removed).get(s.stem, {}).get("frames") != s.frames:
+                return "its line of the register does not read back"
+            if self._gt_sig() != gt:
+                return "the labels of the night changed during the turn"
+            os.unlink(s.path)
+        except (OSError, events.EventError) as e:
+            return "it could not be removed safely (%s)" % (str(e)[:200] or type(e).__name__)
+        try:
+            events._sync_dir(self.paths.recording)
+        except events.EventError:
+            pass   # (gone all the same; a file that comes back after a power cut wins over its line)
+        self.journal(segment=s.stem, removed=True, frames=s.frames, bytes=s.bytes)
+        self.flush()
+        s.gone, s.path = True, None
+        return None
+
+    def _gt_sig(self):
+        try:
+            st = os.stat(self.paths.gt_file)
+            return (st.st_mtime_ns, st.st_size, st.st_ino)
+        except FileNotFoundError:
+            return None
+
     def _known_events(self):
         """The frames of this launch that are in an event already: the Frame_Index of the .csv of each event of
         events/ that reads back as its sheet says (and what a stop left there is removed: one keeper at a time works
@@ -642,8 +756,10 @@ class Keeper:
                 try:
                     sheet = events.verify(self.ev, name)
                     marks = events._rows(os.path.join(self.ev, name + ".csv"), sheet["frames"], True)[1]
-                    have.extend(keep.ranges([x[1] for x in marks]))
+                    self.evs[name] = keep.ranges([x[1] for x in marks])
+                    have.extend(self.evs[name])
                 except (events.EventError, OSError, ValueError, OverflowError) as e:
+                    self.wrong.add(name)
                     self.journal(event_wrong=name, why=str(e)[:300])
                     self.once("event %s does not read back as its sheet says: %s" % (name, e))
         except events.EventError as e:
@@ -721,7 +837,9 @@ class Keeper:
         alone = [i for i, x in enumerate(self.order) if self.segs[x].why]   # (what they hold is not known either)
         near = {self.order[j] for i in unread + alone for j in (i - 1, i + 1) if 0 <= j < len(self.order)}
         out["unread"] = len(unread)
-        good = [self.segs[x] for x in self.order if self.segs[x].fis is not None and self.segs[x].why is None]
+        good = [self.segs[x] for x in self.order if self.segs[x].fis is not None and self.segs[x].why is None and not self.segs[x].gone]
+        gone = out["removed"] = sum(1 for s in self.segs.values() if s.gone and not s.why)
+        out["events_wrong"] = len(self.wrong)   # (what such an event held of a segment that went is lost: never silent)
         stored = keep.merge([r for s in good for r in keep.ranges(s.fis)])
         out["segments"] = len(self.order)
 
@@ -771,8 +889,8 @@ class Keeper:
         growing = keep.merge([[a - margin, b + margin] for a, b in growing])
 
         # 3. the events
-        labels, labels_problem, held = self._labels()
-        held = keep.merge([[a - margin, b] for a, b in held])
+        labels, labels_problem, held_in = self._labels()
+        held = keep.merge([[a - margin, b] for a, b in held_in])
         needs = [k for r in self.runs.values() for k in r.kept]
         needs += [(a, b, "not analysed", {"hole": [a, b]}) for a, b in settled]
         needs += labels
@@ -799,16 +917,19 @@ class Keeper:
         # 4. each closed segment: would its images go?
         last_fi = max([s.fis[-1] for s in good] + ([block["last_fi"]] if block and block["last_fi"] is not None else []), default=None)
         need_iv = keep.both(keep.merge(wanted), stored)
+        # what was not looked at may hold a meteor that is found later (a second look, a person): its margin stays too
+        unknown = keep.merge([[a - margin, b + margin] for a, b in st[keep.UNKNOWN]])
+        long_m = keep.merge([[a - margin, b + margin] for a, b in long_])
         out["missing"] = keep.count(keep.minus(need_iv, self.have))
         for s in good:
             mine = [[s.fis[0], s.fis[-1]]]
             why = []
-            if keep.both(st[keep.UNKNOWN], mine):
-                why.append("frames of which nothing can be told")
+            if keep.both(unknown, mine):
+                why.append("frames of which nothing can be told, or next to them")
             if keep.both(st[keep.PENDING], mine) or (limit is not None and s.fis[-1] > limit):
                 why.append("frames not decided yet")
-            if keep.both(long_, mine):
-                why.append("a long hole FMDT did not look at")
+            if keep.both(long_m, mine):
+                why.append("a long hole FMDT did not look at, or next to one")
             if keep.both(growing, mine):
                 why.append("a hole that is not whole yet")
             if keep.minus(keep.both(need_iv, mine), self.have):
@@ -826,12 +947,24 @@ class Keeper:
                     why.append("not a plain file of recording/")
             except OSError:
                 why.append("its file of images is not there any more")
+            refused = False
+            if not why and self.remove and rec.get("mode") == launches.METEORS and (self.drain or not over) and not self.stopping:
+                if s.refused and time.monotonic() - s.refused[0] < RETRY_S:
+                    why.append(s.refused[1])   # (tried again later: each try reads its events again)
+                else:
+                    stays = self._take_away(s, need_iv, (labels, labels_problem, held_in))
+                    if stays is None:
+                        out["removed"] += 1
+                        continue
+                    s.refused, refused = (time.monotonic(), stays), True
+                    why.append(stays)
+                    self.once("segment %s is not removed: %s" % (s.stem, stays))
             verdict = tuple(why)
             out["would_remove" if not why else "kept_back"] += 1
-            if verdict != s.said and (not why or over or s.said == ()):
+            if verdict != s.said and (not why or over or refused or s.said == ()):
                 s.said = verdict
                 self.journal(segment=s.stem, would_remove=not why, why_not=list(why), frames=s.frames, bytes=s.bytes)
-        out["kept_back"] += len(self.order) - len(good)
+        out["kept_back"] += len(self.order) - len(good) - gone
         if self.stopping:
             out["stopped"] = True
         out.update(ok=True, frames={k: keep.count(v) for k, v in st.items()}, kept_frames=keep.count(self.have),
@@ -849,6 +982,10 @@ def main(argv=None):
     ap.add_argument("--buffer", type=float, default=360.0, help="seconds of frames the buffer holds (default 360)")
     ap.add_argument("--every", type=float, default=5.0, help="seconds between two turns (default 5)")
     ap.add_argument("--once", action="store_true", help="one turn, then end")
+    ap.add_argument("--mode", choices=("witness", launches.METEORS), default="witness",
+                    help="witness (default): nothing is removed. meteors: the images of the segments that can go are removed, "
+                         "for a launch whose record says that mode")
+    ap.add_argument("--drain", action="store_true", help="mode meteors: also once the launch is over (default: what is left then is kept)")
     ap.add_argument("--boot", help="the boot of the machine, as the night runner notes it (to tell that a driver is over)")
     ap.add_argument("--grace", type=float, default=GRACE_S, help=argparse.SUPPRESS)
     ap.add_argument("--give-up", type=float, default=0, help="end after that many seconds if the launch is still not over (default: never)")
@@ -864,7 +1001,8 @@ def main(argv=None):
                 boot = f.read().strip()
         except OSError:
             pass
-    k = Keeper(os.path.abspath(a.folder), a.launch, a.margin, a.hole, a.buffer, say=say, boot=boot, grace_s=a.grace)
+    rm = a.mode == launches.METEORS
+    k = Keeper(os.path.abspath(a.folder), a.launch, a.margin, a.hole, a.buffer, say=say, boot=boot, grace_s=a.grace, remove=rm, drain=a.drain)
     if not os.path.isdir(k.paths.acquisition):
         say("%s is not the folder of a camera (no %s in it)" % (k.folder, os.path.basename(k.paths.acquisition)))
         return 3
@@ -890,7 +1028,7 @@ def main(argv=None):
     except OSError as e:
         say("another keeper works in %s, or its lock cannot be taken (%s)" % (k.ev, e))
         return 4
-    k.journal(keeper="started", mode="witness", margin_s=a.margin, hole_s=a.hole, buffer_s=a.buffer, version=VERSION)
+    k.journal(keeper="started", mode=a.mode, margin_s=a.margin, hole_s=a.hole, buffer_s=a.buffer, version=VERSION)
     import threading
     asked = threading.Event()
 
@@ -944,8 +1082,8 @@ def main(argv=None):
         for n in todo:
             if Keeper.stopping or (a.give_up and time.monotonic() - t0 > a.give_up):
                 return
-            o = Keeper(k.folder, n, a.margin, a.hole, a.buffer, say=say, boot=boot, grace_s=a.grace)
-            o.journal(keeper="started", mode="witness", margin_s=a.margin, hole_s=a.hole, buffer_s=a.buffer, version=VERSION,
+            o = Keeper(k.folder, n, a.margin, a.hole, a.buffer, say=say, boot=boot, grace_s=a.grace, )   # (a witness: no one named that launch, nothing of it goes)
+            o.journal(keeper="started", mode=a.mode, margin_s=a.margin, hole_s=a.hole, buffer_s=a.buffer, version=VERSION,
                       after=a.launch)
             try:
                 got = o.step()
@@ -964,9 +1102,9 @@ def main(argv=None):
         """The state file: what this turn found, written when it changed and every 30 s. Never in the way."""
         try:
             now = {x: (len(v) if isinstance(v, (list, tuple)) else v) for x, v in got.items()
-                   if x in ("launch", "ok", "over", "why", "hopeless", "events", "segments", "would_remove", "kept_back", "missing",
+                   if x in ("launch", "ok", "over", "why", "hopeless", "events", "segments", "would_remove", "removed", "kept_back", "missing", "events_wrong",
                             "unread", "frames", "kept_frames", "holes_short", "holes_long", "runs")}
-            now.update(mode="witness", pid=os.getpid(), fps=k.fps)
+            now.update(mode=a.mode, pid=os.getpid(), fps=k.fps)
             if now == told[0] and time.monotonic() - told[1] < 30:
                 return
             with host.writing(k.ev):

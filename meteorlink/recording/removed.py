@@ -1,7 +1,7 @@
 """The register of the segments of a night whose images were removed: events/removed.jsonl in the folder of a camera.
 
-Nothing of MeteorLink removes the images of a segment yet. This register is what makes it possible without moving
-anything else: who removes the images of a segment writes here first that the segment existed, and how many frames
+Only the keeper removes the images of a segment (keeper.py, mode "meteors", which nothing of Campaign starts
+yet). This register is what makes it possible without moving anything else: who removes the images of a segment writes here first that the segment existed, and how many frames
 it held; its .csv (the time and the Frame_Index of each frame) stays in recording/. The reader of a night
 (replay.Night) keeps such a segment in its list, at its place, without its images: the number of every other frame
 of the night stays what it was, and a label made on a frame keeps naming that frame. A segment removed without its

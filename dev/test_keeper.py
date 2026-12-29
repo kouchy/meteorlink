@@ -21,7 +21,7 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(1, os.path.dirname(os.path.abspath(__file__)))
-from meteorlink.recording import events, host, keep, keeper, launches, layout, logz, segz  # noqa: E402
+from meteorlink.recording import events, host, keep, keeper, launches, layout, logz, replay, segz  # noqa: E402
 import test_keep as tk  # noqa: E402  (the log of a frame, as FMDT writes it)
 import test_numbers as tn  # noqa: E402
 
@@ -46,7 +46,7 @@ ut = lambda fi: tn.stamp(tn.T0 + fi / FPS)
 class Launch:
     """One launch in the folder of a camera, as the night runner and a driver leave it, built piece by piece."""
 
-    def __init__(self, base, name="night", n=1, packed=True):
+    def __init__(self, base, name="night", n=1, packed=True, mode="full"):
         self.folder = os.path.join(base, name, "East")
         self.p = layout.Paths(self.folder, layout=2)
         for d in (self.p.recording, self.p.acquisition, self.p.runs):
@@ -59,10 +59,10 @@ class Launch:
             json.dump({"width": 8, "height": 4, "frame_bytes": FB + 1, "pixel_format": "Mono12p", "resulting_frame_rate": 50}, f)
         self.n, self.packed, self.base, self.name = n, packed, base, "L%d" % n
         self.log = os.path.join(self.p.acquisition, launches.LOG)
-        self.rec = {"version": 1, "n": n, "launch": self.name, "mode": "full", "boot_id": "boot-1", "t": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(tn.T0 - 0.5)), "mono": 0.0,
+        self.rec = {"version": 1, "n": n, "launch": self.name, "mode": mode, "boot_id": "boot-1", "t": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(tn.T0 - 0.5)), "mono": 0.0,
                     "log_size": 0, "index_size": 0, "fmdt": [], "features": [], "driver": {"sid": 1}}
         launches.write(self.p.acquisition, self.rec, new=True)
-        self.say("(II) night runner: " + launches.start_line(n, self.name, "full") + "driver acquire")
+        self.say("(II) night runner: " + launches.start_line(n, self.name, mode) + "driver acquire")
         with open(self.p.fmdt_index, "w") as f:
             f.write(IDX_HEAD)
         self.w, self.csv, self.frames, self.seen = None, None, 0, {}
@@ -293,10 +293,11 @@ def test_play(base):
           last["frames"] == {"examined": 245 - 50 + 140 - 3, "unexamined": 600 - (245 - 50 + 140 - 3), "pending": 0, "unknown": 0}, last["frames"])
     w = would(L)
     segs = sorted(w)
-    check("the journal says for each segment whether its images would go: those that hold a long hole would not",
-          [w[s] for s in segs] == [True, True, False, True, False, False], w)
+    check("the journal says for each segment whether its images would go: those that hold a long hole would not, nor those "
+          "whose last frames are within the margin of one (a meteor found there later keeps its margin)",
+          [w[s] for s in segs] == [True, False, False, False, False, False], w)
     why = {line["segment"]: line["why_not"] for line in L.journal() if "would_remove" in line}
-    check("... and why", why[segs[2]] == ["a long hole FMDT did not look at"] and why[segs[5]] == ["a long hole FMDT did not look at"], why)
+    check("... and why", all(why[segs[i]] == ["a long hole FMDT did not look at, or next to one"] for i in (1, 2, 3, 5)), why)
     return L
 
 
@@ -379,7 +380,7 @@ def test_left_alone(base):
           t["ok"] and len(left) == 1 and "frame 150" in left[0]["left_alone"] and any("left alone" in x for x in k.said), (left, k.said))
     w = would(L)
     check("... it is said not to go, and neither would the segments next to it (what it holds is not known)",
-          [w[x] for x in sorted(w)] == [False, False, False, True, False, False], w)
+          [w[x] for x in sorted(w)] == [False, False, False, False, False, False], w)
     check("... no event is made of its frames, the others are kept as before (a meteor that goes on in the next segment: that part of it)",
           L.kept() == [[0, 14], [40, 70], [200, 225], [290, 315], [340, 362]], L.kept())
     L = Launch(os.path.join(base, "odd2"))
@@ -561,7 +562,7 @@ def test_review2(base):
     w = would(L)
     check("a .csv that cannot be read now: its segment is not left alone, the turn says it, and the segments next to it would not go",
           (os.geteuid() == 0) or (t["ok"] and t["unread"] == 1 and not [x for x in L.journal() if "left_alone" in x]
-                                  and w["seg_" + ut(0)] is False and w["seg_" + ut(200)] is False and w["seg_" + ut(300)] is True), (t, w))
+                                  and w["seg_" + ut(0)] is False and w["seg_" + ut(200)] is False), (t, w))
     t = k.step()
     check("... read at the next turn: the events are all there", t["unread"] == 0 and L.kept() == KEPT and t["missing"] == 0, (t, L.kept()))
     # the logs of a run cannot be read for a moment: nothing is told of its frames, the turn says it, and it is asked again
@@ -774,6 +775,156 @@ def test_stop_and_earlier(base):
           len([x for x in L.journal() if x.get("launch") == 1 and x.get("keeper") == "started"]) == 1 and "left unfinished" not in r.stderr, r.stderr[-300:])
 
 
+def gone(L):
+    """The segments of the launch whose file of images is not there any more."""
+    have = {os.path.splitext(n)[0] for n in os.listdir(L.p.recording) if not n.endswith(".csv")}
+    return sorted(os.path.splitext(n)[0] for n in os.listdir(L.p.recording) if n.endswith(".csv") and os.path.splitext(n)[0] not in have)
+
+
+def test_remove(base):
+    """Mode "meteors": the images of the segments that can go are removed, and nothing else, under every lock."""
+    from meteorlink.recording import removed
+    # the witness of the same launch: what would go before the launch is over, and in the end
+    W = Launch(os.path.join(base, "rm-w"), mode="meteors")
+    del SNAPS[:]
+    play(W, keeper_of(W))
+    before_over = next(s for name, s, _ in SNAPS if name == "detection given up")
+    in_the_end = {s for s, w in would(W).items() if w}
+    check("(the launch of the test: a segment would go while it records)", 0 < len(before_over) <= len(in_the_end) < 6, (before_over, in_the_end))
+    # the record of the launch says "full": the option alone removes nothing
+    L = Launch(os.path.join(base, "rm-full"))
+    k = keeper_of(L, remove=True, drain=True)
+    play(L, k)
+    check('a launch whose record says "full": NOTHING is removed, whatever the keeper is asked', gone(L) == [] and L.kept() == KEPT and not os.path.exists(L.p.removed))
+    # a launch "meteors": while it records, what left the buffer and is settled goes; once over, nothing more
+    L = Launch(os.path.join(base, "rm"), mode="meteors")
+    k = keeper_of(L, remove=True)
+    turns = play(L, k)
+    t = turns[-1][1]
+    reg = removed.read(L.p.removed)
+    check("a launch \"meteors\": the segments that would go while it records are removed, the same ones the witness names",
+          set(gone(L)) == before_over and t["ok"] and t["removed"] == len(before_over) and not t["missing"], (gone(L), before_over, t, k.said))
+    check("... the events are the ones of a night kept whole, and each reads back", L.kept() == KEPT
+          and all(events.verify(L.p.events, n, deep=True) for n in events.names(L.p.events)), L.kept())
+    check("... each segment that went is in the register, written with what it held; its .csv stays; nothing else of recording/ changed",
+          sorted(reg) == gone(L) and all(reg[s]["frames"] == SEG and reg[s]["launch"] == 1 and reg[s]["last"] - reg[s]["first"] == SEG - 1 for s in reg)
+          and {n: h for n, h in L.images().items()} == {n: h for n, h in W.images().items() if os.path.splitext(n)[0] not in reg or n.endswith(".csv")}, reg)
+    check("... once the launch is over nothing more goes without being asked: the rest of the buffer is kept, and said as what would go",
+          t["over"] and t["would_remove"] == len(in_the_end) - len(before_over), t)
+    night = replay.Night(L.folder)
+    night.look(0)
+    check("... the reader of the night keeps every frame at its number: the ones that went are 'not kept'", night.total == 600, night.total)
+    # a keeper that starts again knows what went (its .csv and the register), and writes nothing again
+    k = keeper_of(L)
+    t2 = k.step()
+    check("a keeper that starts again counts what went as gone, not as left alone, and writes no event again",
+          t2["ok"] and t2["removed"] == len(before_over) and t2["events"] == 0 and not t2["missing"] and t2["kept_back"] == t["kept_back"] and not k.said, (t2, k.said))
+    # a buffer the launch never fills: nothing goes while it records, nor once it is over; asked to drain, it goes
+    L = Launch(os.path.join(base, "rm-late"), mode="meteors")
+    k = keeper_of(L, remove=True, buffer_s=20.0)
+    t = play(L, k)[-1][1]
+    check("a segment still in the buffer when the launch ends stays, and is said as what would go", gone(L) == [] and t["would_remove"] == len(in_the_end) and t["removed"] == 0, t)
+    k = keeper_of(L, remove=True, drain=True, buffer_s=20.0)
+    t3 = k.step()
+    check("asked to drain a launch that is over: every segment that can go is gone, the others stay (long holes, frames of which nothing is known)",
+          t3["ok"] and set(gone(L)) == in_the_end and t3["removed"] == len(in_the_end) and t3["would_remove"] == 0 and L.kept() == KEPT
+          and sorted(removed.read(L.p.removed)) == gone(L), (t3, gone(L), k.said))
+    # what a keeper that starts again makes of a register that does not say what the .csv says, or names another launch
+    for what, change in (("another launch", lambda r: dict(r, launch=7)), ("frames its .csv has not", lambda r: dict(r, last=r["last"] + 1))):
+        L2 = Launch(os.path.join(base, "rm-reg%d" % len(what)), mode="meteors")
+        play(L2)
+        keeper_of(L2, remove=True, drain=True).step()
+        with open(L2.p.removed) as f:
+            lines = [json.loads(x) for x in f.read().splitlines()]
+        with open(L2.p.removed, "w") as f:
+            f.write("".join(json.dumps(change(r) if i == 0 else r) + "\n" for i, r in enumerate(lines)))
+        k = keeper_of(L2, remove=True, drain=True)
+        t = k.step()
+        check("a segment that is gone and whose line of the register says %s: left alone, said, and counted as kept back" % what,
+              t["ok"] and t["removed"] == len(in_the_end) - 1 and any("left alone" in x for x in k.said), (t, k.said))
+
+    def late(name, **kw):   # a launch that is over, its events written by a witness, then a keeper asked to drain it
+        L = Launch(os.path.join(base, name), mode="meteors")
+        play(L)
+        keeper_of(L).step()
+        k = keeper_of(L, remove=True, drain=True, **kw)
+        k.have = k._known_events()
+        return L, k
+
+    # the file cannot be removed: its line stays, the file wins, a later turn does it again
+    L, k = late("rm-unlink")
+    real = keeper.os.unlink
+    keeper.os.unlink = lambda p: (_ for _ in ()).throw(OSError(5, "Input/output error"))
+    try:
+        t = k.step()
+    finally:
+        keeper.os.unlink = real
+    check("a file that cannot be removed: it stays whole with its line in the register (the file wins), and it is said",
+          gone(L) == [] and t["removed"] == 0 and len(removed.read(L.p.removed)) == len(in_the_end)
+          and any(x.get("why_not") and "could not be removed" in x["why_not"][0] for x in L.journal() if x.get("segment")), t)
+    t = k.step()
+    with open(L.p.removed) as f:
+        once = len(f.read().splitlines())
+    check("... it is not tried again at once", gone(L) == [] and len(removed.read(L.p.removed)) == len(in_the_end) and t["kept_back"] == 6, t)
+    for s in k.segs.values():
+        s.refused = None   # (30 s later)
+    t = k.step()
+    with open(L.p.removed) as f:
+        check("... its line is not written twice", len(f.read().splitlines()) == once == len(in_the_end))
+    check("... and goes at a later turn", set(gone(L)) == in_the_end and t["removed"] == len(in_the_end), t)
+    # an event that no longer reads back: the segments it was made from stay
+    L, k = late("rm-event")
+    name = events.names(L.p.events)[1]
+    with open(events.images_path(L.p.events, name), "r+b") as f:
+        f.seek(40)
+        b = f.read(1)
+        f.seek(40)
+        f.write(bytes([b[0] ^ 1]))
+    lo = events.read(L.p.events, name)["first"]
+    t = k.step()
+    stays = "seg_" + ut(lo - lo % SEG)
+    check("an event that does not read back from the disk any more: the segment it was made from stays",
+          stays not in gone(L) and stays in in_the_end and len(gone(L)) == len(in_the_end) - 1 and t["kept_back"] > 0, (name, stays, gone(L), t))
+    # the labels change while a file is about to go; a folder that is read only; a keeper asked to end
+    L, k = late("rm-labels")
+    n = [0]
+
+    def sig():
+        n[0] += 1
+        return n[0]
+    k._gt_sig = sig
+    t = k.step()
+    check("the labels of the night change while a file is about to go: it stays", gone(L) == [] and t["removed"] == 0, t)
+    L, k = late("rm-ro")
+    old = host.HOST[0]
+    host.set_host(Closed(L.p.recording))
+    try:
+        t = k.step()
+    finally:
+        host.set_host(old)
+    check("recording/ in a folder that is read only: nothing is removed, and the register is not written", gone(L) == [] and not os.path.exists(L.p.removed) and t["removed"] == 0, t)
+    L, k = late("rm-stop")
+    keeper.Keeper.stopping = True
+    try:
+        t = k.step()
+    finally:
+        keeper.Keeper.stopping = False
+    check("a keeper asked to end removes nothing more", gone(L) == [] and not os.path.exists(L.p.removed), t)
+    # the program
+    L = Launch(os.path.join(base, "rm-prog"), mode="meteors")
+    play(L)
+    cmd = [sys.executable, "-B", os.path.join(ROOT, "tools", "keeper.py"), L.folder, "--launch", "1", "--margin", "0.4", "--hole", "1", "--buffer", "8",
+           "--boot", "boot-1", "--every", "0.2", "--mode", "meteors"]
+    r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=60)
+    out = json.loads(r.stdout) if r.stdout.strip() else {}
+    check("the program, mode meteors, on a launch that is over: the events are written and nothing goes without --drain",
+          r.returncode == 0 and out.get("ok") and L.kept() == KEPT and gone(L) == [] and L.journal()[0].get("mode") == "meteors", (r.returncode, r.stdout[-300:], r.stderr[-300:]))
+    r = subprocess.run(cmd + ["--drain"], cwd=ROOT, capture_output=True, text=True, timeout=60)
+    out = json.loads(r.stdout) if r.stdout.strip() else {}
+    check("... with --drain the segments that can go are gone, and the journal says each", r.returncode == 0 and set(gone(L)) == in_the_end and out.get("removed") == len(in_the_end)
+          and len([x for x in L.journal() if x.get("segment") and x.get("removed")]) == len(in_the_end) and L.journal()[-1].get("removed") == len(in_the_end), (r.returncode, r.stdout[-300:], r.stderr[-300:]))
+
+
 def main():
     base = tempfile.mkdtemp(prefix="ml-keeper-")
     try:
@@ -789,6 +940,7 @@ def main():
         test_tool_read_only(base)
         test_program(base)
         test_stop_and_earlier(base)
+        test_remove(base)
         del L
     finally:
         shutil.rmtree(base, ignore_errors=True)

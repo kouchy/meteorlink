@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The bench of the keeper in witness mode: many launches made up at random, each played with a keeper that is
+"""The bench of the keeper, in witness mode and in the mode that removes: many launches made up at random, each played with a keeper that is
 killed and started again at random moments, with runs of FMDT that are killed, holes, frames that were not stored,
 logs without their table, labels, and ends that are not clean (a driver killed, an index and logs that do not lose
 the same end).
@@ -12,6 +12,12 @@ meteor of the scenario that FMDT was given and examined is in an event with its 
 "would go" while a frame of it that is kept in the end was in no event, nor does one that holds a frame of a
 meteor or of a label that is in no event; nothing of recording/ changed. The scenario is known (a seed): a night
 that fails is played again with --seed and --nights.
+
+Each launch is then played once more, the same to the last move, with a keeper that removes (mode "meteors", asked
+to drain the launch or not): the same is asked, and "would go" is then "went or would go", so no segment ever goes
+while it holds a frame kept in the end that is in no event; what is left of recording/ did not change; each segment
+that went has its .csv and its line in the register; the reader of the night gives every frame its number as before;
+and the frames in its events are exactly the ones the witness kept (a frame that went without an event would be missing).
 """
 
 import argparse
@@ -25,11 +31,13 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(1, os.path.dirname(os.path.abspath(__file__)))
-from meteorlink.recording import events, keep, keeper  # noqa: E402
+from meteorlink.recording import events, keep, keeper, removed, replay  # noqa: E402
 import test_keeper as tkp  # noqa: E402
 
 FAILS = []
 N = [0]
+TOTALS = {}      # seed -> the frames of the night played with a witness
+STATS = [0, 0]   # the segments that went, of how many, in the nights played with a keeper that removes
 MARGIN, HOLE = 10, 25   # frames (0.4 s and 1 s at 25 frames per second)
 
 
@@ -154,10 +162,13 @@ def finish(rnd, sc, L):
     return lost
 
 
-def one(base, seed):
+def one(base, seed, remove=False, witness=None):
+    """Plays night `seed`; returns the Frame_Index in its events. witness: what the same night played with a keeper
+    that removes nothing left in its events."""
     rnd = random.Random(seed)
     sc = scenario(rnd)
-    L = tkp.Launch(os.path.join(base, "n%d" % seed), packed=sc["packed"])
+    L = tkp.Launch(os.path.join(base, "n%d" % seed), packed=sc["packed"], mode="meteors" if remove else "full")
+    drain = seed % 3 != 0
     if sc["labels"]:
         os.makedirs(L.p.ground_truth)
         with open(L.p.gt_file, "w") as f:
@@ -168,7 +179,10 @@ def one(base, seed):
 
     def fresh():
         state["k"] = keeper.Keeper(L.folder, L.n, margin_s=MARGIN / tkp.FPS, hole_s=HOLE / tkp.FPS, buffer_s=buf, say=said.append,
-                                   boot="boot-1", grace_s=0.0)
+                                   boot="boot-1", grace_s=0.0, remove=remove, drain=drain)
+
+    def went():   # the segments that would go, and the ones that went
+        return {s for s, w in tkp.would(L).items() if w} | set(tkp.gone(L))
 
     def steps():
         if state["k"] is None or rnd.random() < 0.15:   # the keeper is killed and another one starts
@@ -179,7 +193,7 @@ def one(base, seed):
             fresh()
         if rnd.random() < 0.8:
             t = state["k"].step()
-            snaps.append(({s for s, w in tkp.would(L).items() if w}, list(state["k"].have or []), t))
+            snaps.append((went(), list(state["k"].have or []), t))
 
     before = None
     try:
@@ -188,14 +202,18 @@ def one(base, seed):
         before = L.images()
         if state["k"] is None or lost["rows"] or lost["logs"]:   # (a power cut: no keeper lives through it)
             fresh()
+        total = replay.Night(L.folder)
+        total.look(0)
+        went_before = tkp.gone(L)
         for _ in range(3):
             t = state["k"].step()
-            snaps.append(({s for s, w in tkp.would(L).items() if w}, list(state["k"].have or []), t))
+            snaps.append((went(), list(state["k"].have or []), t))
     except Exception:   # noqa: BLE001 (the bench says which night)
         import traceback
         check("night %d: the keeper never fails" % seed, False, traceback.format_exc()[-600:])
         return
-    tag = "night %d (%d frames, %d runs, end: %s, %d keepers killed)" % (seed, sc["frames"], len(sc["runs"]), sc["end"], state["kills"])
+    tag = "night %d%s (%d frames, %d runs, end: %s, %d keepers killed)" % (seed, (", removing%s" % ("" if drain else ", not drained")) if remove else "",
+                                                                          sc["frames"], len(sc["runs"]), sc["end"], state["kills"])
     check(tag + ": the last turn is done, the launch is over, nothing is missing",
           t["ok"] and t["over"] and not t["missing"] and not t["unread"], (t, said[-3:]))
     try:
@@ -210,17 +228,41 @@ def one(base, seed):
         check(tag + ": every event reads back as its sheet says", False, err)
         return
     have = keep.ranges(frames)
-    # a keeper that comes after the launch, on a copy without the events: the same frames
     late = os.path.join(base, "late%d" % seed)
-    shutil.copytree(os.path.join(base, "n%d" % seed), late, ignore=shutil.ignore_patterns("events"))
-    said2 = []
-    k2 = keeper.Keeper(os.path.join(late, "night", "East"), 1, margin_s=MARGIN / tkp.FPS, hole_s=HOLE / tkp.FPS, buffer_s=buf, say=said2.append,
-                       boot="boot-1", grace_s=0.0)
-    t2 = k2.step()
-    check(tag + ": turn after turn, the keeper wrote the frames a keeper that comes after the launch writes in one turn",
-          # (after a power cut the index or the logs lost their end: what was written before from them is kept, and more than a keeper finds now)
-          t2["ok"] and (k2.have == have or (bool(lost["rows"] or lost["logs"]) and not keep.minus(k2.have, have))),
-          (keep.minus(have, k2.have or []), keep.minus(k2.have or [], have), said2[-2:]))
+    if remove:
+        # what went: its .csv is there, its line of the register says what it held; what is left did not change;
+        # the reader of the night gives every frame the number it had
+        reg, out = removed.read(L.p.removed) if os.path.exists(L.p.removed) else {}, tkp.gone(L)
+        rows = {}
+        for s in out:
+            with open(os.path.join(L.p.recording, s + ".csv")) as f:
+                rows[s] = [int(x.split(",")[3]) for x in f.read().splitlines()[1:]]
+        after = L.images()
+        night = replay.Night(L.folder)
+        night.look(0)
+        check(tag + ": each segment that went has its .csv and its line in the register, what is left of recording/ did not change, "
+              "and the reader of the night gives every frame its number as before",
+              all(s in reg and reg[s]["launch"] == 1 and reg[s]["frames"] == len(rows[s]) and (reg[s]["first"], reg[s]["last"]) == (rows[s][0], rows[s][-1]) for s in out)
+              and all(h == after[n] for n, h in before.items() if n in after)
+              and set(after) == set(before) - {n for n in before if n.rsplit(".", 1)[0] in out and not n.endswith(".csv")}
+              and night.total == total.total == TOTALS.get(seed), (out, sorted(reg), night.total, total.total, TOTALS.get(seed)))
+        check(tag + ": once the launch is over, nothing more goes unless it is asked", drain or out == went_before, (out, went_before))
+        # (the one proof that nothing went too early that does not come from the events themselves: a frame that
+        # went without an event would be in the events of the witness, and not in these)
+        check(tag + ": the frames in events are exactly the ones the witness of the same night kept", have == witness,
+              (keep.minus(witness or [], have), keep.minus(have, witness or [])))
+        check(tag + ": a segment went (or none could)", bool(out) or not went() or not drain, went()) if seed % 5 == 1 else None
+    else:
+        # a keeper that comes after the launch, on a copy without the events: the same frames
+        shutil.copytree(os.path.join(base, "n%d" % seed), late, ignore=shutil.ignore_patterns("events"))
+        said2 = []
+        k2 = keeper.Keeper(os.path.join(late, "night", "East"), 1, margin_s=MARGIN / tkp.FPS, hole_s=HOLE / tkp.FPS, buffer_s=buf, say=said2.append,
+                           boot="boot-1", grace_s=0.0)
+        t2 = k2.step()
+        check(tag + ": turn after turn, the keeper wrote the frames a keeper that comes after the launch writes in one turn",
+              # (after a power cut the index or the logs lost their end: what was written before from them is kept, and more than a keeper finds now)
+              t2["ok"] and (k2.have == have or (bool(lost["rows"] or lost["logs"]) and not keep.minus(k2.have, have))),
+              (keep.minus(have, k2.have or []), keep.minus(k2.have or [], have), said2[-2:]))
     # the meteors of the scenario that were examined are kept with their margin; nothing that would go holds a
     # frame of a meteor or of a label that is in no event
     stored = [fi for fi in range(sc["frames"]) if fi not in sc["skip"]]
@@ -264,10 +306,16 @@ def one(base, seed):
                 early.append((stem, sorted((inside & mine) - had)[:5], sorted((needed & mine) - had)[:5]))
     check(tag + ": at no turn a segment would go while it held a frame kept in the end, of a meteor or of a label, that was in no event",
           not early, early[:3])
-    check(tag + ": nothing of recording/ changed", L.images() == before)
+    if not remove:
+        TOTALS[seed] = total.total
+        check(tag + ": nothing of recording/ changed", L.images() == before)
+    else:
+        STATS[0] += len(tkp.gone(L))
+        STATS[1] += len([n for n in L.images() if n.endswith(".csv")])
     shutil.rmtree(os.path.join(base, "n%d" % seed), ignore_errors=True)
     shutil.rmtree(late, ignore_errors=True)
     shutil.rmtree(os.path.join(base, "n%d" % seed, "..", "logs"), ignore_errors=True)
+    return have
 
 
 def main():
@@ -279,10 +327,11 @@ def main():
     base = tempfile.mkdtemp(prefix="ml-keeper-bench-")
     try:
         for seed in range(a.seed, a.seed + a.nights):
-            one(base, seed)
+            one(base, seed, remove=True, witness=one(base, seed))
     finally:
         shutil.rmtree(base, ignore_errors=True)
-    print("%d nights, %d checks, %d failed" % (a.nights, N[0], len(FAILS)))
+    print("%d nights, each with a witness and with a keeper that removes (%d segments of %d went), %d checks, %d failed" % (
+        a.nights, STATS[0], STATS[1], N[0], len(FAILS)))
     return 1 if FAILS else 0
 
 

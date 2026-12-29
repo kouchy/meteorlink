@@ -23,7 +23,7 @@ says the night is read only (`host.read_only`).
 | [`meteorlink.recording.native`](#meteorlink.recording.native) | The optional C module of the decoding (fastpix.c), built on the machine by the installer (step decoder). |
 | [`meteorlink.recording.overlay`](#meteorlink.recording.overlay) | What a video may show over the frames (video.py), as the viewer draws it: the labels of the ground truth, the tracks FMDT found, the UTC time of each frame. Needs numpy (without it, no overlay is offered). |
 | [`meteorlink.recording.proposal`](#meteorlink.recording.proposal) | A file of labels proposed by somebody else, compared with the ground truth of a night: what it adds, what it changes. Nothing is written here: an operator accepts the differences through the usual save of the ground truth (signed, in the history, undoable). |
-| [`meteorlink.recording.removed`](#meteorlink.recording.removed) | The register of the segments of a night whose images were removed: what keeps the numbers of the other frames (read only: nothing writes it yet). |
+| [`meteorlink.recording.removed`](#meteorlink.recording.removed) | The register of the segments of a night whose images were removed: what keeps the numbers of the other frames (this module only reads; the keeper writes it, in the mode that removes). |
 | [`meteorlink.recording.replay`](#meteorlink.recording.replay) | Replay of recorded nights for the meteor dashboard: index the raw segments of a night folder, read any frame, and place FMDT detections on the night timeline. |
 | [`meteorlink.recording.review`](#meteorlink.recording.review) | Replay of a night and ground truth: sources, frames, detections, labels made by hand, clips. |
 | [`meteorlink.recording.rmsnight`](#meteorlink.recording.rmsnight) | A night of RMS (FF files and FTPdetectinfo), or a folder of videos, seen as a night of MeteorLink, so that the viewer of a recorded night shows it as it shows ours: its frames, its times, and the meteors RMS detected as its tracks. |
@@ -355,10 +355,10 @@ image, and the image leaves in one of two forms.
 | 5. Pack it | `frames.planes_of`, or a PNG | the compact form when the page asks `pack=zstd` or `pack=deflate` and numpy is there, else a PNG |
 | 6. Answer | `get_replay_frame` of `meteorlink/web.py` | the body, and the facts of the frame in `X-Frame-Meta`. During a night this work runs at a low priority, one image at a time for four processors (`machine/cores.py`, `Gate`): the camera comes first |
 
-### keeper: the events of a launch, and what could go (witness mode)
+### keeper: the events of a launch, and what could go
 
 `keeper.py` is a program of its own, started as `python3 tools/keeper.py CAMERA_FOLDER --launch N` (the tool first
-learns which folders of this machine are read only). It follows one launch while it records, or after it. **It removes nothing**: the night stays whole. Each turn (`Keeper.step`):
+learns which folders of this machine are read only). It follows one launch while it records, or after it. In witness mode, the one Campaign starts, **it removes nothing**: the night stays whole. Each turn (`Keeper.step`):
 
 1. the segments the driver announced and closed are read once. A segment is taken only when its first `Frame_Index`
    is the one announced, its `.csv` is as a driver writes it with one row for each frame, and for every frame FMDT
@@ -401,9 +401,28 @@ for who shows it. Nothing reads it back to decide anything. The status of Campai
 the trial key as long as its file is there, what the runner says of its keeper, that state and the last events: a
 **Keeper** tile (events written, segments it would remove, how far behind it is) and the list of the events.
 
+**The mode that removes** (`--mode meteors`) exists in the program and **nothing of Campaign starts it**: the trial
+key takes `witness` only, and the night runner writes `full` as the mode of every launch. It is played by the bench
+of the keeper. In that mode a segment that could go has its file of images removed, and only that file: its `.csv`
+stays, and the register (`removed.py`, `events/removed.jsonl`) is given its line first, so that the reader of a
+night keeps the segment at its place and every frame at its number. Three locks: the option, the record of the
+launch that must say `meteors`, and `--drain` once the launch is over (without it, what is left of the buffer when a
+launch ends is kept). Just before a file goes (`Keeper._take_away`), in this order: nothing is to be written in the
+folder of the camera, in `recording/` or in `events/` (a folder that is read only loses nothing either); each event
+that holds a frame of the segment reads back from the disk as its sheet says, and those events hold every frame of
+the segment that is to be kept; the labels of the night, read again, ask for what they asked; the file is the plain
+file of `recording/` that was read, of the same size, with its `.csv`; the line of the register and the folders are
+on the disk and the line reads back; the labels did not change meanwhile. The first thing that is not as it must be
+leaves the file, the journal says why, and it is tried again 30 s later. A segment next to a long hole or to frames
+of which nothing can be told, within the margin, does not go either: a meteor found there later keeps its margin.
+The launches before it that a keeper finishes are followed as a witness does: nothing of them goes. A stop between the line and the removal leaves both: the file wins over
+its line, and a later turn does it all again. A keeper that starts again finds what went in the register, reads the
+`.csv` that stayed, and counts those segments as `removed`, not as left alone. A journal line `segment` with
+`removed` says each file that went.
+
 Nothing that counts is in memory only: a keeper that starts again reads the folder again and finds the events already
 written. One keeper per camera (`flock` on `events/keeper.lock`). The lines of the journal: `keeper` (`started`,
-`ended`), `event`, `event_failed`, `event_wrong`, `leftover_removed`, `segment` with `left_alone` or `would_remove`,
+`ended`), `event`, `event_failed`, `event_wrong`, `leftover_removed`, `segment` with `left_alone`, `would_remove` or `removed`,
 `run` with `not_examined` or `problem`, `turn_failed`. The lines of a turn are given to the disk at once, and the
 line of an event as soon as the event is written (a turn that writes large events lasts minutes; the state file is
 written again then too). The launch
@@ -411,9 +430,11 @@ is over when its record is closed, or when its driver is gone (nothing left of i
 restarted) and either another launch followed or 200 s passed. A segment or a `.csv` that cannot be read at a turn is
 asked again at the next one, and the segments next to it are held back meanwhile.
 
-Known limits, to settle before anything is removed: a label that names no segment (placed by its time in the Viewer)
-is only said, not kept; the edges of a long hole and of a run of which nothing can be told have no margin; an event
-is not verified again after the turn that wrote it.
+Known limits: a label that names no segment (placed by its time in the Viewer) is only said, not kept; the edges of
+a long hole and of a run of which nothing can be told keep their margin only as segments that do not go (no event
+is made of them); no lock is shared with who saves the labels (they are read again twice just before a file goes);
+a keeper asked to drain that is refused a file ends without trying again (its journal says why); an event damaged
+after its segment went is counted (`events_wrong`), and what it held is lost.
 
 ### Three ways to the pixels
 

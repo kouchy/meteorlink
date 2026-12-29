@@ -32,7 +32,8 @@ import os
 import re
 
 VERSION = 1
-FULL = "full"            # the mode of a launch: everything it records is kept (the only one for now)
+FULL = "full"            # the mode of a launch: everything it records is kept (the only one the night runner gives for now)
+METEORS = "meteors"      # ... or only its meteors: a keeper may remove the images of its segments (recording/keeper.py)
 RECORD_RE = re.compile(r"launch_([1-9]\d{0,8})\.json$")   # (no leading zero: one file per number)
 LOG = "acquisition.log"
 # What a runner writes in the log before it starts a driver; what follows it, to the end of the line, is the start.
