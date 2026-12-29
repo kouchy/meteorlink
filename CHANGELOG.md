@@ -341,6 +341,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- **Viewer on a phone: its introduction is shown when Introductions is on** (⚙). It was always hidden there,
+  whatever the setting said.
 - **Viewer on a touch screen: a tap right after a swipe starts the playback.** In full screen, a finger across the
   image then a quick tap went to the next meteor and did not play it: a browser gives no press for a touch that
   follows another so closely. The tap is now read from the touch itself.

@@ -126,8 +126,7 @@
   .launch #modeBar.open .srcbar > span { display: block; -webkit-line-clamp: none; line-clamp: none; }
   .launch .btn { width: 100%; justify-content: center; }
 
-  /* ---- Viewer: the keys of a keyboard are of no use here; the list scrolls in its frame ------------------------ */
-  #r_help { display: none; }
+  /* ---- Viewer: the list scrolls in its frame (its introduction is shown or not as everywhere: ⚙) ------------------------ */
   #r_listBox { max-height: 65dvh; overflow: auto; }
   /* the preview shown stays over the page: the list takes what is left under it, so that its titles are seen */
   #tab-replay:not(:has(#r_pvBox.folded)) #r_listBox { max-height: max(12rem, calc(100dvh - 62.5vw - 16rem)); }
@@ -308,7 +307,6 @@
   body:has(#tab-replay.active) header { position: relative; }
   #tab-replay.active { display: grid; grid-template-columns: minmax(0, 58fr) minmax(0, 42fr); column-gap: var(--sp-2); align-items: start; padding: var(--sp-1); }
   #tab-replay.active > * { grid-column: 2; min-width: 0; }
-  #tab-replay.active > #r_help { display: none; }   /* (the keys of a keyboard: of no use here) */
   #r_view { --one-column: 1; }   /* (read by the page, whatever the tab shown: static/app/replay/panels.js) */
   #tab-replay.active > #r_view { grid-column: 1; grid-row: 1 / span 40; position: sticky; top: 0; z-index: 4;
     height: calc(100dvh - var(--vw-bottom, 0px) - 2px); min-height: 0; }
