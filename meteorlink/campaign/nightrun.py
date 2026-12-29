@@ -1397,7 +1397,7 @@ class Runner:
         self.keeper_mode = launches.METEORS if removes else "witness"
         self.keeper_key_t = time.monotonic() + KEEPER_KEY_S
         # (not in keeper_cmd: the last turn handed over at the end of the launch is a witness, it removes nothing)
-        mode = ["--mode", launches.METEORS] if removes else []
+        mode = ["--mode", launches.METEORS, "--with-parent", str(os.getpid())] if removes else []   # (this runner gone: it removes nothing more)
         self.keeper_tries += 1
         self.keeper = subprocess.Popen(nice + self.keeper_cmd + mode, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=self.log_f or subprocess.DEVNULL,
                                        cwd=ROOT, env=dict(os.environ, **self.folders_env()))

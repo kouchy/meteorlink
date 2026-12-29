@@ -407,7 +407,8 @@ The plan of that night then says `meteors`, the night runner writes `meteors` as
 for every other night) and starts the keeper with `--mode meteors` when the key, read again, the plan and the record
 of the launch all say so (else a witness); it never passes `--drain`. While that keeper runs the runner reads the
 key again every 10 s: a key taken away, that says `witness` or that names another night stops it within seconds (a
-witness follows when the key still names the night), and the end of the driver stops it at once. The last turn handed over at the end of a launch is always a
+witness follows when the key still names the night), and the end of the driver stops it at once. That keeper is started with `--with-parent` and the pid of the runner: once the runner that
+started it is gone (killed, outside systemd), it removes nothing more. The last turn handed over at the end of a launch is always a
 witness: what is left of the buffer is kept. The log of the runner says it in capitals, and
 the Keeper tile of Monitor shows **REMOVES**. The bench of the keeper and the bench of nights (`--keeper-removes`)
 play it. In that mode a segment that could go has its file of images removed, and only that file: its `.csv`

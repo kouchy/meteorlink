@@ -261,11 +261,12 @@ class Keeper:
     stopping = False
 
     def __init__(self, folder, n, margin_s=2.0, hole_s=30.0, buffer_s=360.0, say=None, boot=None, grace_s=GRACE_S,
-                 remove=False, drain=False):
+                 remove=False, drain=False, parent=None):
         self.folder, self.n, self.margin_s, self.hole_s, self.buffer_s = folder, n, margin_s, hole_s, buffer_s
         # remove: the images of a segment that could go are removed (only for a launch whose record says the mode
         # "meteors"); drain: also once the launch is over (without it, what is left when a launch ends is kept)
         self.remove, self.drain, self.evs = bool(remove), bool(drain), {}   # evs: event -> the Frame_Index it holds
+        self.parent = parent   # the pid of the process that started this keeper and watches its key (--with-parent): gone, nothing goes
         self.wrong = set()                  # the events of the launch that do not read back as their sheet says
         self.paths = layout.Paths(folder, layout.LAYOUT)
         self.ev = self.paths.events
@@ -664,6 +665,16 @@ class Keeper:
         if free < need + ROOM_LEFT:
             raise events.EventError("no room on the disk for it (%.1f MB to write)" % (need / 1e6))   # (the same words at each try)
 
+    def orphan(self):
+        """Whether the process that started this keeper (the night runner, which reads the trial key again and stops
+        a keeper that removes) is gone: this keeper then removes nothing more. Never when no parent was given."""
+        if self.parent is None:
+            return False
+        try:
+            return os.getppid() != self.parent
+        except OSError:
+            return True
+
     def _take_away(self, s, need, labels):
         """Removes the images of segment s, which this turn found nothing against. None when they are gone, or why
         they stay. need: the Frame_Index of the launch that are to be kept; labels: what the labels asked for at this
@@ -676,6 +687,8 @@ class Keeper:
           5. the register says the segment existed (its line and the folders are on the disk);
           6. the labels did not change meanwhile; then the file of images is removed, and nothing else.
         A stop between 5 and 6 leaves the file and its line: the file wins, and a later turn does it all again."""
+        if self.orphan():   # (said before anything is checked or written; asked again right before the file goes)
+            return "the program that started this keeper is gone: nobody watches its key any more"
         mine = [[s.fis[0], s.fis[-1]]]
         try:
             for folder in (self.folder, self.paths.recording, self.ev):
@@ -725,6 +738,8 @@ class Keeper:
                 return "the labels of the night changed during the turn"
             if self.stopping:   # (asked to stop during the checks: nothing goes after that)
                 return "the keeper was asked to stop"
+            if self.orphan():
+                return "the program that started this keeper is gone: nobody watches its key any more"
             os.unlink(s.path)
         except (OSError, events.EventError) as e:
             return "it could not be removed safely (%s)" % (str(e)[:200] or type(e).__name__)
@@ -989,6 +1004,8 @@ def main(argv=None):
                     help="witness (default): nothing is removed. meteors: the images of the segments that can go are removed, "
                          "for a launch whose record says that mode")
     ap.add_argument("--drain", action="store_true", help="mode meteors: also once the launch is over (default: what is left then is kept)")
+    ap.add_argument("--with-parent", type=int, metavar="PID", help="mode meteors: nothing goes once this keeper is no more the child of "
+                    "that process (the night runner that started it, which reads the trial key again)")
     ap.add_argument("--boot", help="the boot of the machine, as the night runner notes it (to tell that a driver is over)")
     ap.add_argument("--grace", type=float, default=GRACE_S, help=argparse.SUPPRESS)
     ap.add_argument("--give-up", type=float, default=0, help="end after that many seconds if the launch is still not over (default: never)")
@@ -1005,7 +1022,8 @@ def main(argv=None):
         except OSError:
             pass
     rm = a.mode == launches.METEORS
-    k = Keeper(os.path.abspath(a.folder), a.launch, a.margin, a.hole, a.buffer, say=say, boot=boot, grace_s=a.grace, remove=rm, drain=a.drain)
+    k = Keeper(os.path.abspath(a.folder), a.launch, a.margin, a.hole, a.buffer, say=say, boot=boot, grace_s=a.grace, remove=rm, drain=a.drain,
+               parent=a.with_parent)
     if not os.path.isdir(k.paths.acquisition):
         say("%s is not the folder of a camera (no %s in it)" % (k.folder, os.path.basename(k.paths.acquisition)))
         return 3

@@ -887,6 +887,15 @@ def test_remove(base):
           and none["segments"] == some["removed"],
           [(x or {}).get(f) for x in (before, some, none) for f in ("segments", "removed", "frames", "start")] + [went])
 
+    # the program that started the keeper is gone (the night runner, which watches the key): nothing goes
+    L, k = late("rm-orphan", parent=os.getppid() + 1)
+    t = k.step()
+    check("a keeper whose parent is gone removes nothing, and says why",
+          gone(L) == [] and t["removed"] == 0 and any(x.get("why_not") and "is gone" in x["why_not"][0] for x in L.journal() if x.get("segment")), t)
+    L, k = late("rm-parent", parent=os.getppid())
+    t = k.step()
+    check("... with its parent there it removes", t["removed"] == len(gone(L)) > 0, t)
+
     # the file cannot be removed: its line stays, the file wins, a later turn does it again
     L, k = late("rm-unlink")
     real = keeper.os.unlink

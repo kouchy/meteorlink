@@ -14,6 +14,7 @@ import json
 import os
 import shutil
 import signal
+import subprocess
 import sys
 import tempfile
 import time
@@ -132,6 +133,9 @@ def test_meteors(tmp):
         tr.wait_for(lambda: journal(out), what="the journal of the keeper")
         with open(os.path.join(out, "acquisition", "launch_1.json")) as f:
             rec = json.load(f)
+        args = subprocess.run(["ps", "-ww", "-o", "args=", "-p", str(r["keeper"]["pid"])], capture_output=True, text=True).stdout
+        check("... its command: %s" % ("--mode meteors --with-parent (the runner gone, it removes nothing more)" if want == "meteors" else "no --mode"),
+              ("--mode meteors --with-parent %d" % pr.pid in args) == (want == "meteors") and ("--mode" in args) == (want == "meteors") and "--drain" not in args, args)
         if name == "met-end":   # the night is stopped while the keeper that removes runs: stopped with the driver
             want = "both"
         elif want == "meteors":   # the key is changed while the keeper that removes runs: it is stopped, a witness follows
