@@ -92,7 +92,7 @@ The header is always there. From left to right:
 - A button you cannot use now is grey, and its tooltip says why.
 - **OFFLINE**, in red, means the page gets no answer from the dashboard. The night goes on, and the page recovers by
   itself.
-- On a phone, **?**, the full screen button and the text of your role are not shown.
+- On a phone, **?** and the text of your role are not shown.
 - In 🔔, the button beside a message copies its text: useful to
   [report a problem](https://github.com/kouchy/meteorlink/issues).
 

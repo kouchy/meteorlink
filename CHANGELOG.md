@@ -189,6 +189,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- **On a phone the header has the button of the full screen**, as on a computer, where the browser allows it: the
+  page then takes the whole screen, without the bars of the browser.
 - **Viewer on a phone: the rows of the list of objects are lower**, so that more of them fit on the screen; the list
   is titled *Objects list*. The four blocks of the page are the same distance apart.
 - **Logs: the states of the services shown are in a menu, Show**, as the lists of the Viewer, in place of a row of
