@@ -307,7 +307,7 @@
    driven with a mouse (pointer: coarse is a finger). */
 @media (max-height: 500px) and (max-width: 1024px) and (orientation: landscape) and (pointer: coarse) {
   body:has(#tab-replay.active) header { position: relative; }
-  #tab-replay.active { display: grid; grid-template-columns: minmax(0, var(--ls-w, 58%)) minmax(0, 1fr); column-gap: var(--sp-2); align-items: start; padding: var(--sp-1); }
+  #tab-replay.active { display: grid; grid-template-columns: minmax(0, var(--ls-w, 58%)) minmax(0, 1fr); column-gap: var(--sp-2); align-items: start; padding: var(--sp-3) var(--sp-1) var(--sp-1); }   /* (some air under the tabs) */
   #tab-replay.active > * { grid-column: 2; min-width: 0; }
   #r_view { --one-column: 1; }   /* (read by the page, whatever the tab shown: static/app/replay/panels.js) */
   .keyhint { display: none; }   /* (the key of a button: no keyboard here) */
