@@ -278,11 +278,14 @@ export function render(s) {
        told && st.removed ? `<span title="Segments whose images were removed: their frames to keep are in the events">removed ${st.removed} of ${st.segments}</span>` : '',
        told && st.refused ? `<span title="Nothing was against removing them, and they were not removed (the labels changed meanwhile, most of the time): they still hold their images">${st.refused} segment${st.refused === 1 ? '' : 's'} not removed</span>` : '',
        told && st.events_wrong ? `${st.events_wrong} event${st.events_wrong === 1 ? '' : 's'} damaged` : '',
+       told && st.catching ? `<span title="Images FMDT did not look at (it was stopped, or it failed) are read again from the disk and given to a second FMDT, slowly, beside the one that follows the camera. What it finds is kept as any meteor.">second look of FMDT${st.caught ? ` (${st.caught} done)` : ''}…</span>` : told && st.caught ? `<span title="Images FMDT did not look at were read again from the disk and given to a second FMDT: what it found is kept as any meteor.">${st.caught} second look${st.caught === 1 ? '' : 's'} of FMDT</span>` : '',
+       live && st.paused ? `<span title="FMDT is stopped from Monitor: nothing it has not looked at is removed meanwhile, so the buffer grows at the rate of the camera. Once FMDT runs again those images get a second look.">FMDT stopped: the buffer grows</span>` : '',
+       told && st.unanalysed ? `<span title="Images that left the buffer without FMDT having looked at them (it was away longer than the buffer holds, or no second look could read them): they are not kept. The journal of the keeper says which.">${st.fps > 0 ? fmtDur(st.unanalysed / st.fps) + ' of' : st.unanalysed} images removed without analysis</span>` : '',
        lag != null ? `<span title="Recorded and not decided yet: FMDT and the margins come first">${num(lag)} s behind</span>` : '',
        told && st.over && st.missing ? `${st.missing} image${st.missing === 1 ? '' : 's'} not written` : '', told && st.over && st.unread ? `${st.unread} segment${st.unread === 1 ? '' : 's'} not read` : '',
        stuck ? `no news for ${num(st.age_s)} s` : '',
        fin && r.last === 'keeps' && K.mode === 'meteors' && !st.drain ? 'the buffer is kept' : '', esc((fin && st.why) || off || (live && st.why) || ''), r.starts > 1 ? `started ${r.starts} times` : ''].filter(Boolean).join(' · '),
-      K.error || K.key_problem || stuck || (told && st.refused) || (told && st.events_wrong) || (told && st.over && (st.missing || st.unread)) ? 'warn' : r.pid != null ? 'ok' : ''));
+      K.error || K.key_problem || stuck || (told && st.refused) || (told && st.events_wrong) || (told && st.unanalysed) || (live && st.paused) || (told && st.over && (st.missing || st.unread)) ? 'warn' : r.pid != null ? 'ok' : ''));
   }
   $('#keepBox').hidden = !K;
   if (K) {

@@ -32,7 +32,7 @@ records prove which segments that launch wrote. At each turn (Keeper.step):
        once no track still followed and no log still to come can touch it, and never twice;
     4. each closed segment is judged: would its images go? All of these at once: its frames are all decided and
        none is unknown, no track still followed may need them, every frame of it that is to be kept is in an event
-       written and verified, it holds no long hole and none of the frames within the margin of one (nor of frames
+       written and verified, it holds no long hole (but what was given up, below) and none of the frames within the margin of one (nor of frames
        of which nothing can be told), the labels of the night could be read, it is a plain file of
        recording/, and it left the buffer (the driver recorded `buffer` seconds since its last frame, or the launch
        is over). The answer goes to the journal when it changes.
@@ -40,9 +40,11 @@ records prove which segments that launch wrote. At each turn (Keeper.step):
 A SECOND LOOK (--catchup): a long hole FMDT did not look at is given to FMDT again, from the segments, by a
 program of its own at a low priority (catchup.py), one passage at a time, CATCHUP_MAX_S seconds of frames at most
 each, with the margin before and after. A passage that went to its end is read as a run of the launch is: its frames
-are examined, its tracks are kept. Nothing else changes: while its frames are a long hole a segment does not go, and
+are examined, its tracks are kept. While its frames are a long hole a segment does not go, and
 a passage that failed, or does not read back as what was asked, counts for nothing (it is asked again, CATCHUP_TRIES
-times at most for one hole). The passage is a child of the keeper: stopped with it, and it stops by itself when the
+times at most for the same frames). Where the images of the launch are removed, the frames of a long hole that
+leave the buffer without any look of FMDT are GIVEN UP (_unlooked): said in the journal, they hold their segment
+no longer; never those recorded while FMDT was stopped on purpose, as long as the launch goes on. The passage is a child of the keeper: stopped with it, and it stops by itself when the
 keeper is gone. At the end of a launch the last turn waits for the passages before it ends.
 
 Nothing that counts is kept in memory only: a keeper that starts again reads everything again from the folder, and
@@ -88,14 +90,17 @@ LOCK_WAIT_S = 120       # with --give-up (the last turn handed over): the lock o
 END_MARKS = (b"End of the program", b"Tracks statistics")   # what FMDT prints when it ends by itself (tracks.txt)
 CATCHUP_TOOL = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "tools", "catchup.py")
 CATCHUP_MAX_S = 600.0   # a second look reads that many seconds of frames at most (a longer hole: several, one after the other)
-CATCHUP_TRIES = 2       # second looks asked for one hole (from its first frame) before it is left as it is
+CATCHUP_SHORT_S = 60.0  # ... and the shortest it is made for frames that can wait (a quarter of the buffer, when that is more)
+CATCHUP_TRIES = 2       # second looks asked for the same frames, with the same FMDT, before no other is asked for them
 CATCHUP_PASSES = 5000   # second looks of one launch, at most
 CATCHUP_LAP_S = 2.0     # a second look reads that long before and after its frames at least, whatever the margin (an object across an edge)
 CATCHUP_AGAIN_S = 60.0  # a second look that failed is asked again after that long
+SPARED_S = 60           # while FMDT is stopped on purpose, the frames that wait for it are told to the journal that often
+SPARED_MAX = 200        # ... the last intervals only (they are few: one for each stop)
 CATCHUP_WAITS = 20      # a second look that ended is read at that many turns at most, when what it needs cannot be read
 CATCHUP_STOP_S = 3.0    # a second look asked to stop is waited for that long (it ends by itself after that)
 NOT_FINISHED = "the second looks of FMDT are not finished"
-ENDED = ("ok", "over", "why", "frames", "kept_frames", "would_remove", "removed", "kept_back", "refused", "refused_why", "missing", "unread", "events_wrong")   # of an "ended" line
+ENDED = ("ok", "over", "why", "frames", "kept_frames", "would_remove", "removed", "kept_back", "refused", "refused_why", "missing", "unread", "events_wrong", "unanalysed")   # of an "ended" line
 
 
 def iso(t=None):
@@ -320,8 +325,13 @@ class Keeper:
         self.beat = None
         # the second looks of FMDT. catchup: None (none is asked for), or the command that starts one (the folder
         # of the passage is added to it)
-        self.catchup, self.passes, self.child, self.child_out = None, None, None, None
+        self.catchup, self.passes, self.child, self.child_out, self.pass_wait = None, None, None, None, None
         self.session = None   # what the driver of the launch wrote of itself (its session file)
+        # what leaves the buffer without FMDT having looked at it (see _unlooked): lost, the Frame_Index given up so;
+        # spared, those recorded while FMDT was stopped on purpose (they wait for it, however old); both are in the
+        # journal, and read back from it by a keeper that starts (None: not read yet)
+        self.lost, self.spared, self.spared_told, self.no_pass, self.stop_from = None, [], (0, 0.0), None, None
+        self.fmdt_now = None   # FMDT and its options, as a second look would be started with now
 
     # --- what is written ------------------------------------------------------------------------------------------
     def journal(self, **line):
@@ -1018,19 +1028,20 @@ class Keeper:
         return states, needs
 
     def _job(self, rec):
-        """(what every second look of this launch is asked with, None) or (None, why none can be asked): the frames
+        """(what every second look of this launch is asked with, None, False) or (None, why none can be asked, whether
+        none ever can: False when a disk could not tell at this turn): the frames
         as the driver of the launch gave them to FMDT (its session file), FMDT as the last run of the launch that
         says it was started (launches.FMDT_ARGS), its logs beside those of that run."""
         j = self.session or {}
         try:
             w, h = int(str(j.get("width")).split()[0]), int(str(j.get("height")).split()[0])
         except (ValueError, IndexError):
-            return None, "the driver of the launch did not say the size of its frames"
+            return None, "the driver of the launch did not say the size of its frames", True
         fmt, shift, black = j.get("pixel_format"), j.get("fmdt_shift"), j.get("fmdt_black")
         if fmt == "Mono8" and shift == -1:
             shift = 0
         if type(shift) is not int or not 0 <= shift <= 8 or (black != "auto" and type(black) is not int):
-            return None, "the driver of the launch did not say how it made the frames of FMDT (its shift to 8 bits, its black level)"
+            return None, "the driver of the launch did not say how it made the frames of FMDT (its shift to 8 bits, its black level)", True
         job = {"version": 1, "launch": self.n, "width": w, "height": h, "pixel_format": fmt, "fps": self.fps, "shift": shift, "black": black}
         for key, name in (("black_period", "fmdt_black_period_s"), ("black_offset", "fmdt_black_offset"), ("black_sigma", "fmdt_black_sigma"),
                           ("black_noise_free", "fmdt_black_noise_free")):
@@ -1046,12 +1057,17 @@ class Keeper:
                     args = json.loads(f.read())
                 with open(os.path.join(d, "log_path.txt")) as f:
                     logs = f.read().strip()
-            except (OSError, ValueError, RecursionError):
+            except FileNotFoundError:
+                continue
+            except OSError as e:
+                return None, "what a run of FMDT was started with cannot be read now (%s)" % (str(e)[:100] or type(e).__name__), False
+            except (ValueError, RecursionError):
                 continue
             cmd = args.get("fmdt") if isinstance(args, dict) and args.get("version") == 1 else None
             if isinstance(cmd, list) and cmd and all(isinstance(x, str) and x for x in cmd) and os.path.isabs(logs) and os.path.basename(logs) == "log":
-                return dict(job, fmdt=cmd, logs=os.path.dirname(os.path.dirname(logs))), None
-        return None, "no run of FMDT of the launch says what it was started with (%s)" % launches.FMDT_ARGS
+                return dict(job, fmdt=cmd, logs=os.path.dirname(os.path.dirname(logs))), None, False
+        # (while the launch goes on a run may still be started, and say it)
+        return None, "no run of FMDT of the launch says what it was started with (%s)" % launches.FMDT_ARGS, bool(self.over)
 
     def _start_pass(self, rec, a, b, margin):
         """Asks for a second look at the frames a..b (a hole, or its first part) with the margin around them. None
@@ -1059,7 +1075,8 @@ class Keeper:
         closed = host.refusal(self.folder)
         if closed:
             return closed
-        job, why = self._job(rec)
+        job, why, never = self._job(rec)
+        self.no_pass = why if job is None and never else None   # (asked at each try: a run started since may say it)
         if job is None:
             return why
         src = self._sources(a - margin, b + margin)[0]
@@ -1067,7 +1084,8 @@ class Keeper:
             return "none of its frames is in a segment any more"
         k = max(self.passes, default=0) + 1
         if k > CATCHUP_PASSES:
-            return "%d second looks were asked for this launch already" % CATCHUP_PASSES
+            self.no_pass = "%d second looks were asked for this launch already" % CATCHUP_PASSES
+            return self.no_pass
         name = "%s_c%d" % (rec["launch"], k)
         p = _Pass(k, os.path.join(self.paths.catchup, name))
         p.hole, p.mine, p.counts = [a, b], True, True
@@ -1099,29 +1117,124 @@ class Keeper:
         self.once("second look %d of FMDT: frames %d to %d, which it did not look at" % (k, a, b))
         return None
 
+    def _dead(self):
+        """The Frame_Index CATCHUP_TRIES second looks were asked for and did not make examined (they failed, or were read
+        and left them as they were): no further one is asked for them. Only the second looks started with the FMDT
+        one would be started with now (self.fmdt_now): after FMDT was started again with other options, the frames
+        get their tries again."""
+        pts = []
+        for p in self.passes.values():
+            if self.fmdt_now is not None and isinstance(p.job, dict) and p.job.get("fmdt") != self.fmdt_now:
+                continue
+            if p.hole and ((p.counts and p.state == "failed") or p.state == "read"):
+                pts += [(p.hole[0], 1), (p.hole[1] + 1, -1)]
+        out, n, start = [], 0, None
+        for x, d in sorted(pts):
+            n += d
+            if n >= CATCHUP_TRIES and start is None:
+                start = x
+            elif n < CATCHUP_TRIES and start is not None:
+                if x - 1 >= start:
+                    out.append([start, x - 1])
+                start = None
+        return keep.merge(out)
+
+    def _unlooked(self, rec, long_, detection, over, edge, lap, whole, mark, cuts):
+        """The long holes of this turn without what leaves the buffer without FMDT having looked at it: those frames
+        hold their segments back no longer (they go, with a line in the journal, written before: never silent). Only
+        where the images of this launch are removed, and never while FMDT is stopped on purpose. A frame of a long
+        hole is given up when
+          - no second look can read it (CATCHUP_TRIES did not, or none can ever be asked for this launch), once it left
+            the buffer or the launch is over; while the launch goes on, not what was recorded while FMDT was stopped
+            on purpose (an FMDT that fails now says nothing of those frames: they wait for one that runs);
+          - or, while the launch goes on, it left the buffer (FMDT was away longer than the buffer holds, or the second
+            looks do not keep up) and was not recorded while FMDT was stopped on purpose (those wait for their second
+            look, as does what is left when the launch ends: nothing fills the disk any more).
+        Never the frames of a second look that runs or is still to read. edge: the last Frame_Index known; whole(hole):
+        whether a hole grows no more; mark: the last Frame_Index FMDT gave a row for; cuts: the last Frame_Index of each
+        segment (what left the buffer is told by whole segments: a line of the journal for each, not for each turn)."""
+        paused = detection == "paused" and not over
+        if paused and self.stop_from is None:
+            self.stop_from = 0 if mark is None else mark + 1   # the first frame FMDT did not get
+        if self.stop_from is not None:
+            # every frame from there waits for its second look, those of the segment that is still open too, until
+            # FMDT gives a row again (or is given up for good, or the launch is over: the stop ends there)
+            last = max([x for x in (edge, mark) if x is not None], default=None)
+            if last is not None and last >= self.stop_from:
+                self.spared = keep.merge(self.spared + [[self.stop_from, last]])
+            if not paused and (over or detection in ("given_up", "off") or (mark is not None and mark >= self.stop_from)):
+                self.stop_from = None
+        for a, b in long_:
+            # a hole that holds or touches what was spared is the hole of that stop: all of it once it grows no more,
+            # and at any time what comes before the stop (the last frames of the run that was stopped)
+            t = keep.both([[a - 1, b + 1]], self.spared)
+            if t:
+                self.spared = keep.merge(self.spared + [[a, b if whole([a, b]) else min(b, t[-1][1])]])
+        n = keep.count(self.spared)
+        if n != self.spared_told[0] and (not paused or time.monotonic() - self.spared_told[1] >= SPARED_S):
+            self.journal(spared=[list(x) for x in self.spared[-SPARED_MAX:]])
+            self.spared_told = (n, time.monotonic())
+        goes = self.remove and rec.get("mode") == launches.METEORS and (self.drain if over else self.live)
+        if not goes or paused or edge is None or self.stopping:
+            return keep.minus(long_, self.lost)
+        out = edge - int(math.ceil(self.buffer_s * self.fps)) - 1
+        old = [[-1, max([c for c in cuts if c <= out], default=-1)]]   # (the segments the buffer holds no more)
+        busy = keep.merge([[p.hole[0] - lap, p.hole[1] + lap] for p in self.passes.values() if p.hole and p.state in ("running", "ended")])
+        # (the FMDT of now could not be read at this turn: the tries cannot be told from those of another FMDT)
+        dead = [] if self.fmdt_now is None else self._dead()
+        new = []
+        for a, b in keep.minus(long_, self.lost):
+            never = [[a, b]] if self.no_pass else keep.both([[a, b]], dead)   # nothing will read them
+            new += never if over else keep.minus(keep.both(never, old), self.spared)
+            if not over:   # (once the launch is over nothing presses: what is left gets its second look)
+                new += keep.minus(keep.both([[a, b]], old), self.spared)
+        new = keep.minus(keep.merge(new), busy)
+        if new:
+            why = self.no_pass or "FMDT did not look at them, and no second look read them before they left the buffer"
+            mine = [dict({"t": iso(), "launch": self.n}, unanalysed=[a, b], why=why) for a, b in new]
+            self.lines += mine
+            self.flush()
+            if self.lines:   # (the journal cannot be written now: nothing is given up that it does not say)
+                self.lines = [x for x in self.lines if not any(x is y for y in mine)]
+                return keep.minus(long_, self.lost)
+            self.say("frames %d to %d leave the buffer without having been looked at by FMDT (%s)" % (new[0][0], new[-1][1], why))
+            self.lost = keep.merge(self.lost + new)
+        return keep.minus(long_, self.lost)
+
     def _catch_up(self, rec, long_, ready, margin):
         """Asks for the next second look when none runs. Returns how many things are still to come of the second
         looks: the one that runs, those to read, the long holes that may still be asked."""
         left = (1 if self.child is not None else 0) + sum(1 for p in self.passes.values() if p.state == "ended")
         chunk = max(1, int(round(CATCHUP_MAX_S * self.fps)))
-        for a, b in long_:
-            tries = sum(1 for p in self.passes.values() if p.counts and p.hole and p.hole[0] == a)
-            if tries >= CATCHUP_TRIES:
-                self.once("the hole FMDT did not look at from frame %d: %d second looks did not read it: it is kept as it is" % (a, tries))
-                continue
+        dead = self._dead()
+        for a, b in keep.both(long_, dead):
+            self.once("the hole FMDT did not look at from frame %d: %d second looks did not read it" % (a, CATCHUP_TRIES))
+        # (what was recorded while FMDT was stopped on purpose can wait: the other holes leave the buffer first)
+        todo = keep.minus(long_, dead)
+        # while the launch goes on, a second look at frames that can wait is short: the slot is soon free for a hole
+        # that cannot (it leaves the buffer)
+        short = chunk if self.over else max(1, min(chunk, max(int(self.buffer_s * self.fps / 4), int(CATCHUP_SHORT_S * self.fps))))
+        for a, b, n in [(a, b, chunk) for a, b in keep.minus(todo, self.spared)] + [(a, b, short) for a, b in keep.both(todo, self.spared)]:
             left += 1
-            if any(p.state == "ended" and p.hole and p.hole[0] == a for p in self.passes.values()):
+            end = min(b, a + n - 1)
+            mine = [p for p in self.passes.values() if p.hole and p.hole[0] <= end and p.hole[1] >= a]
+            if any(p.state == "ended" for p in mine):
                 continue   # (one went to its end for it and is not read yet)
             now = time.monotonic()
-            if any(p.t is not None and now - p.t < CATCHUP_AGAIN_S and p.hole and p.hole[0] == a for p in self.passes.values()):
+            if self.pass_wait is not None and now - self.pass_wait < CATCHUP_AGAIN_S:
+                continue
+            if any(p.t is not None and now - p.t < CATCHUP_AGAIN_S for p in mine):
                 continue   # (it failed a moment ago: not twice within seconds, for a cause that may pass)
             if self.child is None and not self.stopping and ready(a, b):
                 had = len(self.passes)
-                why = self._start_pass(rec, a, min(b, a + chunk - 1), margin)
+                why = self._start_pass(rec, a, end, margin)
                 if why:
                     self.once("no second look of FMDT: %s" % why)
                     if len(self.passes) == had:
-                        return 0   # (none can be asked for this launch now: nothing is waited for)
+                        if self.no_pass:   # (none can be asked for this launch, ever: nothing is waited for)
+                            return 0
+                        self.pass_wait = time.monotonic()   # (a cause that may pass: asked again later)
+                        break
         return left
 
     # --- one turn -------------------------------------------------------------------------------------------------
@@ -1139,6 +1252,13 @@ class Keeper:
             if self.have is None:
                 out.update(why="the events of the camera cannot be listed", hopeless=True)
                 return out
+        if self.lost is None:
+            try:
+                self.lost, self.spared = journal_frames(self.ev, self.n)
+            except OSError as e:
+                out.update(why="the journal of the keeper cannot be read now (%s)" % (str(e)[:100] or type(e).__name__))
+                return out
+            self.spared_told = (keep.count(self.spared), 0.0)   # (the first frames of a stop are written at once)
         self.told.refresh()
         entry = next((e for e in self.told.list if e["n"] == self.n), None)
         if entry is None:
@@ -1255,11 +1375,19 @@ class Keeper:
         for h in short:
             (settled if absent or whole(h) else growing).append(h)
         growing = keep.merge([[a - margin, b + margin] for a, b in growing])
+        if detection == "paused" and not over:
+            out["paused"] = True
         if self.catchup is not None:
+            edge = max([x[1] for x in stored] + ([block["last_fi"]] if block and block["last_fi"] is not None else []), default=None)
+            if any(p.state == "failed" for p in self.passes.values()):   # (asked only then: it reads files)
+                job = self._job(rec)[0]
+                self.fmdt_now = job["fmdt"] if job else self.fmdt_now
+            long_ = self._unlooked(rec, long_, detection, over, edge, lap, whole, block["last_fi"] if block else None, [s.fis[-1] for s in good])
+            out["unanalysed"] = keep.count(self.lost)
             # a long hole is given to a second look once it is whole; while FMDT is away for good and the driver goes
             # on, the hole at the end grows with each segment: its first part is given once it is long enough
             chunk = max(1, int(round(CATCHUP_MAX_S * self.fps)))
-            out["catching"] = self._catch_up(rec, long_, lambda a, b: over or whole([a, b]) or (absent and b - a + 1 >= chunk), lap)
+            out["catching"] = self._catch_up(rec, long_, lambda a, b: over or whole([a, b]) or (absent and b - a + 1 >= min(chunk, max(1, int(self.buffer_s * self.fps / 2)))), lap)
             out["caught"] = sum(1 for p in self.passes.values() if p.state == "read")
 
         # 3. the events
@@ -1353,6 +1481,34 @@ class Keeper:
         out.update(ok=True, frames={k: keep.count(v) for k, v in st.items()}, kept_frames=keep.count(self.have),
                    holes_short=len(short), holes_long=len(long_), runs=len(self.runs), horizon=horizon)
         return out
+
+
+def journal_frames(ev, n):
+    """(lost, spared) of launch n, as the journal of its keepers says them: the Frame_Index given up without FMDT having
+    looked at them, and those recorded while FMDT was stopped on purpose. No journal: none. OSError when it cannot be
+    read."""
+    lost, spared = [], []
+    try:
+        f = open(os.path.join(ev, JOURNAL), "rb")
+    except FileNotFoundError:
+        return [], []
+    with f:
+        for line in f:
+            if b'"unanalysed"' not in line and b'"spared"' not in line:
+                continue
+            try:
+                x = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(x, dict) or x.get("launch") != n:
+                continue
+            u, s = x.get("unanalysed"), x.get("spared")
+            ok = lambda v: isinstance(v, list) and len(v) == 2 and all(type(y) is int for y in v) and v[0] <= v[1]   # noqa: E731
+            if ok(u):
+                lost.append(u)
+            if isinstance(s, list):
+                spared += [v for v in s if ok(v)]
+    return keep.merge(lost), keep.merge(spared)
 
 
 def journal_facts(ev):
@@ -1551,7 +1707,7 @@ def main(argv=None):
         try:
             now = {x: (len(v) if isinstance(v, (list, tuple)) else v) for x, v in got.items()
                    if x in ("launch", "ok", "over", "why", "hopeless", "events", "segments", "would_remove", "removed", "kept_back", "refused", "missing", "events_wrong",
-                            "unread", "frames", "kept_frames", "holes_short", "holes_long", "runs", "catching", "caught")}
+                            "unread", "frames", "kept_frames", "holes_short", "holes_long", "runs", "catching", "caught", "unanalysed", "paused")}
             now.update(mode=a.mode, drain=bool(a.drain), pid=os.getpid(), fps=k.fps)   # drain: it removes what is left of the buffer
             if now == told[0] and time.monotonic() - told[1] < 30:
                 return

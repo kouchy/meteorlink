@@ -505,15 +505,28 @@ what is left of a buffer), a keeper gives each **long hole** to a second look, a
 
 | Step | What |
 |---|---|
-| when | the hole is whole (the stored frame after it is decided), or the launch is over; while FMDT is away for good and the driver goes on, once the hole at the end holds `CATCHUP_MAX_S` (10 minutes) of frames |
+| when | the hole is whole (the stored frame after it is decided), or the launch is over; while FMDT is away for good and the driver goes on, once the hole at the end holds `CATCHUP_MAX_S` (10 minutes) of frames, or half the buffer when that is less |
 | what | the first `CATCHUP_MAX_S` of the hole, with the margin before and after, `CATCHUP_LAP_S` (2 s) at least, so that an object across an edge of the hole is whole in one of the two looks; the segments of those frames cannot go once the hole is a long one. (With a margin under 2 s two cases are not covered yet: a segment just before the hole that went before the hole was 30 s long, and what is left of a hole after its last part when it is 30 s or less.) A longer hole takes several passages, one after the other |
 | how | `job.json` in `fmdt/catchup/<launch>_c<k>/`: the frames from `_sources`, the conversion to 8 bits from the session file of the driver (`fmdt_shift`, `fmdt_black` and its options; a shift left to the driver is not guessed, except for Mono8), FMDT and its options from `args.json` of the last run of the launch (the night runner writes it beside `command.txt`), the logs beside those of that run. Then `tools/catchup.py`, a child of the keeper, **one at a time** |
 | read | only a passage that `ended`: its `index.csv` must name exactly the frames asked, in order; then `_run` reads its options, its logs and its tracks as those of a run. Its frames are examined, its tracks are kept. A passage with a problem counts for nothing (it never turns examined frames into unknown ones) |
-| again | a passage that failed is asked again `CATCHUP_AGAIN_S` (60 s) later, `CATCHUP_TRIES` (2) times for one hole by one keeper, then the hole is left as it is: its segments stay. A passage stopped with its keeper is no try. One that ended and cannot be read (its index, its logs, a segment) is asked at `CATCHUP_WAITS` (20) turns, then counts for nothing; meanwhile it holds back nothing but its own hole |
+| again | a passage that failed is asked again `CATCHUP_AGAIN_S` (60 s) later; frames `CATCHUP_TRIES` (2) passages were asked for, with the FMDT a passage would be started with now, without making them examined (those of earlier keepers count) get no other, then that part of the hole is given up (below). A passage stopped with its keeper is no try. One that ended and cannot be read (its index, its logs, a segment) is asked at `CATCHUP_WAITS` (20) turns, then counts for nothing; meanwhile it holds back nothing but its own hole |
 | after | the logs of a passage read or failed are packed beside it (`frame_logs.logz`), verified, and the frame files removed |
 
-- **Nothing of the rules of removal changes.** While its frames are a long hole a segment does not go; they stop
-  being one only when a passage that reads back made them examined.
+- **While its frames are a long hole a segment does not go**; they stop being one when a passage that reads back
+  made them examined, or when they are **given up** (`_unlooked`, only where the images of the launch are removed):
+  the frames no passage can read (`CATCHUP_TRIES` passages asked for them failed, or none can ever be asked), once it
+  left the buffer or the launch is over; and, while the launch goes on, any frame of a long hole that left the buffer.
+  Each gets a line `unanalysed` in the journal, `keeper_state.json` counts them (`unanalysed`), and Monitor raises
+  an alert. Never the frames of a passage that runs or is to be read.
+- **FMDT stopped on purpose** (`detection.state` is `paused` in the record of the launch): nothing is given up
+  during those turns, and every frame from the first one FMDT did not get to its next row is `spared`: while the launch goes
+  on such a frame is never given up, whatever the passages did (an FMDT that fails now says nothing of it). The
+  other frames are asked first (a hole is cut where the spared frames begin and end): they are the ones that leave
+  the buffer. What left the buffer is told by whole segments. While the launch goes on a passage
+  at spared frames takes a quarter of the buffer at most (`CATCHUP_SHORT_S`, 60 s, at least), so that the slot is
+  soon free. The hole of the stop is spared whole once it grows no more. They are written to the journal (`spared`, every `SPARED_S` and when the stop ends); a
+  keeper that starts reads `unanalysed` and `spared` back from it (`journal_frames`).
+- Once the launch is over nothing is given up for being old: what is left gets its second look.
 - **A keeper that starts again** lists `fmdt/catchup/` once and reads the passages that are there. One left
   `running` by a keeper that is gone is left alone, and counts for nothing.
 - **The end of a launch.** The keeper of the launch is stopped with the driver, and its passage with it. The last
@@ -523,8 +536,9 @@ what is left of a buffer), a keeper gives each **long hole** to a second look, a
   them for later: the keeper of the new launch waits for its lock. A program
   that ends before them (`--once`, `--give-up`) says `the second looks of FMDT are not finished` as its `why`: the
   launch is not told as done, and what is left of its buffer can be asked again.
-- **Without what a second look needs** (no `args.json`, a session file that does not tell the conversion, a folder
-  that is read only), none is asked, it is said once, and nothing is waited for.
+- **Without what a second look needs** (no `args.json`, a session file that does not tell the conversion), none is
+  asked, it is said once, and nothing is waited for. A cause that may pass (a file that cannot be read now, a
+  folder that cannot be made) is asked again `CATCHUP_AGAIN_S` later.
 
 ### Three ways to the pixels
 

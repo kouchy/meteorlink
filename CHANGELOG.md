@@ -16,9 +16,15 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
   (`tools/catchup.py`): the frames are read again from the segments, converted to 8 bits as the camera driver did,
   one passage at a time, 10 minutes of frames at most each, only when nothing else wants a processor (the idle
   class of the scheduler) and on one processor. What it finds is kept as
-  what the first look finds, and only then may the images of those segments go. A passage that fails changes
-  nothing: the segments stay, as before. At the end of a launch the last turn of the keeper waits for the passages.
+  what the first look finds, and only then may the images of those segments go. At the end of a launch the last
+  turn of the keeper waits for the passages.
   The folder of a camera gets `fmdt/catchup/`, and each run of FMDT an `args.json` (FMDT and its options, as a list).
+- **Meteors only: what leaves the buffer without any look of FMDT is removed, and said.** Images of a long hole
+  that no second look could read, or that left the buffer before one reached them (FMDT away longer than the buffer
+  holds), no longer hold their segments for ever: they go, with a line `unanalysed` in the journal of the keeper and
+  an alert of Monitor. What is recorded while FMDT is stopped from Monitor is never removed so while the night goes on: it waits for
+  its second look, and the alert of the stop says how long the disk holds at the rate of the camera. The tile of the
+  keeper shows the second looks, the stop and what was removed without analysis.
 - **Monitor, once a night of meteors only is over: what the last turn of its keeper left.** The tile of the keeper
   says *done* and how many segments had their images removed, or that the buffer is kept, and warns of images not
   written, of segments not read or not removed.

@@ -59,7 +59,7 @@ tkp.frame_of = frame_of
 keeper.CATCHUP_LAP_S = 0.4   # (as the margin of these keepers: 10 frames)
 
 
-def night(base, name, mode="full", args=True, shift=4):
+def night(base, name, mode="full", args=True, shift=4, stop=False):
     """Frames 0..999 in ten segments (the last one open). Run 1 read 0..199 and was killed (its last 2 s are not
     examined: 150..199); nobody read 200..499; run 2 reads from 500 on. The hole: 150..499."""
     L = tkp.Launch(os.path.join(base, name), mode=mode)
@@ -72,6 +72,11 @@ def night(base, name, mode="full", args=True, shift=4):
     d1 = L.run(1)
     L.fmdt(1, range(0, 200))
     L.end_run(1, "killed", clean=False)
+    if stop:   # FMDT is stopped there: the camera goes on (resume(L) is the rest)
+        with open(os.path.join(d1, launches.FMDT_ARGS), "w") as f:
+            json.dump({"version": 1, "fmdt": FAKE + OPTS}, f)
+        L.record(480)
+        return L
     d2 = L.run(2)
     L.record(1000)
     L.fmdt(2, range(500, 900))
@@ -79,6 +84,14 @@ def night(base, name, mode="full", args=True, shift=4):
         with open(os.path.join(d, launches.FMDT_ARGS), "w") as f:
             json.dump({"version": 1, "fmdt": FAKE + OPTS}, f)
     return L
+
+
+def resume(L):
+    d2 = L.run(2)
+    with open(os.path.join(d2, launches.FMDT_ARGS), "w") as f:
+        json.dump({"version": 1, "fmdt": FAKE + OPTS}, f)
+    L.record(1000)
+    L.fmdt(2, range(500, 900))
 
 
 def keeper_of(L, **kw):
@@ -198,7 +211,7 @@ def test_fails(base):
     check("a second look that failed is not asked again at once", took >= 1.0, took)
     check("an FMDT that fails: the second look counts for nothing, and is asked %d times, no more" % keeper.CATCHUP_TRIES,
           len(passes(L)) == 2 and got["holes_long"] == 1 and not got.get("caught") and not more.get("catching") and len(passes(L)) == 2, (got, passes(L)))
-    check("... the keeper says so", any("counts for nothing" in x for x in k.said) and any("kept as it is" in x for x in k.said), k.said)
+    check("... the keeper says so", any("counts for nothing" in x for x in k.said) and any("did not read it" in x for x in k.said), k.said)
     j = lines(L, state="failed")
     check("... and so does the journal", len(j) == 2 and all("FMDT" in x.get("why", "") for x in j), j)
     finish(L)
@@ -253,8 +266,17 @@ def test_cannot(base):
     k = keeper_of(L)
     got = k.step()
     got = k.step()
-    check("no run of FMDT says what it was started with: no second look, said once, nothing waited for",
-          got["ok"] and got.get("catching") == 0 and passes(L) == [] and sum(1 for x in k.said if "no second look" in x) == 1, (got, k.said))
+    check("no run of FMDT says what it was started with, the launch goes on: no second look, said once (a run may still be started)",
+          got["ok"] and passes(L) == [] and sum(1 for x in k.said if "no second look" in x) == 1 and not k.no_pass, (got, k.said))
+    finish(L)
+    got = until(k, lambda g: g.get("over") and g["ok"])
+    again, keeper.CATCHUP_AGAIN_S = keeper.CATCHUP_AGAIN_S, 0.0
+    try:
+        got = k.step()
+        got = k.step()
+    finally:
+        keeper.CATCHUP_AGAIN_S = again
+    check("... once the launch is over none ever can: nothing is waited for", got["ok"] and got.get("catching") == 0 and passes(L) == [] and k.no_pass, (got, k.said))
     L = night(base, "noshift", shift=-1)
     k = keeper_of(L)
     got = k.step()
@@ -370,10 +392,85 @@ def test_removes(base):
     check("... every event of the camera reads back", True)
 
 
+def left_of(L):
+    return sorted(n for n in os.listdir(L.p.recording) if not n.endswith(".csv"))
+
+
+def test_unlooked(base):
+    """What leaves the buffer without FMDT having looked at it goes, and the journal says so."""
+    # a hole that is older than the buffer holds (8 s: 200 frames; the hole is 150..499 of 1000)
+    L = night(base, "old", mode="meteors")
+    os.makedirs(L.p.events)
+    k = keeper_of(L, remove=True)
+    got = k.step()
+    got = k.step()
+    j = [x["unanalysed"] for x in L.journal() if "unanalysed" in x]
+    segs = sorted(tkp.would(L))
+    check("a long hole that left the buffer: no second look is asked for it, its frames are given up and the journal says which",
+          got["ok"] and passes(L) == [] and j == [[150, 499]] and got.get("unanalysed") == 350 and not got.get("catching"), (got, j, passes(L)))
+    check("... its segments go", not any(x in " ".join(left_of(L)) for x in segs[1:5]), left_of(L))
+    check("... and the keeper says it", any("without having been looked at" in x for x in k.said), k.said)
+    k2 = keeper_of(L, remove=True)
+    got2 = k2.step()
+    check("... a keeper that starts again knows it from the journal, and writes it once", got2.get("unanalysed") == 350
+          and len([x for x in L.journal() if "unanalysed" in x]) == 1, got2)
+
+    # still in the buffer, and no second look reads it: it stays while the launch goes on, and goes once it is over
+    L = night(base, "tried", mode="meteors")
+    os.makedirs(L.p.events)
+    os.environ["FAKE_FMDT_EXIT"] = "3"
+    again, keeper.CATCHUP_AGAIN_S = keeper.CATCHUP_AGAIN_S, 0.5
+    try:
+        k = keeper_of(L, remove=True, drain=True, buffer_s=60.0)
+        got = until(k, lambda g: len(passes(L)) == 2 and k.child is None and not g.get("catching"))
+        got = k.step()
+    finally:
+        del os.environ["FAKE_FMDT_EXIT"]
+        keeper.CATCHUP_AGAIN_S = again
+    dead, now = k._dead(), k.fmdt_now
+    k.fmdt_now = list(now or []) + ["--other"]
+    fresh = k._dead()
+    k.fmdt_now = now
+    check("frames two second looks failed on get no other; with another FMDT (started again with other options) they do",
+          dead == [[150, 499]] and now and fresh == [], (dead, now, fresh))
+    check("a long hole no second look reads, still in the buffer: nothing is given up", got["ok"] and not got.get("unanalysed")
+          and all(x in " ".join(left_of(L)) for x in sorted(tkp.would(L))[1:5]), (got, left_of(L)))
+    finish(L)
+    got = until(k, lambda g: g.get("over") and g["ok"])
+    got = k.step()
+    check("... once the launch is over it is given up, and the buffer is emptied", got.get("unanalysed") == 350 and left_of(L) == []
+          and len(passes(L)) == 2, (got, left_of(L), passes(L)))
+
+    # FMDT stopped on purpose: nothing is given up meanwhile, and what was recorded then waits for its second look
+    L = night(base, "paused", mode="meteors", stop=True)
+    os.makedirs(L.p.events)
+    L.note(detection={"state": "paused"})
+    k = keeper_of(L, remove=True, buffer_s=2.0)
+    got = k.step()
+    got = k.step()
+    check("FMDT stopped on purpose: nothing is given up, however old", got["ok"] and got.get("paused") and not got.get("unanalysed")
+          and all(x in " ".join(left_of(L)) for x in sorted(tkp.would(L))[1:4]), (got, left_of(L)))
+    check("... the frames that wait are written at once: from the first one FMDT did not get, and the last ones of the run that was stopped",
+          k.spared and k.spared[0][0] == 150 and k.spared[0][1] >= 399 and any("spared" in x for x in L.journal()), k.spared)
+    resume(L)
+    L.note(detection={"state": "on"})
+    got = k.step()
+    check("... FMDT runs again: the stop ends at its first row, and its whole hole waits (the frames of the segment that was open too)",
+          k.stop_from is None and keep.both(k.spared, [[150, 499]]) == [[150, 499]] and not got.get("unanalysed"), (k.spared, got))
+    got = until(k, lambda g: g.get("caught") == 1 and not g.get("catching"))
+    got = k.step()
+    sp = [x["spared"] for x in L.journal() if "spared" in x]
+    check("... once it runs again, the frames of the stop get their second look and are not given up",
+          got["ok"] and not got.get("paused") and not got.get("unanalysed") and got.get("caught") == 1 and passes(L) == ["L1_c1"], (got, passes(L)))
+    check("... and the journal says which frames waited", sp and keep.both(keep.merge(sp[-1]), [[150, 499]]) == [[150, 499]], sp)
+    lost, spared = keeper.journal_frames(L.p.events, L.n)
+    check("... a keeper that starts again reads them back", lost == [] and keep.both(spared, [[150, 499]]) == [[150, 499]], (lost, spared))
+
+
 def main():
     base = tempfile.mkdtemp(prefix="keeper-catchup-")
     try:
-        for t in (test_second_look, test_parts, test_fails, test_index, test_lap, test_cannot, test_stop, test_program, test_removes):
+        for t in (test_second_look, test_parts, test_fails, test_index, test_lap, test_cannot, test_stop, test_program, test_removes, test_unlooked):
             print(t.__name__)
             t(base)
     finally:

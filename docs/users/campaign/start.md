@@ -177,8 +177,23 @@ while it records:
     With **Meteors only**, a meteor the detection misses is removed with the rest once the buffer is past. Use it with
     a preset you have checked on full nights of the same camera and lens.
 
-What is kept besides the meteors: the moments FMDT did not look at, when they last 30 s or less (a restart of FMDT);
-a longer one keeps its raw segments whole, and Monitor tells it.
+What is kept besides the meteors: the moments FMDT did not look at, when they last 30 s or less (a restart of FMDT).
+
+**When FMDT was away for longer** (it failed, or you stopped it), the images of that time are read again from the
+buffer and given to a **second look of FMDT**, slowly, beside the one that follows the camera. What it finds is kept as
+any meteor. The tile **Keeper** of Monitor says when one runs.
+
+- **FMDT stopped from Monitor** (**Stop FMDT**): nothing it has not looked at is removed meanwhile, however long, so
+  the disk fills at the rate of the camera; an alert says how long the disk holds at that rate. Once FMDT runs again,
+  those images get their second look.
+- **FMDT that failed and stays away** (given up after five quick failures, until **Try FMDT again**): the second
+  looks go on with the images of the buffer, ten minutes at a time. On a small machine they are slower than the
+  camera.
+- **Images that leave the buffer without any look of FMDT are removed**: when FMDT stayed away longer than the buffer
+  holds and the second looks did not keep up, or when no second look could read them. Monitor raises an alert
+  (**removed without analysis**) and the journal of the keeper (`events/keeper.jsonl`) names the frames. The images
+  recorded while FMDT was stopped from Monitor are never removed so while the night records: they wait. Once the
+  night is over, those no second look could read (two tries failed, or none can be started) are removed too.
 
 When the night **reaches its end**, what is left of the buffer is emptied in the same way, a few minutes after the
 end. A night that ends otherwise (stopped by hand, a camera that failed, the machine shut down) **keeps its

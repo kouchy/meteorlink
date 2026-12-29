@@ -422,7 +422,7 @@ class Passage:
             with open(os.path.join(self.dir, "log_path.txt"), "w") as f:
                 f.write(logs + "\n")
             self._state("running")
-            self.say("(II) second look: %d frames of launch %s to FMDT" % (self.total, job.get("launch")))
+            self.say("(II) second look: %d frames to FMDT" % self.total)
             with open(os.path.join(self.dir, "tracks.txt"), "wb") as out, open(os.path.join(self.dir, "stderr.log"), "wb") as err:
                 try:
                     self.child = subprocess.Popen(cmd, stdout=out, stderr=err, stdin=subprocess.DEVNULL)
