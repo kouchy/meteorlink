@@ -6,7 +6,7 @@
 
 import {$} from '../base/core.js';
 import {GT} from './groundtruth.js';
-import {R, rFps, rGone, rHolesIn, rWhere} from './source.js';
+import {R, rFps, rGoneIn, rHolesIn, rWhere} from './source.js';
 
 export const VIDEO_SPEEDS = [['1', '×1'], ['0.5', '×½'], ['0.25', '×¼']];
 // what may be drawn over the frames (meteorlink/recording/overlay.py): needs numpy on the server
@@ -37,8 +37,8 @@ export function videoRange() {
   const c0 = Math.max(a, Math.min(b, o ? o.gbeg : R.g)), c1 = Math.max(c0, Math.min(b, o ? o.gend : R.g));
   for (const h of rHolesIn(a, c0)) if (h[1] >= 1) a = h[0];
   for (const h of rHolesIn(c1, b).reverse()) if (h[1] >= 1) b = h[0] - 1;
-  for (let z = rGone(a); z && z[1] < c0; z = rGone(a)) a = z[1] + 1;
-  for (let z = rGone(b); z && z[0] > c1; z = rGone(b)) b = z[0] - 1;
+  for (const z of rGoneIn(a, c0)) if (z[1] < c0) a = z[1] + 1;   // (the frames that were not kept: up to the nearest one on each side)
+  for (const z of rGoneIn(c1, b).reverse()) if (z[0] > c1) b = z[0] - 1;
   return [a, b];
 }
 

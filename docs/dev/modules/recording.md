@@ -430,6 +430,15 @@ is over when its record is closed, or when its driver is gone (nothing left of i
 restarted) and either another launch followed or 200 s passed. A segment or a `.csv` that cannot be read at a turn is
 asked again at the next one, and the segments next to it are held back meanwhile.
 
+**Reading what went.** `replay.Night` keeps a segment that went at its place (the register), and gives a frame of it
+from the event of its launch that holds its `Frame_Index` (`_in_event`: the sheets of `events/` are listed again
+when the folder changes, a sheet is read once, the rows of 16 events are kept); the facts of the frame then name the
+event (`event`). A frame no event holds is `NotKept`, as before. `Night.kept()` gives the page, in `kept` of
+`/api/replay/info`, the frames of the segments that went which an event holds: the timeline hatches the rest, and a
+step goes over the rest only (`rGone`, `source.js`). `Night.absent(a, b)` gives the first frames of a range that are
+in no file: a video is refused only for those (`review.replay_video`), and the page cuts the range it asks at the
+nearest of them on each side (`rGoneIn`).
+
 Known limits: a label that names no segment (placed by its time in the Viewer) is only said, not kept; the edges of
 a long hole and of a run of which nothing can be told keep their margin only as segments that do not go (no event
 is made of them); no lock is shared with who saves the labels (they are read again twice just before a file goes);

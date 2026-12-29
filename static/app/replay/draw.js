@@ -41,7 +41,13 @@ function rDrawTimelineNow() {
     const end = i === B.length - 1 ? Math.max(b[0] + b[1], I.total || 0) : b[0] + b[1];
     if (X(end) < 0 || X(b[0]) > w) return;
     x.fillStyle = i % 2 ? PAL.bandB : PAL.bandA; x.fillRect(X(b[0]), 0, Math.max(1, X(end) - X(b[0])), h);
-    if (b[3]) gone.push([Math.max(0, X(b[0])), Math.min(w, X(end))]);
+    if (b[3]) {   // not kept, but for the frames an event holds (I.kept, in order)
+      let a = b[0]; const K = I.kept || [], put = (p, q) => { if (q > p && X(q) > 0 && X(p) < w) gone.push([Math.max(0, X(p)), Math.min(w, X(q))]); };
+      let lo = 0, hi = K.length;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (K[m][1] < a) lo = m + 1; else hi = m; }
+      for (; lo < K.length && K[lo][0] < end; lo++) { put(a, K[lo][0]); a = Math.max(a, K[lo][1] + 1); }
+      put(a, end);
+    }
     if (X(b[0]) - lastLabel > 46 && b[2]) {
       x.fillStyle = PAL.tlText; x.font = US(10) + 'px sans-serif'; x.fillText(utcStr(b[2]).slice(11, 16), Math.max(0, X(b[0])) + 3, h - 4);
       lastLabel = X(b[0]);

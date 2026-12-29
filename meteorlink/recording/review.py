@@ -455,7 +455,7 @@ def replay_info(q):
     seg0 = idx.segs[0] if idx.segs else None
     r = dict(det, kind="night", folder=folder, name=os.path.basename(folder), total=idx.total,
              fps=seg0.fps if seg0 else 25.0, w=seg0.w if seg0 else 0, h=seg0.h if seg0 else 0,
-             fmt=seg0.fmt if seg0 else None, bands=n.bands(idx), holes=n.holes(idx), live=live, simulated=simulated(folder, n),
+             fmt=seg0.fmt if seg0 else None, bands=n.bands(idx), kept=n.kept(idx) if hasattr(n, "kept") else [], holes=n.holes(idx), live=live, simulated=simulated(folder, n),
              detector=n.detector if isinstance(n, rmsnight.PiecesNight) else "FMDT",   # what found the tracks (the page names it)
              gen=idx.gen())
     if not all(idx.holds(g) for g in _gens(q)):
@@ -533,10 +533,10 @@ def replay_video(q, out=None):
     ov = overlay.parse((q.get("ov") or [""])[0])
     if ov and not overlay.available():
         raise video.VideoError("no overlay on this machine: numpy is not installed")
-    for i, seg in enumerate(idx.segs):   # (said before a frame is read: the first one asked may be one of them)
-        if seg.gone and idx.starts[i] <= max(a, b) and min(a, b) < idx.starts[i] + seg.n:
-            raise video.VideoError("frames %d to %d were not kept: only the frames around the meteors of this night were"
-                                   % (idx.starts[i] + 1, idx.starts[i] + seg.n))
+    lack = n.absent(a, b, idx) if hasattr(n, "absent") else None   # (said before a frame is read: the first one asked may be one of them)
+    if lack:
+        raise video.VideoError("frames %d to %d were not kept: only the frames around the meteors of this night were"
+                               % (lack[0] + 1, lack[1] + 1))
     a0, b0, vw, vh, _ = video.plan(n, a, b, s)
     for g, sec, _new in n.holes(idx):   # a video plays its frames at a steady rate: a hole would not be seen in it
         if a0 < g <= b0 and sec >= replay.HOLE_S:

@@ -251,11 +251,13 @@ export function render(s) {
     tD.push(tile('Keeper', K.error ? 'error' : r.pid != null ? 'witness' : r.off ? 'stopped' : K.mode === 'witness' ? 'waiting' : K.key ? 'trial key' : 'not started',
       [K.n_events != null ? `${K.n_events} event${K.n_events === 1 ? '' : 's'}` : '',
        live && st.would_remove != null ? `<span title="Segments it would remove in the mode that removes. In this mode nothing is removed.">would remove ${st.would_remove} of ${st.segments}</span>` : '',
+       live && st.removed ? `<span title="Segments whose images were removed: their frames to keep are in the events">removed ${st.removed} of ${st.segments}</span>` : '',
+       live && st.events_wrong ? `${st.events_wrong} event${st.events_wrong === 1 ? '' : 's'} damaged` : '',
        lag != null ? `<span title="Recorded and not decided yet: FMDT and the margins come first">${num(lag)} s behind</span>` : '',
        live && st.over && st.missing ? `${st.missing} image${st.missing === 1 ? '' : 's'} not written` : '', live && st.over && st.unread ? `${st.unread} segment${st.unread === 1 ? '' : 's'} not read` : '',
        stuck ? `no news for ${num(st.age_s)} s` : '',
        esc(off || (live && st.why) || ''), r.starts > 1 ? `started ${r.starts} times` : ''].filter(Boolean).join(' · '),
-      K.error || K.key_problem || stuck || (live && st.over && (st.missing || st.unread)) ? 'warn' : r.pid != null ? 'ok' : ''));
+      K.error || K.key_problem || stuck || (live && st.events_wrong) || (live && st.over && (st.missing || st.unread)) ? 'warn' : r.pid != null ? 'ok' : ''));
   }
   $('#keepBox').hidden = !K;
   if (K) {

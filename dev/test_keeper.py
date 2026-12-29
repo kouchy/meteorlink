@@ -829,6 +829,25 @@ def test_remove(base):
     check("asked to drain a launch that is over: every segment that can go is gone, the others stay (long holes, frames of which nothing is known)",
           t3["ok"] and set(gone(L)) == in_the_end and t3["removed"] == len(in_the_end) and t3["would_remove"] == 0 and L.kept() == KEPT
           and sorted(removed.read(L.p.removed)) == gone(L), (t3, gone(L), k.said))
+    # the reader of the night: a frame of a segment that went comes from the event that holds it, the same bytes
+    night = replay.Night(L.folder)
+    night.look(0)
+    seg0 = keep.both(KEPT, [[0, SEG - 1]])   # (segment 0 went: frames 0..99)
+    got = {g: night.frame(g) for a, b in seg0 for g in (a, b)}
+    check("the reader of the night gives a frame of a segment that went from the event that holds it: the same bytes, and it says which event",
+          all(bytes(d) == frame_of(g) and m["g"] == g and m["event"].startswith("evt_") and m["frame"] == g for g, (d, m) in got.items()), {g: m for g, (d, m) in got.items()})
+    try:
+        night.frame(seg0[0][1] + 1)
+        not_kept = False
+    except replay.NotKept:
+        not_kept = True
+    check("... a frame of it that is in no event is 'not kept', as before", not_kept)
+    check("... the timeline is told which frames of the segments that went an event holds", night.kept() == seg0 and night.frame(SEG)[1].get("event") is None, night.kept())
+    (a0, a1), (b0, b1) = seg0[0], seg0[1]
+    check("... and which frames of a range are in no file: none inside an event or a segment that is there, else the first run of them",
+          night.absent(a0, a1) is None and night.absent(SEG, 2 * SEG) is None and night.absent(b0 + 1, b1) is None
+          and night.absent(a0, b1) == [a1 + 1, b0 - 1] and night.absent(b1 - 2, SEG + 5) == [b1 + 1, SEG - 1] and night.absent(a1 + 2, a1 + 3) == [a1 + 2, a1 + 3],
+          (night.absent(a0, b1), night.absent(b1 - 2, SEG + 5)))
     # what a keeper that starts again makes of a register that does not say what the .csv says, or names another launch
     for what, change in (("another launch", lambda r: dict(r, launch=7)), ("frames its .csv has not", lambda r: dict(r, last=r["last"] + 1))):
         L2 = Launch(os.path.join(base, "rm-reg%d" % len(what)), mode="meteors")

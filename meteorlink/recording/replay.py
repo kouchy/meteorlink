@@ -36,6 +36,7 @@ import re
 import threading
 import time
 
+from meteorlink.recording import events
 from meteorlink.recording import fmdtlog
 from meteorlink.recording import host
 from meteorlink.recording import launches as records
@@ -510,18 +511,171 @@ class Night:
     def _frame(self, g, read):
         idx = self.look()
         i, s, k = self.locate(g, idx)
+        event = None
         if s.gone:
-            raise NotKept("frame %d was not kept: only the frames around the meteors of this night were (segment %s)"
-                          % (idx.starts[i] + k, os.path.basename(s.path)))
-        if segz.is_compressed(s.path):
-            data = read(s.path, k)
+            hit = self._in_event(s, k)
+            if hit is None:
+                raise NotKept("frame %d was not kept: only the frames around the meteors of this night were (segment %s)"
+                              % (idx.starts[i] + k, os.path.basename(s.path)))
+            event, path, j, fb = hit
         else:
-            with open(s.path, "rb") as f:
-                f.seek(k * s.fb)
-                data = f.read(s.fb)
+            path, j, fb = s.path, k, s.fb
+        if segz.is_compressed(path):
+            data = read(path, j)
+        else:
+            with open(path, "rb") as f:
+                f.seek(j * fb)
+                data = f.read(fb)
         utc = self.frame_utc(s, k)
-        return data, {"g": idx.starts[i] + k, "w": s.w, "h": s.h, "fmt": s.fmt, "segment": os.path.basename(s.path),
-                      "frame": k, "frames": s.n, "utc": utc}
+        meta = {"g": idx.starts[i] + k, "w": s.w, "h": s.h, "fmt": s.fmt, "segment": os.path.basename(s.path),
+                "frame": k, "frames": s.n, "utc": utc}
+        if event:
+            meta["event"] = event   # (its image comes from this event: the segment itself was not kept)
+        return data, meta
+
+    # --- the frames of the segments that are gone, in the events of the night (events.py) ------------------------- #
+    def _events(self):
+        """{launch: [(first Frame_Index, last, name, bytes of a frame)] in the order of their frames} of the events of
+        the folder, from their sheets; looked at again when events/ changed, once a second at most. A sheet is read
+        once. Nothing here checks an event against its sheet: a reader shows what is there."""
+        if getattr(self, "paths", None) is None:   # (a night that is not a folder of segments has no events)
+            return {}
+        with self.__dict__.setdefault("ev_lock", threading.Lock()):
+            c = self.__dict__.get("ev_seen") or (-1e9, None, {}, {})   # when, what events/ was, the answer, the sheets read
+            now = time.monotonic()
+            if now - c[0] < 1.0:
+                return c[2]
+            folder = self.paths.events
+            try:
+                sig = os.stat(folder).st_mtime_ns
+                if sig != c[1]:
+                    sheets, out = {}, {}
+                    for name in events.names(folder):
+                        sh = c[3].get(name)
+                        if sh is None:
+                            try:
+                                j = events.read(folder, name)
+                                sh = (int(j["launch"]), int(j["first"]), int(j["last"]), int(j["frame_bytes"]))
+                            except (events.EventError, KeyError, TypeError, ValueError):
+                                sig = None   # (being written, or not read now: the folder is listed again at the next look)
+                                continue
+                        sheets[name] = sh
+                        out.setdefault(sh[0], []).append((sh[1], sh[2], name, sh[3]))
+                    for v in out.values():
+                        v.sort()
+                    c = (now, sig, out, sheets)
+                    self.__dict__.pop("ev_rows", None)
+                else:
+                    c = (now,) + c[1:]
+            except (OSError, events.EventError):
+                c = (now, None, {}, {}) if not os.path.isdir(folder) else (now,) + c[1:]
+            self.ev_seen = c
+            return c[2]
+
+    def _fi_range(self, s, reg):
+        """(first, last) Frame_Index of a segment that is gone, or None: what its line of the register (reg) says
+        (no .csv is read for it) when it says it."""
+        r = reg.get(s.stem) or {}
+        if s.launch is None or r.get("first") is None or r.get("last") is None:
+            return None
+        return r["first"], r["last"]
+
+    def _in_event(self, s, k):
+        """(name of the event, its file of frames, the place of the frame in it, the bytes of a frame) for frame k of
+        a segment that is gone, None when no event of its launch holds that frame."""
+        if s.launch is None:
+            return None
+        self._load_csv(s)
+        if s.fis is None or not 0 <= k < len(s.fis):
+            return None
+        fi, evs = s.fis[k], self._events().get(s.launch) or []
+        i = bisect.bisect_right(evs, (fi, 1 << 62)) - 1
+        if i < 0 or evs[i][1] < fi:
+            return None
+        first, last, name, fb = evs[i]
+        with self.__dict__.setdefault("ev_lock", threading.Lock()):
+            rows = self.__dict__.setdefault("ev_rows", collections.OrderedDict())   # name -> its Frame_Index (a few events)
+            fis = rows.get(name)
+            if fis is None:
+                try:
+                    fis = array.array("q", (m[1] for m in events._rows(os.path.join(self.paths.events, name + ".csv"))[1]))
+                except events.EventError:
+                    return None
+                rows[name] = fis
+                while len(rows) > 16:
+                    rows.popitem(last=False)
+        j = bisect.bisect_left(fis, fi)
+        path = events.images_path(self.paths.events, name)
+        if j >= len(fis) or fis[j] != fi or path is None:
+            return None
+        return name, path, j, fb
+
+    def kept(self, idx=None):
+        """[[first, last]...] (numbers of frames) of the frames of the segments that are gone which an event holds, in
+        order: what the timeline shows as kept inside what was not. From the register and the sheets of the events
+        (an event holds every frame its segments held between its first and its last Frame_Index)."""
+        idx = idx or self.look()
+        evs = self._events()
+        if not evs:
+            return []
+        reg = self._removed()
+        # (the segments that are gone are part of the key: one that goes keeps the numbers, and so the epoch)
+        key = (idx.epoch, idx.total, sum(1 for s in idx.segs if s.gone), id(evs), id(reg))
+        c = self.__dict__.get("kept_seen")
+        if c and c[0] == key and c[2] is evs and c[3] is reg:
+            return c[1]
+        out = []
+        for i, s in enumerate(idx.segs):
+            mine = evs.get(s.launch) if s.gone and s.launch is not None else None
+            r = self._fi_range(s, reg) if mine else None
+            if not r:
+                continue
+            a = max(0, bisect.bisect_right(mine, (r[0], 1 << 62)) - 1)
+            exact = r[1] - r[0] + 1 == s.n   # (no frame missing inside: a Frame_Index is a place, no .csv is needed)
+            for first, last, _, _ in mine[a:]:
+                if first > r[1]:
+                    break
+                if last < r[0]:
+                    continue
+                if exact:
+                    k0, k1 = max(first, r[0]) - r[0], min(last, r[1]) - r[0]
+                else:
+                    self._load_csv(s)
+                    if s.fis is None:
+                        continue
+                    k0, k1 = bisect.bisect_left(s.fis, first), bisect.bisect_right(s.fis, last) - 1
+                if k1 >= k0:
+                    g0, g1 = idx.starts[i] + k0, idx.starts[i] + k1
+                    if out and out[-1][1] + 1 >= g0:
+                        out[-1][1] = max(out[-1][1], g1)
+                    else:
+                        out.append([g0, g1])
+        self.kept_seen = (key, out, evs, reg)   # (the two are held: their identity is in the key)
+        return out
+
+    def absent(self, a, b, idx=None):
+        """[first, last] of the first frames between a and b (numbers) whose images are in no file any more, None
+        when every one can be read: a segment that is gone, but for what an event holds of it."""
+        idx = idx or self.look()
+        a, b = min(a, b), max(a, b)
+        kept = None
+        for i in range(max(0, bisect.bisect_right(idx.starts, a) - 1), len(idx.segs)):
+            s, g0 = idx.segs[i], idx.starts[i]
+            if g0 > b:
+                break
+            if not s.gone or not s.n:
+                continue
+            lo, hi = max(a, g0), min(b, g0 + s.n - 1)
+            if kept is None:
+                kept = self.kept(idx)
+            j = bisect.bisect_left(kept, [lo + 1]) - 1   # the interval that starts at lo or before
+            if j >= 0 and kept[j][1] >= lo:
+                if kept[j][1] >= hi:
+                    continue
+                lo = kept[j][1] + 1
+            nxt = kept[j + 1][0] if j + 1 < len(kept) else hi + 1
+            return [lo, min(hi, nxt - 1)]
+        return None
 
     # --- per-frame CSV (UTC, Frame_Index) ----------------------------------------------------------------------- #
     def _load_csv(self, s):

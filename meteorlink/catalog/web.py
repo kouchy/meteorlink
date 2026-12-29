@@ -672,7 +672,7 @@ class Handler(BaseHTTPRequestHandler):
             m["origin"] = {k: o[k] for k in ("kind", "launch", "run", "tid") if k in o} if isinstance(o, dict) else None
             labels.append(m)
         tracks = [{k: v for k, v in t.items() if k not in TRACK_HIDE} for t in info["detected"]]
-        hit = (dict({k: info[k] for k in ("total", "fps", "w", "h", "fmt", "bands", "detector")}, detected=tracks), labels, absent)
+        hit = (dict({k: info[k] for k in ("total", "fps", "w", "h", "fmt", "bands", "detector")}, kept=info.get("kept") or [], detected=tracks), labels, absent)
         with BODIES_LOCK:
             for k in [k for k in READ if k[2] != c.mtime] + list(READ)[:max(0, len(READ) - READ_MAX + 1)]:
                 READ.pop(k, None)

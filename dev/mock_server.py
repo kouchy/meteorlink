@@ -219,6 +219,7 @@ class SimNight:
         self.info_cache = {}
         self.pauses = {}           # segment -> seconds: the recording was stopped that long before it, then started again
         self.gone = set()          # segments whose images were not kept (only their numbers and times are)
+        self.kept = []             # [first, last] frames of those segments that an event holds: shown as any other
 
     def shift(self, i):
         """The time missing before segment i since the start of the night."""
@@ -631,7 +632,8 @@ class World:
                       kind="demo night", total=30000, seg_frames=3000, fps=DEMO_FPS, w=DW, h=DH, fmt="Mono8", seed=SEED + 2, sky=2)
         self.demo_loop(nd)
         nd.pauses = {4: 23 * 60 + 12.4}   # stopped and started again 23 minutes later: a hole on the timeline
-        nd.gone = {7}                     # and a segment whose images were not kept
+        nd.gone = {7}                     # and a segment whose images were not kept, but for an event in its middle
+        nd.kept = [[7 * nd.L + nd.L // 3, 7 * nd.L + nd.L // 2]]
         self.n13, self.n12, self.ndemo = n13, n12, nd
         self.nights = {n.folder: n for n in (n13, n12, nd)}
         self.last = (n13, self.run_of(n13))
@@ -2386,7 +2388,7 @@ def replay_info(w, now, q):
     trk = n.tracks(now)
     det = [{k: v for k, v in t.items() if k[0] != "_"} for t in trk if allt or t["type"] == "meteor"]
     res = {"kind": "night", "folder": n.folder, "name": n.name, "total": n.total(now), "fps": n.fps, "w": n.w, "h": n.h, "fmt": n.fmt,
-           "bands": n.bands(now), "holes": n.holes(now), "live": live, "detected": det, "simulated": n.kind == "demo night", "detector": "FMDT",
+           "bands": n.bands(now), "kept": n.kept, "holes": n.holes(now), "live": live, "detected": det, "simulated": n.kind == "demo night", "detector": "FMDT",
            "gen": gen_of(n, now)}
     if n.live:
         if "since" in q:   # as the real dashboard: the page that follows the night is sent what changed (review.Followed)
@@ -2407,9 +2409,12 @@ def replay_frame(w, now, q):
     if g < 0:
         g = tot - 1
     g, seg, k, frames = n.locate(g, now)
-    if g // n.L in n.gone:
+    event = any(a <= g <= b for a, b in n.kept)
+    if g // n.L in n.gone and not event:
         raise replay.NotKept("frame %d was not kept: only the frames around the meteors of this night were (segment %s)" % (g, seg))
     meta = {"g": g, "w": n.w, "h": n.h, "fmt": n.fmt, "segment": seg, "frame": k, "frames": frames, "utc": n.utc_of(g), "total": tot}
+    if event:
+        meta["event"] = "evt_demo_L1_F%d" % n.kept[0][0]
     return render(n.sky, n.w, n.h, n.active(g), g, q, meta)
 
 
@@ -2447,7 +2452,7 @@ def replay_video(w, now, q, out=None):
     for g, sec, _new in sim.holes(now):
         if a0 < g <= b0 and sec >= replay.HOLE_S:
             raise video.VideoError("nothing was recorded for %s between frames %d and %d: make a video of one side" % (review._span(sec), g, g + 1))
-    if any(g // sim.L in sim.gone for g in (a0, b0)):
+    if any(g // sim.L in sim.gone and not any(x <= g <= y for x, y in sim.kept) for g in (a0, b0)):
         raise video.VideoError("frames of this range were not kept: only the frames around the meteors of this night were")
     if out is None:
         return {"first": a0, "last": b0, "frames": b0 - a0 + 1, "width": vw, "height": vh, "codec": codec, "max_frames": video.MAX_FRAMES}

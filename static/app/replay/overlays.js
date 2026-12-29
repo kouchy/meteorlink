@@ -326,7 +326,7 @@ function rShow(f) {   // a frame that came: drawn, with its facts
   rDrawImage(); rDrawTimeline();
   const here = [...rDetected(), ...rExpected()].filter(t => R.g >= t.gbeg && R.g <= t.gend).map(t => { const e = gtOf(t); return e ? `${e.class} ${gtName(e)} (FMDT ${t.type} #${t.tid})` : `${t.type} #${t.tid}`; })
     .concat(gtEntries().filter(e => R.g >= e.gbeg && R.g <= e.gend).map(e => 'truth: ' + e.class));
-  $('#r_info').textContent = `${utcStr(meta.utc)} · ${meta.video || meta.segment}${meta.fmt ? ' · ' + meta.fmt : ''} · frame ${meta.frame + 1}/${meta.frames} · global ${meta.g + 1}/${I.total}` +
+  $('#r_info').textContent = `${utcStr(meta.utc)} · ${meta.video || (meta.event ? meta.event + ' (event)' : meta.segment)}${meta.fmt ? ' · ' + meta.fmt : ''} · frame ${meta.frame + 1}/${meta.frames} · global ${meta.g + 1}/${I.total}` +
     (I.live ? (R.follow ? ' · LIVE' : ` · ${fmtDur(rSecs(meta.g, I.total - 1))} behind live`) : '') +
     ` · levels ${meta.black}-${meta.white}` + (here.length ? ' · ' + here.join(', ') : '') +
     ` · ${f.kb < 10 ? f.kb.toFixed(1) : Math.round(f.kb)} kB ${packName(meta)} · ${Math.round(f.ms)} ms`;

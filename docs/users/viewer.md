@@ -56,7 +56,9 @@ holes: they are real times, not a number of frames divided by the rate of the ca
 
 A hatched part of the timeline named **not kept** holds frames whose images are no longer on the disk: their numbers and
 their times are known, the image shown in their place says *not kept*, and a step goes over them, saying so. The
-playback stops when it reaches them: step once to go over, then play again.
+playback stops when it reaches them: step once to go over, then play again. Inside such a part, the frames that
+were kept as an event (around a meteor, or a passage somebody labelled) are not hatched: they are shown as any other
+frame, and the line under the image names the event they come from.
 
 ## The image
 

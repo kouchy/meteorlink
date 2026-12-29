@@ -38,11 +38,42 @@ export const rHoleSecs = (a, b) => rHolesIn(a, b).reduce((s, h) => s + Math.max(
 export const rDurOf = (a, b) => (b - a + 1) / rFps() + rHoleSecs(a, b);
 export const rSecs = (a, b) => (b - a) / rFps() + rHoleSecs(a, b);
 export const rSpan = s => s < 60 ? `${s.toFixed(1)} s` : fmtDur(s);   // a time missing, in words
-// [first, last] frames of the segment of frame g when its images were not kept (info.bands, fourth item), else null
+// [first, last] of the frames around frame g whose images were not kept, else null: frame g is in a segment that
+// was not kept (info.bands, fourth item) and in no event (info.kept: the frames of such segments an event holds);
+// the answer stops at the ends of its segment and at the events on each side
 export function rGone(g) {
   const B = (R.info && R.info.bands) || []; let lo = 0, hi = B.length - 1;
   while (lo < hi) { const m = (lo + hi + 1) >> 1; if (B[m][0] <= g) lo = m; else hi = m - 1; }
-  const b = B[lo]; return b && b[3] && g >= b[0] && g < b[0] + b[1] ? [b[0], b[0] + b[1] - 1] : null;
+  const b = B[lo]; if (!(b && b[3] && g >= b[0] && g < b[0] + b[1])) return null;
+  let a = b[0], z = b[0] + b[1] - 1;
+  const K = (R.info && R.info.kept) || []; lo = 0; hi = K.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (K[m][1] < g) lo = m + 1; else hi = m; }   // the first event that ends at g or after
+  if (lo < K.length && K[lo][0] <= g) return null;
+  if (lo < K.length) z = Math.min(z, K[lo][0] - 1);
+  if (lo > 0) a = Math.max(a, K[lo - 1][1] + 1);
+  return [a, z];
+}
+// the runs of frames between a and b whose images were not kept, in order ([first, last] each)
+export function rGoneIn(a, b) {
+  const out = [];
+  for (let g = a; g <= b;) { const z = rGone(g); if (z) { out.push([Math.max(a, z[0]), Math.min(b, z[1])]); g = z[1] + 1; } else g = rNextGone(g, b); }
+  return out;
+}
+// the first frame after g, up to b, that is in a segment whose images were not kept and in no event; b + 1 when none
+function rNextGone(g, b) {
+  const B = (R.info && R.info.bands) || [], K = (R.info && R.info.kept) || [];
+  let lo = 0, hi = B.length - 1;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (B[m][0] <= g) lo = m; else hi = m - 1; }
+  for (let i = lo; i < B.length && B[i][0] <= b; i++) {
+    if (!B[i][3]) continue;
+    let x = Math.max(g + 1, B[i][0]); const end = B[i][0] + B[i][1] - 1;
+    while (x <= end && x <= b) {   // (over the events of this segment)
+      let p = 0, q = K.length;
+      while (p < q) { const m = (p + q) >> 1; if (K[m][1] < x) p = m + 1; else q = m; }
+      if (p < K.length && K[p][0] <= x) x = K[p][1] + 1; else return x;
+    }
+  }
+  return b + 1;
 }
 export function rDetected() {   // orange: what FMDT detected during the night
   if (!R.info || !R.src || R.src.kind === 'preview') return [];
