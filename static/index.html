@@ -43,12 +43,8 @@
       <div id="ntfList"></div>
     </div>
   </span>
-  <span class="setw" id="pplW">
-    <button class="btn hicon htext" id="pplBtn" type="button" title="People connected to the dashboard" aria-haspopup="true" hidden><ui-icon name="users"></ui-icon><span id="pplN"></span></button>
-    <div id="pplPop" class="pop rolepop" hidden></div>
-  </span>
   <span class="setw" id="roleW">
-    <button class="btn hicon htext" id="roleBtn" type="button" aria-haspopup="true" hidden><ui-icon name="eye"></ui-icon><span id="roleTxt"></span></button>
+    <button class="btn hicon htext" id="roleBtn" type="button" aria-haspopup="true" hidden><ui-icon name="eye"></ui-icon><span id="roleTxt"></span><span id="pplN"></span></button>
     <div id="rolePop" class="pop rolepop" hidden></div>
   </span>
   <span class="setw">
@@ -61,6 +57,8 @@
         <div class="setrow" title="Size of everything: text, buttons, spacing, icons (stored in this browser)"><span class="l"><ui-icon name="type"></ui-icon>Interface size</span>
           <input type="range" data-ui-scale aria-label="Interface size"><span class="v" data-ui-scale-value></span>
           <button class="btn hicon" type="button" data-ui-scale-reset title="Back to 100 %" style="height:var(--ctl-h-sm);width:var(--ctl-h-sm);min-width:0"><ui-icon name="rotate-ccw" size="sm"></ui-icon></button></div>
+        <div class="setrow" id="fsRow" title="The page over the whole screen, without the bars of the browser (Esc, or this button again, to leave)"><span class="l"><ui-icon name="maximize"></ui-icon>Full screen</span>
+          <button class="btn" id="fsBtn" type="button" style="height:var(--ctl-h-sm)"></button></div>
       </div>
       <div class="setgrp">
         <span class="t">Data</span>
@@ -84,7 +82,6 @@
       </div>
     </div>
   </span>
-  <button class="btn hicon" id="fsBtn" type="button" title="Full screen"></button>
 </header>
 <nav>
   <button data-tab="mon" class="active"><ui-icon name="activity"></ui-icon>Monitor</button>

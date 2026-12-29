@@ -328,7 +328,7 @@ python3 campaign.py set-operator-password
 ```
 
 From then on the page takes everyone for an *observer*, you included, without the Start tab nor the settings of the
-Machine tab. To go on, **log in**: click the button *observer* in the header, type the **Operator password** and **Your
+Machine tab. To go on, **log in**: click the button *observer* in the header, then **Log in as operator…**, type the **Operator password** and **Your
 name**, then **Log in** ([operators and observers](multi-user.md#operators-and-observers)).
 
 ## 7. Prepare the first night

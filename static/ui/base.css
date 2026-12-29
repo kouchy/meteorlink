@@ -124,6 +124,9 @@ html.observer .obsnote { display: block; margin: 0 0 var(--sp-3); }
 .pop.rolepop { white-space: normal; width: 22rem; gap: var(--sp-2); align-items: stretch; }   /* .pop (below) is nowrap */
 .rolepop .row { display: flex; gap: var(--sp-2); flex-wrap: wrap; margin: 0; }
 .rolepop ul { margin: 0; padding-left: var(--sp-4); }
+.rolepop .pplh { border-top: 1px solid var(--line); padding-top: var(--sp-2); margin-top: var(--sp-1); }   /* (who is connected, under who you are) */
+#roleTxt:not(:empty) + #pplN::before { content: '·'; margin-right: var(--sp-1); opacity: .6; }
+#pplN { font-variant-numeric: tabular-nums; flex: none; }   /* (a long name gives way, not the number) */
 .rolepop input, .roleform input { width: 100%; }
 .roleform { display: grid; grid-template-columns: auto 1fr; gap: var(--sp-2) var(--sp-3); align-items: center; margin: var(--sp-3) 0; }
 /* toolbars: compact and quiet, the active tool is the only filled one */

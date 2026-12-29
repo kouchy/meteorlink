@@ -316,7 +316,8 @@ python3 campaign.py set-operator-password
 **And log in**, because the page now takes everyone for an *observer*, you included: the Start tab is hidden and the
 Machine tab has no settings. Steps 9 and 10 need an operator:
 
-1. In the header of the page, click the button that reads *observer* (on a phone, only its icon shows).
+1. In the header of the page, click the button that reads *observer* (on a phone, only its icon and a number show), then
+   **Log in as operator…**.
 2. Type the **Operator password** and **Your name** (any; it signs your labels), then click **Log in**.
 
 **Check**: the button reads your name, and the Start tab is there. Log in again after each restart of the dashboard or

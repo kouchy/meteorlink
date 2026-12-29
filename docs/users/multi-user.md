@@ -12,14 +12,14 @@ laptop, a tablet, a phone. (The MeteorLink Catalog has accounts and roles of its
 
 Everybody who opens the page is an observer. To act:
 
-1. Click the role button in the header: it reads *observer*.
+1. Click the role button in the header: it reads *observer*. In its bubble, click **Log in as operator…**.
 2. Give the **operator password** and a **name**, then log in.
 3. The button now reads your name. Click it to find *Log out*, which makes you an observer again.
 
 The name signs your labels, so two operators cannot have the same one at the same time. A name stays taken for
 2 minutes after its operator leaves.
 
-The header also shows how many people are connected; its bubble names the operators.
+The same button shows how many people are connected; its bubble names the operators.
 
 | An observer | |
 |---|---|

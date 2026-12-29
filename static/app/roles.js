@@ -5,12 +5,12 @@ import {poll} from './monitor/status.js';
 
 // ---------------- roles: operator / observer, people connected ----------------
 // The server decides (roles.py): every action is refused to an observer with 403 {need: 'operator'}; api() turns that
-// into ONE dialog that offers to log in. Here: the two buttons of the header (people connected, my role), the login,
+// into ONE dialog that offers to log in. Here: the button of the header (my role, people connected), the login,
 // and the dimming of the main action buttons (marked data-op) for an observer. /api/status carries `presence`:
 // {mode: 'open' | 'roles', count, operators: [{name, since}], observers, me: {role, name}}; the status poll is the heartbeat.
 // Open mode (no operator password defined): everybody can do everything; an optional name signs the labels.
 const roleOpen = () => !!ROLE.p && ROLE.p.mode === 'open';
-function rolePopClose() { for (const k of ['role', 'ppl']) { $('#' + k + 'Pop').hidden = true; $('#' + k + 'Btn').classList.remove('primary'); } }
+function rolePopClose() { $('#rolePop').hidden = true; $('#roleBtn').classList.remove('primary'); }
 export function roleSet(p) {
   if (!p || !p.me) return;
   const was = ROLE.p; ROLE.p = p;
@@ -22,41 +22,51 @@ export function roleSet(p) {
   }
   document.documentElement.classList.toggle('observer', !op);
   if (!op && CUR_TAB === 'start') document.querySelector('nav button[data-tab=mon]').click();   // Start is not shown to an observer
-  if (!op && !$('#rolePop').hidden) rolePopClose();   // the bubble of an operator: nothing in it for an observer
   const b = $('#roleBtn'); b.hidden = false;
   b.classList.toggle('op', op && !open);
-  b.querySelector('ui-icon').setAttribute('name', open ? 'user' : op ? 'shield-check' : 'eye');
+  b.querySelector('ui-icon').setAttribute('name', open ? 'users' : op ? 'shield-check' : 'eye');
   $('#roleTxt').textContent = open ? 'open' : op ? p.me.name : 'observer';
-  b.title = open ? 'Open mode: no operator password is defined, everybody who opens this page can do everything. Click: your name, set a password'
-    : op ? `You are operator (${p.me.name}): your annotations are signed with this name. Click: log out, password`
-    : 'You are an observer: you see everything, you cannot change anything. Click: log in as operator';
-  const pb = $('#pplBtn'); pb.hidden = false; $('#pplN').textContent = p.count;
-  pb.title = `${p.count} ${p.count === 1 ? 'person' : 'people'} connected` + (open ? '' : `: ${p.operators.length} operator${p.operators.length === 1 ? '' : 's'}${p.operators.length ? ' (' + p.operators.map(o => o.name).join(', ') + ')' : ''}, ${p.observers} observer${p.observers === 1 ? '' : 's'}`);
-  if (!$('#pplPop').hidden) pplRender();
-  if (!$('#rolePop').hidden && !$('#rolePop').contains(document.activeElement)) roleRender();
+  // one button for who you are and who is connected: its number is the people connected
+  $('#pplN').textContent = p.count;
+  b.title = (open ? 'Open mode: no operator password is defined, everybody who opens this page can do everything. Click: your name, set a password, who is connected'
+    : op ? `You are operator (${p.me.name}): your annotations are signed with this name. Click: log out, password, who is connected`
+    : 'You are an observer: you see everything, you cannot change anything. Click: log in as operator, who is connected') +
+    ` · ${p.count} ${p.count === 1 ? 'person' : 'people'} connected` + (open ? '' : `: ${p.operators.length} operator${p.operators.length === 1 ? '' : 's'}${p.operators.length ? ' (' + p.operators.map(o => o.name).join(', ') + ')' : ''}, ${p.observers} observer${p.observers === 1 ? '' : 's'}`);
+  // (not under the fingers of who types in it, unless the role itself changed: it would say what is no longer true)
+  if (!$('#rolePop').hidden && (!$('#rolePop').contains(document.activeElement) || !was || was.mode !== p.mode || was.me.role !== p.me.role)) roleRender();
 }
-function pplRender() {
+function pplHtml() {   // the second half of the bubble: who is connected
   const p = ROLE.p, hm = t => t ? new Date(t * 1000).toISOString().slice(11, 16) + ' UTC' : '';
-  $('#pplPop').innerHTML = `<b>${p.count} ${p.count === 1 ? 'person' : 'people'} connected</b>` + (p.mode === 'open'
-    ? '<span class="muted">Open mode: no operator password is defined, everybody can do everything.</span>'
+  return `<b class="pplh">${p.count} ${p.count === 1 ? 'person' : 'people'} connected</b>` + (p.mode === 'open'
+    ? ''
     : `<div><span class="muted">Operators (they can act)</span>${p.operators.length ? '<ul>' + p.operators.map(o => `<li><b>${esc(o.name)}</b>${p.me.name === o.name ? ' (you)' : ''} <span class="muted">since ${hm(o.since)}</span></li>`).join('') + '</ul>' : '<div>nobody</div>'}</div>` +
       `<div><span class="muted">Observers (read only)</span><div>${p.observers}${p.me.role === 'observer' ? ', you included' : ''}</div></div>`) +
     '<span class="muted" style="font-size:var(--fs-xs)">connected = this page open in a browser during the last 25 s</span>';
 }
+let SHOWN = null;   // what the bubble of the role holds
 function roleRender() {
-  const p = ROLE.p, pop = $('#rolePop');
-  if (p.mode === 'open') {
-    pop.innerHTML = '<b>Open mode</b><span>No operator password is defined: everybody who opens this page can do everything.</span>' +
+  // (written again only when it changed: a poll would else take away a selection, or the button under a click)
+  const p = ROLE.p, pop = $('#rolePop'); let html = '';
+  const put = () => { if (html === SHOWN) return false; SHOWN = html; pop.innerHTML = html; return true; };
+  if (p.mode === 'roles' && p.me.role !== 'operator') {
+    html = '<b>Observer</b><span>You see everything, you cannot change anything.</span>' +
+      '<div class="row"><button class="btn primary" id="roleIn" type="button"><ui-icon name="log-in"></ui-icon>Log in as operator…</button></div>' + pplHtml();
+    if (!put()) return;
+    $('#roleIn').onclick = () => { rolePopClose(); roleLogin(); };
+  } else if (p.mode === 'open') {
+    html = '<b>Open mode</b><span>No operator password is defined: everybody who opens this page can do everything.</span>' +
       `<label style="width:100%">Your name <span class="muted">(optional: it signs your labels)</span><input id="roleName" maxlength="24" value="${esc(store('op_name') || '')}" placeholder="not signed"></label>` +
       '<span>With an operator password, the others only read until they log in with it. The first one is set on the machine, not from this page (nobody on the Wi-Fi can lock the others out):</span>' +
       '<span class="mono" style="user-select:all">python3 campaign.py set-operator-password</span>' +
-      '<span class="muted" style="font-size:var(--fs-xs)">in the folder of the dashboard, over SSH. This page follows at once; then log in from this button.</span>';
+      '<span class="muted" style="font-size:var(--fs-xs)">in the folder of the dashboard, over SSH. This page follows at once; then log in from this button.</span>' + pplHtml();
+    if (!put()) return;
     $('#roleName').onchange = e => store('op_name', e.target.value.trim());
   } else {
-    pop.innerHTML = `<b>Operator: ${esc(p.me.name)}</b><span>Your annotations are signed with this name.</span>` +
+    html = `<b>Operator: ${esc(p.me.name)}</b><span>Your annotations are signed with this name.</span>` +
       '<div class="row"><button class="btn" id="roleOut" type="button"><ui-icon name="log-out"></ui-icon>Log out</button>' +
       '<button class="btn" id="rolePw" type="button"><ui-icon name="lock"></ui-icon>Change password…</button>' +
-      '<button class="btn" id="roleNoPw" type="button">Remove password…</button></div>';
+      '<button class="btn" id="roleNoPw" type="button">Remove password…</button></div>' + pplHtml();
+    if (!put()) return;
     $('#roleOut').onclick = async () => { rolePopClose(); ROLE.mine = Date.now(); const r = await api('/api/auth/logout', {});
       if (r.error) { return notify('error', 'Log out: ' + r.error); } roleSet(r.presence); notify('info', 'Logged out: you are an observer.'); };
     $('#rolePw').onclick = () => { rolePopClose(); rolePassword(); };
@@ -151,7 +161,8 @@ function applyTheme() {
 }
 // display settings bubble (⚙): opens on click, closes on a click elsewhere or Esc
 // one panel at a time: opening the settings closes the notifications, and the other way round
-export function setClose() { $('#setPop').hidden = true; $('#setBtn').classList.remove('primary'); }
+// (the notifications call it when they open: the bubble of the role closes with the settings, one bubble at a time)
+export function setClose() { $('#setPop').hidden = true; $('#setBtn').classList.remove('primary'); rolePopClose(); }
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
 export function init() {
@@ -161,19 +172,14 @@ export function init() {
   }, true);
   $('#roleBtn').onclick = e => {
     e.stopPropagation(); if (!ROLE.p) return;
-    if (ROLE.p.me.role !== 'operator') { rolePopClose(); return roleLogin(); }
     const open = $('#rolePop').hidden; rolePopClose(); setClose(); ntfOpen(false);
-    if (open) { $('#rolePop').hidden = false; $('#roleBtn').classList.add('primary'); roleRender(); placePop($('#rolePop'), $('#roleBtn')); }
+    if (open) { $('#rolePop').hidden = false; $('#roleBtn').classList.add('primary'); SHOWN = null; roleRender(); placePop($('#rolePop'), $('#roleBtn')); }
   };
-  $('#pplBtn').onclick = e => {
-    e.stopPropagation(); if (!ROLE.p) return;
-    const open = $('#pplPop').hidden; rolePopClose(); setClose(); ntfOpen(false);
-    if (open) { $('#pplPop').hidden = false; $('#pplBtn').classList.add('primary'); pplRender(); placePop($('#pplPop'), $('#pplBtn')); }
-  };
-  document.addEventListener('click', e => { if (!e.target.closest('#roleW') && !e.target.closest('#pplW')) rolePopClose(); });
+  document.addEventListener('click', e => { if (!e.target.closest('#roleW')) rolePopClose(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') rolePopClose(); });
   RED = store('red') !== '0'; DIM = parseInt(store('dim') || '55', 10);
-  $('#setBtn').onclick = e => { e.stopPropagation(); ntfOpen(false); $('#setPop').hidden = !$('#setPop').hidden; if (!$('#setPop').hidden) api('/api/sounds').then(r => { if (!r.error) { MIX.srv = r; sndShow(); } }); $('#setBtn').classList.toggle('primary', !$('#setPop').hidden); };
+  $('#setBtn').onclick = e => { e.stopPropagation(); ntfOpen(false); rolePopClose();   // (one bubble of the header at a time)
+    $('#setPop').hidden = !$('#setPop').hidden; if (!$('#setPop').hidden) api('/api/sounds').then(r => { if (!r.error) { MIX.srv = r; sndShow(); } }); $('#setBtn').classList.toggle('primary', !$('#setPop').hidden); };
   document.addEventListener('click', e => { if (!$('#setPop').hidden && !e.target.closest('.setw')) { $('#setPop').hidden = true; $('#setBtn').classList.remove('primary'); } });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#setPop').hidden) { $('#setPop').hidden = true; $('#setBtn').classList.remove('primary'); } });
   document.addEventListener('ui-settings', applyTheme);   // the theme changed (ui/settings.js)

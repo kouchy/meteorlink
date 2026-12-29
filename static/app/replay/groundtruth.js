@@ -571,7 +571,7 @@ export function init() {
         if (le && (!lt || le[0] <= lt[0] || gtOf(lt[1]) === le[1])) gtSelect(le[1]);
         else if (lt) { gtSelectTrack(lt[1]); rDrawTimeline(); rDrawImage(); }
         // a finger on the image in full screen, on no object: play, or pause (the bar of the tools may be hidden)
-        else if (finger && $('#r_imgBox').classList.contains('fs')) $('#r_play').click();
+        else if (finger && $('#r_imgBox').classList.contains('fs') && !$('#r_imgBox').querySelector('.pop:not([hidden])')) $('#r_play').click();   // (not the touch that closes a bubble)
         return;
       }
       if (e && GT.arm) {

@@ -28,9 +28,9 @@ export function init() {
     const ICON = d => `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="display:block"><path d="${d}"/></svg>`;
     const FS_IN = 'M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z';
     const FS_OUT = 'M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z';
-    const upd = () => { const b = $('#fsBtn'); b.innerHTML = `<ui-icon name="${isFs() ? 'minimize' : 'maximize'}"></ui-icon>`; b.title = isFs() ? 'Exit full screen (Esc)' : 'Full screen'; b.classList.toggle('primary', isFs()); };
+    const upd = () => { const b = $('#fsBtn'); b.textContent = isFs() ? 'exit' : 'enter'; b.classList.toggle('primary', isFs()); };   // (a line of the settings)
     const can = !!(el.requestFullscreen || el.webkitRequestFullscreen);
-    if (!can) { $('#fsBtn').style.display = 'none'; return; }
+    if (!can) { $('#fsRow').style.display = 'none'; return; }
     $('#fsBtn').onclick = () => {
       if (isFs()) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
       else { const r = (el.requestFullscreen || el.webkitRequestFullscreen).call(el); if (r && r.catch) r.catch(e => notify('error', 'Full screen refused: ' + e.message)); }

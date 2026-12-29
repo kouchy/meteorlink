@@ -15,7 +15,7 @@ function clipOpen(list, i) {
   v.playbackRate = parseFloat($('#clipSpeed').value);
   $('#clipPrev').disabled = CLIP.i <= 0; $('#clipNext').disabled = CLIP.i >= CLIP.list.length - 1;
 }
-// full screen of the CLIP only: closing it must not leave the page's own full screen (header button / image ⛶)
+// full screen of the CLIP only: closing it must not leave the page's own full screen (settings / image ⛶)
 const fsNow = () => document.fullscreenElement || document.webkitFullscreenElement || null;
 const clipIsFs = () => { const f = fsNow(); return !!f && $('#clipModal').contains(f); };
 function fsExit() { const d = document; const r = (d.exitFullscreen || d.webkitExitFullscreen).call(d); if (r && r.catch) r.catch(() => {}); }

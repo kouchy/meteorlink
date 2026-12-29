@@ -170,7 +170,7 @@ buttons under it.
 | any dialog | ++esc++ | cancel |
 | any dialog | ++tab++, ++enter++, ++space++ | move between and press its buttons; the other keys of the page are blocked while a dialog is open |
 | login and password dialogs | ++enter++ in a field | the main button |
-| notifications, people, role, settings (⚙) | ++esc++ or a click elsewhere | close the bubble |
+| notifications, role, settings (⚙) | ++esc++ or a click elsewhere | close the bubble |
 | date and time picker (Start: stop time; Monitor: end of the night) | ++esc++ or a click elsewhere | close it |
 | date and time picker | ++enter++ in a field | take the value typed |
 | date and time picker | wheel over a column | step the hours, minutes or seconds |
@@ -185,7 +185,7 @@ buttons under it.
 | Monitor → Files & folders, list of the acquisitions | ++arrow-down++ / ++arrow-up++ | open the list, then move in it |
 | Monitor → Files & folders, list of the acquisitions | ++enter++ / ++esc++, or a click elsewhere | take the acquisition marked / close the list |
 | Monitor → tile Power, bubble of the USB devices | ++esc++ or a click elsewhere | close the bubble |
-| header, full screen button | ++esc++ | leave the full screen (the browser) |
+| ⚙, **Full screen** | ++esc++ | leave the full screen (the browser) |
 
 ## Pages of MeteorLink Catalog
 

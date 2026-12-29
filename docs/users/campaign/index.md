@@ -84,15 +84,13 @@ The header is always there. From left to right:
 | **Stop night**, **Stop…** | while a night runs, or a camera has a schedule ([Stop](watch.md#stop)) |
 | **?** | shows or hides the introduction at the top of each tab |
 | 🔔 | the notifications: the alerts active now, and the history |
-| the people | how many people have the page open |
-| your role | *observer*, your name when you are an operator, or *open* ([Several people at once](../multi-user.md)) |
-| ⚙ | the settings of your browser (below) |
-| the last button | the page in full screen |
+| your role | *observer*, your name when you are an operator, or *open*, then how many people have the page open. Its bubble: log in or out, the password, who is connected ([Several people at once](../multi-user.md)) |
+| ⚙ | the settings of your browser (below), and the page in full screen |
 
 - A button you cannot use now is grey, and its tooltip says why.
 - **OFFLINE**, in red, means the page gets no answer from the dashboard. The night goes on, and the page recovers by
   itself.
-- On a phone, **?** and the text of your role are not shown.
+- On a phone, **?** and the text of your role are not shown, and the clock shows the hour without the date.
 - In 🔔, the button beside a message copies its text: useful to
   [report a problem](https://github.com/kouchy/meteorlink/issues).
 
@@ -104,6 +102,7 @@ They are kept in your browser: each person has their own.
 |---|---|
 | **Theme** | *Outdoor*: nearly black, for the observing site. *Indoor*: more contrast, for a lit room |
 | **Interface size** | the size of everything: text, buttons, icons |
+| **Full screen** | the page over the whole screen, without the bars of the browser; not on an iPhone |
 | **Refresh every** | how often the page asks the machine for news: 0.5, 1, 2, 5 or 10 s. Shorter is more work for the machine |
 | **Night vision** | *Outdoor* theme only. **Brightness**: 55 % at first. **Red light**: everything in red, to keep your eyes used to the dark; on at first |
 | **Sounds** | a sound at each error and at each meteor, played by the machine or by your browser |
