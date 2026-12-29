@@ -349,6 +349,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- **Viewer on a phone held on its side: the sheet of the sources takes the screen.** It opened under its button,
+  where a low screen has no room: most of it was below the edge.
 - **The bell keeps its colour when the notification center is open**: red with an error active, yellow with a
   warning, instead of the blue of an open bubble.
 - **A phone on its side: the bubbles of the header scroll.** Settings and the people of the page were taller than

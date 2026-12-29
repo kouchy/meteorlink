@@ -408,6 +408,10 @@
   #tab-replay.active:has(#r_pvBox.folded) > #r_srcRow { grid-row: 1; }   /* (the source first, as upright) */
   #tab-replay.active:has(#r_pvBox.folded) > #r_view { grid-row: 2; height: auto; margin-bottom: var(--sp-2); }
   #r_right select, #r_right input { max-width: 100%; }   /* (the settings of a camera: no wider than their column) */
+  /* the sheet of the sources: over the whole screen (a low one: under its button there is no room for it) */
+  #r_srcPop { position: fixed; z-index: 40; top: var(--sp-2); left: var(--sp-2); right: var(--sp-2); width: auto; max-width: none;
+    max-height: calc(100dvh - var(--vw-bottom, 0px) - 2 * var(--sp-2)); overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box;
+    background: linear-gradient(var(--surface-pop), var(--surface-pop)), var(--page); }
   /* the width of the image: a grip between the two columns (--ls-w, static/app/replay/panels.js) */
   #r_lsGrip { display: block; grid-column: 1 !important; grid-row: 1 / span 40; justify-self: end; position: sticky; top: 0; z-index: 5;
     width: 1.25rem; margin-right: calc(-0.625rem - var(--sp-1)); height: calc(100dvh - var(--vw-bottom, 0px) - 2px); touch-action: none; }
