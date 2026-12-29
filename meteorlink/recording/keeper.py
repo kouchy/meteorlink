@@ -7,13 +7,14 @@ each segment, whether a night that keeps only its meteors would have removed its
 
     python3 tools/keeper.py CAMERA_FOLDER --launch N [--margin 2] [--hole 30] [--buffer 360] [--every 5] [--once]
 
-MODE "meteors" (--mode meteors; Campaign starts it only for the night a trial key written by hand names with that
-mode, campaign/keepkey.py; nothing in the pages asks for it): the images of a
+MODE "meteors" (--mode meteors; Campaign starts it for a night Start asked to keep the meteors only of,
+campaign/keepmode.py): the images of a
 segment that could go ARE REMOVED, and only them: its .csv stays, and the register (removed.py) says the segment
 existed before its file goes (Keeper._take_away says in which order, and what is checked again at that moment).
 Two locks more than the option: the record of the launch must say the mode "meteors" (the night runner writes
-"full", but for the night of such a key), and once the launch is over nothing more goes without --drain (a night that ended in a way nobody chose
-keeps its buffer until somebody asks).
+"full" for every other night), and once the launch is over nothing more goes without --drain (the night runner
+gives it to the last turn of a night that reached its end; a night that ended in a way nobody chose keeps its
+buffer until somebody asks).
 
 (tools/keeper.py first learns which folders of this machine are read only; this module alone does not know them.)
 
@@ -266,6 +267,7 @@ class Keeper:
         # remove: the images of a segment that could go are removed (only for a launch whose record says the mode
         # "meteors"); drain: also once the launch is over (without it, what is left when a launch ends is kept)
         self.remove, self.drain, self.evs = bool(remove), bool(drain), {}   # evs: event -> the Frame_Index it holds
+        self.live = True   # False: nothing goes while the launch is not over (a launch of before, finished by the keeper of a later one)
         self.parent = parent   # the pid of the process that started this keeper and watches its key (--with-parent): gone, nothing goes
         self.wrong = set()                  # the events of the launch that do not read back as their sheet says
         self.paths = layout.Paths(folder, layout.LAYOUT)
@@ -666,8 +668,8 @@ class Keeper:
             raise events.EventError("no room on the disk for it (%.1f MB to write)" % (need / 1e6))   # (the same words at each try)
 
     def orphan(self):
-        """Whether the process that started this keeper (the night runner, which reads the trial key again and stops
-        a keeper that removes) is gone: this keeper then removes nothing more. Never when no parent was given."""
+        """Whether the process that started this keeper (the night runner, which stops
+        a keeper that removes when the driver ends) is gone: this keeper then removes nothing more. Never when no parent was given."""
         if self.parent is None:
             return False
         try:
@@ -966,7 +968,7 @@ class Keeper:
             except OSError:
                 why.append("its file of images is not there any more")
             refused = False
-            if not why and self.remove and rec.get("mode") == launches.METEORS and (self.drain or not over) and not self.stopping:
+            if not why and self.remove and rec.get("mode") == launches.METEORS and (self.drain if over else self.live) and not self.stopping:
                 if s.refused and time.monotonic() - s.refused[0] < RETRY_S:
                     why.append(s.refused[1])   # (tried again later: each try reads its events again)
                 else:
@@ -1005,7 +1007,7 @@ def main(argv=None):
                          "for a launch whose record says that mode")
     ap.add_argument("--drain", action="store_true", help="mode meteors: also once the launch is over (default: what is left then is kept)")
     ap.add_argument("--with-parent", type=int, metavar="PID", help="mode meteors: nothing goes once this keeper is no more the child of "
-                    "that process (the night runner that started it, which reads the trial key again)")
+                    "that process (the night runner that started it)")
     ap.add_argument("--boot", help="the boot of the machine, as the night runner notes it (to tell that a driver is over)")
     ap.add_argument("--grace", type=float, default=GRACE_S, help=argparse.SUPPRESS)
     ap.add_argument("--give-up", type=float, default=0, help="end after that many seconds if the launch is still not over (default: never)")
@@ -1049,7 +1051,7 @@ def main(argv=None):
     except OSError as e:
         say("another keeper works in %s, or its lock cannot be taken (%s)" % (k.ev, e))
         return 4
-    k.journal(keeper="started", mode=a.mode, margin_s=a.margin, hole_s=a.hole, buffer_s=a.buffer, version=VERSION)
+    k.journal(keeper="started", mode=a.mode, margin_s=a.margin, hole_s=a.hole, buffer_s=a.buffer, version=VERSION, drain=bool(rm and a.drain))
     import threading
     asked = threading.Event()
 
@@ -1084,8 +1086,14 @@ def main(argv=None):
         launch that is over). Done once the launch of this program is over, when its driver records no more: one
         turn or two each, and no new one once --give-up is past (the lock is not held for ever). A launch whose driver
         may still live is not over: what is settled of it is written, and it is not ended. Ended well: its LAST
-        "ended" line says ok, over, nothing missing, nothing unread and no why."""
-        done = {}
+        "ended" line says ok, over, nothing missing, nothing unread and no why.
+
+        When this program empties the buffer of its own launch (--mode meteors --drain: its night reached its end),
+        what is left of the launches before goes too: each once it is over, only when its own record says
+        "meteors", and only with the margin, the hole and the buffer its own keepers were started with (the journal
+        says them; of several, the widest margin and the shortest hole; not found: a witness). Those are done again even when a witness ended them well: a launch whose
+        driver failed kept its buffer, and the night that was tried again reached its end."""
+        done, drained, cur, own = {}, {}, {}, {}
         try:
             with open(os.path.join(k.ev, JOURNAL), "rb") as f:
                 for line in f:
@@ -1093,19 +1101,38 @@ def main(argv=None):
                         x = json.loads(line)
                     except ValueError:
                         continue
-                    if isinstance(x, dict) and x.get("keeper") == "ended" and type(x.get("launch")) is int:
+                    if not isinstance(x, dict) or type(x.get("launch")) is not int:
+                        continue
+                    if x.get("keeper") == "started":
+                        cur[x["launch"]] = x.get("mode") == "meteors" and x.get("drain") is True
+                        v = [x.get(y) for y in ("margin_s", "hole_s", "buffer_s")]
+                        if not x.get("after") and all(type(y) in (int, float) and 0 <= y < 1e7 for y in v):
+                            was = own.get(x["launch"])   # (what keeps the most of all it was followed with: the widest margin
+                            # and buffer, the SHORTEST hole: a longer hole than that keeps its segments whole. A keeper run by
+                            # hand since, with other values, takes nothing away)
+                            own[x["launch"]] = [max(was[0], v[0]), min(was[1], v[1]), max(was[2], v[2])] if was else v
+                    elif x.get("keeper") == "ended":
                         done[x["launch"]] = bool(x.get("ok") and x.get("over") and not x.get("why") and not x.get("missing")
                                                  and not x.get("unread"))
+                        drained[x["launch"]] = done[x["launch"]] and bool(cur.get(x["launch"]))
             k.told.refresh()
-            todo = [e["n"] for e in k.told.list if e["n"] < a.launch and not done.get(e["n"]) and e.get("proven")]
+            rec_mode = {e["n"]: (e.get("record") or {}).get("mode") for e in k.told.list}
+            todo = [e["n"] for e in k.told.list if e["n"] < a.launch and e.get("proven")
+                    and (not done.get(e["n"]) or (rm and a.drain and e["n"] in own and rec_mode.get(e["n"]) == launches.METEORS and not drained.get(e["n"])))]
         except OSError:
             return
         for n in todo:
             if Keeper.stopping or (a.give_up and time.monotonic() - t0 > a.give_up):
                 return
-            o = Keeper(k.folder, n, a.margin, a.hole, a.buffer, say=say, boot=boot, grace_s=a.grace, )   # (a witness: no one named that launch, nothing of it goes)
-            o.journal(keeper="started", mode="witness", margin_s=a.margin, hole_s=a.hole, buffer_s=a.buffer, version=VERSION,
-                      after=a.launch)
+            # a witness, unless this program empties the buffer of its own launch (--mode meteors --drain: its night
+            # reached its end): then what is left of a launch of before goes too, once that launch is over and only
+            # when its own record says "meteors"
+            m, h, b = own.get(n) or (a.margin, a.hole, a.buffer)
+            goes = bool(rm and a.drain and n in own and rec_mode.get(n) == launches.METEORS)   # (the keeper asks its record again)
+            o = Keeper(k.folder, n, m, h, b, say=say, boot=boot, grace_s=a.grace, remove=goes, drain=goes)
+            o.live = False
+            o.journal(keeper="started", mode=a.mode if goes else "witness", margin_s=m, hole_s=h, buffer_s=b, version=VERSION, after=a.launch,
+                      drain=goes)
             try:
                 got = o.step()
                 if got.get("over") and got.get("ok") and not Keeper.stopping:

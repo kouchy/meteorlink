@@ -7,7 +7,7 @@ import {poll} from '../monitor/status.js';
 import {blackCalibrate, blackText, blackUncalibrated, cmpMeasure, updBlack, updCmp} from './camera.js';
 import {campreFill, camFill, camOf, camScan, driverOf, hasSetting, setCams, setEffective, setFields, setSetting, setValues} from './drivers.js';
 import {durMin, durTyped, effPix, fillCodecs, rateNow, untilNow, untilSet, untilUtc, untilVal, updPix} from './kind.js';
-import {updMode} from './options.js';
+import {setKeep, updMode} from './options.js';
 import {fpGet, presetFill} from './presets.js';
 import {SCHED, nightText, periodText, schedBody, schedEvery, scheduleAll, scheduleOf} from '../schedule.js';
 import {TABS, applyTab, camPicked, initTabs, readDom, refreshTab, renderTabs, saveCur} from './tabs.js';
@@ -119,6 +119,11 @@ async function runPreflight(tab = readDom()) {   // checks for a camera, its set
   if (fd.out) q.set('out', fd.out);
   if (fd.min_free_gb) q.set('keep_gb', fd.min_free_gb);
   if (schedEvery()) q.set('schedule', '1');
+  if (fd.keep === 'meteors') {   // Keep = Meteors only: its conditions are a check, and the room is the one of its buffer
+    for (const k of ['keep', 'keep_margin_s', 'keep_buffer_min']) q.set(k, fd[k] || '');
+    q.set('segment_s', tab.segment_s || ''); q.set('fmdt_preset', tab.fmdt_preset || '');
+    if (tab.fmdt_off || DEF.fmdt_built === false) q.set('fmdt_off', '1');
+  }
   const r = await api('/api/preflight?' + q);
   if (r.error) { notify('error', 'Pre-flight checks could not run: ' + r.error); return null; }
   return r.checks || [];
@@ -220,6 +225,8 @@ export function init() {
     const where = [...new Set(tabs.map(x => (x.base || {}).name).filter(Boolean))];   // the folders of the nights written (each camera its own)
     const html = `<div class="srcbar ${real ? 'camera' : 'demo'}">${real ? `⚠ REAL NIGHT · ${real > 1 ? real + ' REAL CAMERAS record' : 'the REAL CAMERA records'} into ${esc(where.join(' and ') || 'the chosen folder')}`
       : `SIMULATED NIGHT · no real camera`}</div>` +
+      (fd.keep === 'meteors' ? `<p class="lvl warn"><b>METEORS ONLY: the images that hold no meteor are REMOVED during the night</b>, once they are ${esc(fd.keep_buffer_min || 60)} min old, ` +
+        `and cannot be brought back. Each meteor FMDT finds stays with ${esc(fd.keep_margin_s || 2)} s before and after; a meteor FMDT misses is lost. For a night to keep whole, cancel and choose <b>Full recording</b>.</p>` : '') +
       (adds.length ? `<p class="lvl warn"><b>${adds.length > 1 ? 'These folders exist already' : 'This folder exists already'} and ${adds.length > 1 ? 'hold' : 'holds'} a recording:</b> ${adds.map(a => `<span class="mono">${esc(a)}</span>`).join(', ')}. ` +
         `The new acquisition is added to it: nothing is erased, the Viewer shows both one after the other, as one night. For a night of its own, cancel and give another name.</p>` : '') +
       (bad.length ? `<p class="lvl error">${bad.length} pre-flight check${bad.length > 1 ? 's' : ''} FAILED${many ? ' (every camera)' : ''}:</p><table>${pfRows(bad)}</table>` : '') +
@@ -229,6 +236,7 @@ export function init() {
       row('Stops', fd.until ? fd.until + ' UTC · ' + hm(Date.parse(fd.until + 'Z')) + ' ' + tzLabel(Date.parse(fd.until + 'Z')) + ' (in ' + fmtDur((Date.parse(fd.until + 'Z') - Date.now()) / 1000) + ')' : fd.duration_min ? 'after ' + fd.duration_min + ' min' : 'only when you stop it') +
       (fd.campaign ? row('Campaign', fd.campaign + (fd.out && !schedEvery() ? ' (kept in the plan only: a custom output folder has no night.json)' : '')) : '') +
       row('Keep free', `${fd.min_free_gb || 20} GB on the disk of the night (each camera stops writing its segments below)`) +
+      row('Keep', fd.keep === 'meteors' ? `METEORS ONLY · margin ${fd.keep_margin_s || 2} s · buffer ${fd.keep_buffer_min || 60} min` : 'the full recording') +
       row('After a reboot', fd.restart_after_reboot ? 'the night starts again by itself' : 'the night stops (an error, not restarted)') + '</table>' +
       blocks.map(b => b.html).join('');
     if (schedEvery()) return scheduleConfirm(tabs, fd, html, nBad, many, pv0);
@@ -245,12 +253,14 @@ export function init() {
       r.results.forEach(x => x.code === 200
         ? notify('ok', `Camera ${x.camera_name || x.camera} started → ${x.out}` + (x.fmdt ? '' : ' · without detection: ' + (x.fmdt_why_off || 'FMDT off')))
         : notify('error', `Camera ${(camOf(x.camera) || {}).name || x.camera} did not start: ${x.error}`, 30000));
+      if (r.started) { setKeep('full'); updMode(); }   // Meteors only is chosen again at each start
       await poll();
       if (r.started) document.querySelector('nav button[data-tab=mon]').click();
       return;
     }
     if (r.error) { notify('error', 'The night did not start: ' + r.error, 30000); await poll(); return; }
     notify('ok', 'Night started → ' + r.out + (r.fmdt ? '' : ' · without detection: ' + (r.fmdt_why_off || 'FMDT off')));
+    setKeep('full'); updMode();
     await poll();
     document.querySelector('nav button[data-tab=mon]').click();
   }
@@ -274,6 +284,7 @@ export function init() {
       if (r.error) notify('error', `Camera ${name}: not scheduled: ${r.error}`, 30000);
       else { ok++; notify('ok', `Camera ${name} scheduled: next night ${r.next ? r.next.date + ', ' + String(r.next.start).slice(11, 16) + ' → ' + String(r.next.end).slice(11, 16) + ' UTC' : 'to come'}`); }
     });
+    if (ok) { setKeep('full'); updMode(); }
     await poll();
     if (ok) document.querySelector('nav button[data-tab=mon]').click();
   }

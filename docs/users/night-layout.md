@@ -49,6 +49,7 @@ answers one question about the night.
     time/             how right the clock was
     fmdt/             what FMDT detected
     ground_truth/     what you labelled
+    events/           the meteors kept aside (a night that keeps the meteors only)
 ```
 
 The folder of a camera, file by file. `<time>` is the UTC time of the first frame of the file, to the microsecond
@@ -98,7 +99,7 @@ The folder of a camera, file by file. `<time>` is the UTC time of the first fram
 |---|---|
 | `live/fmdt_index.csv` | the driver: which acquired frame each frame sent to FMDT is |
 | `live/<launch>_run_<n>/` | one folder per start of FMDT ([below](#one-run-of-fmdt)) |
-| `meteor_clips/` | short videos of the meteors, `<launch>_run<n>_meteor_<id>_track_<id>.mp4`, when the FMDT preset asks for clips |
+| `meteor_clips/` | short videos of the meteors, `<launch>_run<n>_meteor_<id>_track_<id>.mp4`, in the nights recorded by the versions before: FMDT is not asked for clips any more, the folder stays empty |
 
 **`ground_truth/`**: made at the first label, by the Viewer: `ground_truth.json` and `ground_truth.history.jsonl`
 ([Tracks and ground truth](formats.md#tracks-and-ground-truth)).
@@ -107,7 +108,8 @@ A few rules that hold for the whole tree:
 
 - **`recording/`**, not `frames/`: an event camera produces a stream of events, not frames.
 - **Recorded, then produced**: `recording/`, `acquisition/`, `config/` and `time/` never change once the night is over,
-  except `night_runner.log`, which grows until the last logs of FMDT are packed. `fmdt/live/` is completed after it
+  except `night_runner.log`, which grows until the last logs of FMDT are packed, and except `recording/` in a night
+  that keeps [the meteors only](#a-night-that-keeps-the-meteors-only). `fmdt/live/` is completed after it
   (`frame_logs.logz` when the packing ends, `trajectories.json` when the night is first opened in the Viewer; neither
   in a [folder that is read only](campaign/prepare.md#a-folder-that-is-read-only));
   `ground_truth/` changes with every label.
@@ -323,6 +325,23 @@ A night is a plain folder: any tool that copies folders will do.
 
     Each frame is decoded and compared with its checksum. Only the `.binz` files have one: a `.bin`, a `.csv` or a label
     cannot be checked this way, which is why step 3 matters.
+
+### A night that keeps the meteors only
+
+With **Keep: Meteors only** ([Start](campaign/start.md#keep-the-full-recording-or-the-meteors-only)), `recording/` does
+not hold the whole night: the file of images of a segment (`seg_*.bin` or `.binz`) is removed once nothing of it is to
+be kept, while the night records and when it reaches its end. Its `seg_*.csv` stays, so the time and the number of
+every frame of the night are kept. What is kept of the images is in **`events/`**:
+
+| File | Holds |
+|---|---|
+| `evt_<time>_L<launch>_F<frame>.binz` (or `.bin`), `.csv`, `.json` | one event: the frames of a meteor with its margin, of a short moment FMDT did not look at, or of a passage that was labelled; their rows of the `.csv` of the segments, as they were; and its sheet (why it is kept, where it comes from) |
+| `removed.jsonl` | the register: one line per segment whose images were removed, written before the file goes |
+| `keeper.jsonl`, `keeper_state.json` | the journal and the state of the keeper, the program that writes the events and removes the images |
+
+The Viewer reads such a night as any other: a frame that is in an event is shown from it, the others are said to be
+*not kept*. To copy such a night, take the whole folder of the camera, `events/` included: `recording/` alone holds
+only what was not removed yet.
 
 To take **one camera** only, copy its whole folder `<night>/<camera>/`. Do not copy `recording/` alone: the size of the
 image and the pixel format are in `acquisition/session_*.json`, and the times in the `.csv` files.

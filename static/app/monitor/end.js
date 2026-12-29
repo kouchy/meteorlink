@@ -102,7 +102,7 @@ export function init() {
       setTimeout(poll, 2500); return;
     }
     const stop = !(ST && ST.fmdt && ST.fmdt.paused);
-    if (!await ask(stop ? {title: 'Stop FMDT?', yes: '⏸ Stop FMDT', danger: true, html: 'FMDT ends cleanly (its tracks and clips are written) and is not restarted: <b>no meteor detection</b> until you start it again. The acquisition and the raw recording go on.'}
+    if (!await ask(stop ? {title: 'Stop FMDT?', yes: '⏸ Stop FMDT', danger: true, html: 'FMDT ends cleanly (its tracks are written) and is not restarted: <b>no meteor detection</b> until you start it again. The acquisition and the raw recording go on.'}
       : {title: 'Start FMDT again?', yes: '▶ Start FMDT', html: 'FMDT starts again within a few seconds, with the settings below, on the frames from now on (the frames recorded while it was stopped can be analyzed later).'})) return;
     const r = await api('/api/fmdt/pause', {paused: stop, runner: MON.rid});
     if (r.error) notify('error', (stop ? 'FMDT not stopped: ' : 'FMDT not started: ') + r.error);

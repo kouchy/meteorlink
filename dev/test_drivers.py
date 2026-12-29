@@ -1223,6 +1223,26 @@ def test_campaign_previews(tmp):
         assert plan is None and "is read only" in why and os.listdir(os.path.join(opened, "2026-12-28")) == [], (plan, why)
         plan, why = launch.plan_of({"camera": east, "night": "2026-12-29", "folder": opened, "duration_min": 5})
         assert "read only" not in str(why) and "cannot be written" not in str(why), (plan, why)   # (the night next to it: not for that)
+        # Keep = Meteors only asked without detection: refused by hand; a scheduled evening is recorded in full, and says why
+        q = {"camera": east, "night": "2026-12-29", "folder": opened, "duration_min": 5, "fmdt_off": True}
+        full, why = launch.plan_of(q)
+        assert full is not None and "keep" not in full, (full, why)
+        plan, why = launch.plan_of(dict(q, keep="meteors"))
+        assert plan is None and "Meteors only needs the detection" in why, (plan, why)
+        plan, why = launch.plan_of(dict(q, keep="meteors"), unattended=True)
+        assert why is None and plan["keep"]["mode"] == "full" and plan["keep"]["asked"] == "meteors" and "detection" in plan["keep"]["why"], (plan, why)
+        plan, why = launch.plan_of(dict(q, keep="meteors", keep_buffer_min=2), unattended=True)
+        assert plan is None and "buffer" in why, (plan, why)   # (a request that cannot be read is refused in every case)
+        plan, why = launch.plan_of(dict(q, keep="meteors"), unattended="schedule")
+        assert plan is None and "Meteors only needs the detection" in why, (plan, why)   # (a schedule being made: refused for the mode itself)
+        # ... and the pre-flight checks say the same before the start, as an error with its reason
+        from meteorlink.campaign import checks as _checks
+        for sched in (False, True):
+            pf = {c["name"]: c for c in _checks.preflight(camera=east, folder=opened, night="2026-12-29", schedule=sched,
+                                                           keep_mode={"keep": "meteors", "fmdt_off": True})}
+            assert pf["Keep: Meteors only"]["level"] == "error" and "needs the detection" in pf["Keep: Meteors only"]["detail"], pf.get("Keep: Meteors only")
+        pf = {c["name"]: c for c in _checks.preflight(camera=east, folder=opened, night="2026-12-29", keep_mode={"keep": "meteors", "keep_buffer_min": 2})}
+        assert pf["Keep: Meteors only"]["level"] == "error", pf.get("Keep: Meteors only")
         for k in (k_in, k_open, r["key"]):
             assert disks.set_folder({"action": "remove", "key": k})[0] == 200
         # camera presets

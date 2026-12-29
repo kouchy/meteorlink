@@ -1,6 +1,6 @@
 """An event: the frames kept around a meteor, copied out of the segments of a night into events/ in the folder of a camera.
 
-Nothing of MeteorLink writes an event during a night yet: this module is how one is written, read and checked.
+The keeper (keeper.py) writes them while a night records: this module is how one is written, read and checked.
 
     events/evt_<UTC of its first frame>_L<launch>_F<its first Frame_Index>.binz   the frames (.bin when the night is not compressed)
     events/evt_....csv                                                           one row per frame

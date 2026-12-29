@@ -15,6 +15,8 @@ from meteorlink.campaign.disks import custom_out, default_folder, folders, night
 from meteorlink.campaign.procs import scan_procs
 from meteorlink.campaign.nightname import default_night
 
+EVENTS_SHARE = 0.05   # meteors only: what the events of a night are counted as, of its raw data (2 to 5 % measured)
+
 
 CHOSEN_NOTE = {"internet": "Internet chosen as the time source: in the field choose the GPS (Machine tab, Time); ",
                "both": "no single time source chosen (GPS and Internet both possible): choose one (Machine tab, Time); ",
@@ -146,9 +148,13 @@ def camera_seen(key):
     return any(drivers.same_camera(c["id"], cid) for c in p["cameras"])
 
 
-def preflight(camera=None, settings=None, hours=None, folder=None, night=None, keep_gb=None, out=None, schedule=False):
+def preflight(camera=None, settings=None, hours=None, folder=None, night=None, keep_gb=None, out=None, schedule=False, keep_mode=None):
     """The checks before a night, for the camera and settings of the Start form: the folders of the nights and their
-    free space, the night folder, the clock and the GPS, the camera (the checks of its driver), FMDT, systemd."""
+    free space, the night folder, the clock and the GPS, the camera (the checks of its driver), FMDT, systemd.
+    keep_mode: what Start asks to keep, as it sends it ({keep, keep_margin_s, keep_buffer_min, segment_s, fmdt_off,
+    fmdt_preset}); for the meteors only (keepmode.py) the room is the one of the buffer and of the events, and the
+    conditions of the mode are a check."""
+    from meteorlink.campaign import keepmode
     from meteorlink.campaign import drivers
     from meteorlink.campaign.nightctl import has_systemd
     checks = []
@@ -168,12 +174,20 @@ def preflight(camera=None, settings=None, hours=None, folder=None, night=None, k
     rate = (drivers.rate_gb_h(d, vals or {}, cam) if d else None) or GB_PER_HOUR["Mono12p"]
     what = (vals or {}).get("pixel_format") or "raw"
     keep = 20.0 if keep_gb is None else keep_gb   # --min-free-gb: no segment is written below it
+    mo, mo_err = keepmode.asked(keep_mode) if isinstance(keep_mode, dict) else (None, None)
+    buf_gb = mo["buffer_s"] / 3600.0 * rate if mo else 0.0   # meteors only: the raw frames wait there, then go
+    mo_note = (" (meteors only: a buffer of %.0f GB, then the events, counted as %d %% of the raw data: an estimate)"
+               % (buf_gb, round(100 * EVENTS_SHARE))) if mo else ""
 
     def room(free_gb):   # (level, hours of recording) of a disk
+        if mo:   # the buffer must fit; past it only the events stay
+            left = (free_gb - keep - buf_gb) if free_gb is not None else 0.0
+            h = max(0.0, left) / (rate * EVENTS_SHARE)
+            return ("error" if left <= 0 else "ok" if hours is None or h >= hours else "warn"), h
         h = max(0.0, free_gb - keep) / rate if free_gb is not None else 0.0
         return ("ok" if (hours is None or h >= hours) and h > 2 else "warn" if h > 1 else "error"), h
 
-    typed, refused = out, None
+    typed, refused, night_out = out, None, None   # night_out: the folder of the camera, when it can be told
     if out:   # a folder of its own, instead of a folder of the nights
         out, refused = custom_out(out, folder)
     if refused:   # a name inside a folder of the nights that cannot hold it
@@ -184,8 +198,9 @@ def preflight(camera=None, settings=None, hours=None, folder=None, night=None, k
         free, total = disk_free_gb(out)
         lvl, h = room(free)
         add("Output folder", "error" if why else lvl, why or "%s, on the disk mounted at %s, %.0f GB free of %.0f GB -> %.1f h of %s at ~%.0f GB/h%s"
-            % (out, nightrun.mount_of(out) or "?", free or 0, total or 0, h, what, rate, "" if hours is None else " (needed: %.1f h)" % hours))
+            % (out, nightrun.mount_of(out) or "?", free or 0, total or 0, h, what, rate, ("" if hours is None else " (needed: %.1f h)" % hours) + mo_note))
         appends("Output folder (not empty)", out)
+        night_out = out
     fl = [] if out else [f for f in folders() if f["write"]]
     chosen = None if out else write_folder(folder) if folder else default_folder()
     for f in fl:   # the chosen folder of the nights (checked), the others for information
@@ -195,7 +210,7 @@ def preflight(camera=None, settings=None, hours=None, folder=None, night=None, k
             lvl, h = room(f["free_gb"])
             add(name, lvl if is_chosen else "ok", "%s%s, %.0f GB free of %.0f GB -> %.1f h of %s at ~%.0f GB/h%s"
                 % (f["path"], "" if f["disk"] else " (internal disk, shared with the system)", f["free_gb"] or 0, f["total_gb"] or 0, h, what, rate,
-                   "" if hours is None or not is_chosen else " (needed: %.1f h)" % hours))
+                   ("" if hours is None or not is_chosen else " (needed: %.1f h)" % hours) + (mo_note if is_chosen else "")))
         elif f["default"] or (folder and f["path"] == folder):
             add(name, "error", "%s (Machine > Disks and folders)" % f["state"])
     if out:
@@ -212,6 +227,8 @@ def preflight(camera=None, settings=None, hours=None, folder=None, night=None, k
                 "migrate --camera NAME puts them in the folder of their camera first" % root)
             continue
         nd = os.path.join(root, cname) if root and cname else None
+        if nd:
+            night_out = nd
         if nd and appends("Night folder %s" % n, nd):
             pass
         elif root and cname:
@@ -260,6 +277,27 @@ def preflight(camera=None, settings=None, hours=None, folder=None, night=None, k
         chk = drivers.check(d, cam["id"], sfile)
         for x in chk["checks"]:
             add("Camera: %s" % x["name"], x["level"], x["detail"])
+        if mo or mo_err:   # Keep = Meteors only: its conditions, as the start will ask them
+            why = mo_err
+            if not why:
+                from meteorlink.campaign import presets
+                pre = None if keep_mode.get("fmdt_off") else presets.get(str(keep_mode.get("fmdt_preset") or ""))
+                on = bool(pre) and bool(d["manifest"]["fmdt"]) and os.access(CFG.get("fmdt_bin") or "", os.X_OK)
+                try:
+                    seg = float(str(keep_mode.get("segment_s") or "").strip() or keepmode.SEGMENT_S)
+                except ValueError:
+                    seg = keepmode.SEGMENT_S   # (refused with the other recording options)
+                why = keepmode.refusal(mo, {"enabled": on, "preset": pre}, chk.get("features"), seg)
+                there = None if why or not night_out else keepmode.mixed(night_out, keepmode.METEORS)
+                if there and schedule:   # (a schedule is not refused for what the folder of one evening holds)
+                    add("Keep: this first night", "warn", "%s: this night is recorded in full, the next ones keep only their meteors" % there)
+                elif there:
+                    why = there
+            add("Keep: Meteors only", "error" if why else "warn", why or (
+                "the images that hold no meteor are REMOVED during the night, once they are %g min old: the meteors stay, "
+                "with %g s before and after each" % (mo["buffer_s"] / 60.0, mo["margin_s"])))
+        elif night_out and (there := keepmode.mixed(night_out, keepmode.FULL)):
+            add("Keep: Full recording", "warn" if schedule else "error", there + (": the schedule is made all the same" if schedule else ""))
         if not d["manifest"]["fmdt"]:
             add("Detection (FMDT)", "warn", "the %s driver does not feed FMDT yet (fmdt = false): the night is recorded "
                                             "without detection" % d["manifest"]["name"])

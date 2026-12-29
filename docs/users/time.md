@@ -183,7 +183,7 @@ What to know:
 
 ## Can the time of a night be trusted?
 
-Keep **Time log** ticked in Start (section 5, Options). The night then keeps, minute by minute, how far the clock was
+Keep **Time log** ticked in Start (section 6, Options). The night then keeps, minute by minute, how far the clock was
 from its source and, with a GPS, what the GPS said. Months later, that is what tells how far the time of a frame can be
 trusted.
 

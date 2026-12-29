@@ -69,8 +69,8 @@ Four choices keep the page out of the way of the night:
   few at a time ([the gate](modules/machine.md#the-gate-of-the-page)).
 - **A core for the camera**, when asked: the thread of the driver that takes the frames is alone on it
   ([a core per camera](modules/machine.md#a-core-per-camera)).
-- **The meteor clips encoded aside**, so that FMDT never waits for a video
-  ([below](#the-meteor-clips-are-encoded-aside)).
+- **No clip asked of FMDT**, which would read no frame while each is encoded
+  ([below](#fmdt-writes-no-clip-of-the-meteors)).
 
 A browser keeps its connections to the dashboard open (HTTP/1.1): an image of the Viewer does not pay for a new
 connection each time. A connection silent for 60 s is closed.
@@ -392,10 +392,8 @@ which each change of `campaign.toml` holds from its reading to its writing: the 
 look of the server and its write, and two changes of the page never write over each other.
 
 What the mark does not do: the disk stays mounted for writing, and nothing stops a program that is not MeteorLink.
-Among the programs of MeteorLink, three are outside the rule: a camera driver or `bin2binz` started by hand with the
-folder as its output; a tool run from another account, which reads another `campaign.toml`; and, on a machine
-without systemd only, the encoders of the last clips of a night whose runner crashed or stopped waiting for them
-(with systemd they end with the unit of the night).
+Among the programs of MeteorLink, two are outside the rule: a camera driver or `bin2binz` started by hand with the
+folder as its output; and a tool run from another account, which reads another `campaign.toml`.
 
 `dev/test_readonly.py` compares the tree of a folder that is read only before and after the labels, the trajectories,
 a new folder, the runner and the tools; the preview and Start are in `dev/test_drivers.py`
@@ -404,7 +402,7 @@ a new folder, the runner and the tools; the preview and Start are in `dev/test_d
 ## Where detections are read from during a night
 
 During a night, a meteor is placed on the timeline once its track is finished (from the per-frame logs of FMDT,
-4 to 8 s after the meteor); before that it is outlined, from the time of its clip. When the run ends, `tracks.txt`
+4 to 8 s after the meteor; a night recorded before, with clips, outlined it first from the time of its clip). When the run ends, `tracks.txt`
 is used. The positions of each track are kept in `trajectories.json` of the run; when that file is missing for a
 finished run (a night copied without it), the Viewer builds it again from the packed per-frame logs
 (`frame_logs.logz`).
@@ -417,7 +415,7 @@ The user guide says how to use the page; here are the exact rules, limits and fi
 
 - Back by themselves: the dashboard, gpsd, chrony, the USB memory setting. Wait for the GPS fix and the clock sync.
 - A night that was running comes back only if it was started with **Restart acquisition automatically after
-  reboot** (Start, section 5). Without the option the night ends, with an error in the notification center: start it
+  reboot** (Start, section 6). Without the option the night ends, with an error in the notification center: start it
   again from Start.
 - An external disk is mounted by GNOME only when a desktop session is open. The dashboard mounts the known disks
   marked *automatic* at start and whenever they are plugged in (**Machine → Disks and folders**); without a desktop
@@ -593,8 +591,7 @@ confirmation of Start warns when a real camera starts with another one.
 
 **FMDT presets.** A preset is a file that holds every setting of FMDT for a camera and a lens: the 4 detection
 settings (`--ccl-hyst-lo`, `--ccl-hyst-hi`, `--knn-d`, `--trk-ddev`), the other numeric ones (`--trk-angle`,
-`--mrp-s-min`, ...), any other option of `fmdt-detect`, whether FMDT writes a clip of each meteor and the frames kept
-around the meteor in it, the conversion to 8 bits (shift, black level: `auto` or a value) and the noise margin of the
+`--mrp-s-min`, ...), any other option of `fmdt-detect`, the conversion to 8 bits (shift, black level: `auto` or a value) and the noise margin of the
 automatic black level. Its name says what it is for, e.g. `fmdt_sen_acA1920-40um_lens_12_5mm_1_4f` (sensor, lens). The
 list offers first the presets made for the model of the camera. Those shipped with MeteorLink are in `presets/fmdt/`;
 **See / edit** shows every value of the one chosen and saves the values changed as a preset of yours, in
@@ -661,7 +658,7 @@ way: the runner stops the driver cleanly at the time set.
 each step waits for the one that feeds it, and each wait has a limit. At the right, how the last status is chosen: the
 first question answered yes gives it.
 
-![Left, the driver is stopped, FMDT reads to its end, the last clips are encoded, the time log is closed and the per-frame logs are handed over to be packed; right, the status: interrupted when the system stopped the night, else finished, else refused when the driver refused the first start, else failed](../assets/diagrams/dev-campaign-night-end.svg){ width="100%" }
+![Left, the driver is stopped, FMDT reads to its end, the time log is closed, the keeper is stopped and its last turn handed over and the per-frame logs are handed over to be packed; right, the status: interrupted when the system stopped the night, else finished, else refused when the driver refused the first start, else failed](../assets/diagrams/dev-campaign-night-end.svg){ width="100%" }
 
 - **A stop hides no failure.** When the driver failed by itself and **Stop night** was clicked just after, the night is
   *failed*: a stop counts only when the driver ended because of it, or with the exit code 0.
@@ -681,49 +678,24 @@ first question answered yes gives it.
   kept while the dates of its folders (segments, session files, clips) and its ground truth file stay the same, for
   5 minutes at most, and never while a folder changed in the last 3 seconds.
 
-### The meteor clips are encoded aside
+### FMDT writes no clip of the meteors
 
-**The problem.** FMDT writes the clip of a meteor by piping its frames to `ffmpeg`, and waits for the encoding: 2 to
-5 s on a Raspberry Pi 5 for 35 frames of 3 Mpixels. During that time it reads no frame, and the driver drops what
-waits beyond `--fmdt-backlog`.
+FMDT can write a short video of each meteor (`--vid-ext-path`): it pipes the frames to `ffmpeg` and waits for the
+encoding, 2 to 5 s on a Raspberry Pi 5 for 35 frames of 3 Mpixels. During that time it reads no frame, and the driver
+drops what waits beyond `--fmdt-backlog`. Encoding aside (a relay that took the frames in memory) removed the wait but
+not the load: measured on a Raspberry Pi 5 with a sky full of meteors, the encoder took 64 % of a core, FMDT missed
+frames, and a frame FMDT did not look at is a frame nothing is known about.
 
-**What the runner does.** It puts `meteorlink/campaign/clipenc/` first in the `PATH` of FMDT, so the `ffmpeg` FMDT
-starts is ours:
+The night runner therefore **never asks FMDT for clips**, whatever the preset says (`clips` and `ext_margin` of a
+preset made before are read and not used; `--vid-ext-path` is refused among the other options of a preset). Nothing
+is lost: the Viewer shows every meteor from the recorded frames, and a night that keeps
+[the meteors only](modules/recording.md#meteorlink.recording.keeper) has each of them in an event. Monitor and the
+chime count the meteors from what FMDT says of each frame (`Tracks = ['meteor': N, ...]`, the end of `stderr.log` of
+each run: `layout.meteors_without_clips`), tracks still going on included.
 
-1. It takes the frames as fast as FMDT gives them and keeps them in memory (`/dev/shm/meteorlink_clips_<uid>/`, else
-   the runtime folder of the user).
-2. It returns at once: FMDT goes back to its frames.
-3. The real `ffmpeg` encodes them in the background with the very options FMDT gave, one clip at a time on the
-   machine, at the lowest priority.
+`fmdt/meteor_clips/` is still made in each night, and still read: the nights recorded before hold their clips there.
 
-In the picture, compare how long FMDT reads no frame (the middle box of its line), before and after.
-
-![Two time lines: FMDT alone waits 2 to 5 seconds for ffmpeg and the driver drops frames; with clipenc/ffmpeg first in the PATH, FMDT gives its frames to memory and reads on, while the real ffmpeg encodes the clip in the background](../assets/diagrams/dev-campaign-clips.svg){ width="100%" }
-
-The clip is the same file, a few seconds later. FMDT itself is not changed: it gives one frame of the clip per frame
-it reads, so only the encoder kept it waiting.
-
-**The limits.**
-
-- Beyond 1 GB of frames for one video, or under 1 GB of memory available, it feeds the real `ffmpeg` directly, as
-  before.
-- At the end of a night the runner waits for the last clips (1 minute at most; they end with the unit of the
-  night). Frames left by an encoding that was killed are removed at the next night.
-- Four environment variables, for the runner and the tests: `METEORLINK_CLIP_SPOOL`, the folder;
-  `METEORLINK_CLIP_TAG`, whose frames they are; `METEORLINK_CLIP_SPOOL_MAX` and `METEORLINK_CLIP_MEM_MIN`, the two
-  bounds.
-
-**Measured** on a Raspberry Pi 5 (2048 x 1536, 25 frames/s). Before: FMDT stopped 2.6 to 5 s per clip and 32 frames
-or more were dropped each time. With it: one pause of less than half a second is left when a clip ends, and no frame
-is dropped.
-
-**Nights without clips.** A preset may say that FMDT writes no clip (`clips = false`; **Clip of each meteor** in its
-editor): FMDT is started without `--vid-ext-path`, and nothing is lost, the Viewer shows every meteor from the
-recorded frames. Monitor and the chime then count the meteors from what FMDT says of each frame (`Tracks =
-['meteor': N, ...]`, the end of `stderr.log` of each run: `layout.meteors_without_clips`), tracks still going on
-included, so the count may move by one where the clips only counted finished meteors.
-
-**Clip player.** Loop, speed ×0.1 to ×1, previous / next clip, full screen, download of the original file. FMDT writes
+**Clip player** (the clips of the nights recorded before). Loop, speed ×0.1 to ×1, previous / next clip, full screen, download of the original file. FMDT writes
 H.264 4:4:4, which browsers cannot play: the dashboard converts each clip once for the browser; the original is not
 changed. Keys: [shortcuts](../users/shortcuts.md#meteor-clip-player).
 

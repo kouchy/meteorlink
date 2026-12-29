@@ -223,7 +223,7 @@ class Handler(BaseHTTPRequestHandler):
                                     "broken": {n: d["error"] for n, d in drivers.manifests().items() if not d["manifest"]}})
 
     def get_preflight(self, q):
-        """/api/preflight?camera=&settings=<JSON>&hours=&folder=&night=&keep_gb=&out=: the checks before a night (checks.preflight:
+        """/api/preflight?camera=&settings=<JSON>&hours=&folder=&night=&keep_gb=&out=&keep=...: the checks before a night (checks.preflight:
         folders of the nights and free space at the rate of that camera, the checks of its driver, clock and GPS,
         night folder). A bad hours or settings is ignored, not refused."""
         hours = q.get("hours", [None])[0]
@@ -246,7 +246,9 @@ class Handler(BaseHTTPRequestHandler):
                                                         q.get("folder", [None])[0] or None,
                                                         q.get("night", [None])[0] or None, keep,
                                                         q.get("out", [None])[0] or None,
-                                                        schedule=q.get("schedule", [""])[0] == "1")})
+                                                        schedule=q.get("schedule", [""])[0] == "1",
+                                                        keep_mode={k: q.get(k, [""])[0] for k in ("keep", "keep_margin_s", "keep_buffer_min", "segment_s", "fmdt_preset")}
+                                                        | {"fmdt_off": q.get("fmdt_off", [""])[0] == "1"})})
 
     def get_storage(self, q):
         """/api/storage: the external disks and the folders of the nights (disks.storage), for Machine."""

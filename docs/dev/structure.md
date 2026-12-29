@@ -24,8 +24,8 @@ meteorlink/               the Python package
     keeper.py             the keeper of a launch: writes its events, tells what could go; removes nothing in witness mode, the default
     fastpix.c  native.py  the slow steps of the decoding, in C (optional)
   campaign/               drives a night: drivers, night runner, FMDT, checks, status
-    clipenc/ffmpeg        encodes the clips of FMDT aside, so that FMDT does not wait
-    keepkey.py            the trial key of the keeper: the one night that is given a keeper, for now
+    keepkey.py            the trial key of the keeper: a night recorded in full with a witness keeper
+    keepmode.py           Keep = Meteors only, as Start asks it: its settings, when it is refused
   machine/                the computer: network, audio, time source, processor, power
   catalog/                MeteorLink Catalog: index, site, accounts, proposals, runner
 static/                   the browser side, served as it is (no build step)

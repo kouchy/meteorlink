@@ -4,9 +4,12 @@
     <config folder>/fmdt_presets/<name>.json       made in the Start tab (~/.config/meteorlink/fmdt_presets)
 
 A preset holds the four detection settings (params), the other numeric settings (more), any other options of
-fmdt-detect (options), whether FMDT writes a clip of each meteor (clips) and the frames kept around the meteor in it (ext_margin), and how a frame goes to 8 bits for
+fmdt-detect (options), and how a frame goes to 8 bits for
 FMDT (fmdt_shift, fmdt_black and the noise margin of the automatic black level). Start chooses one; the night runner
 gets it in the plan and writes it in config/fmdt_preset.json of the night.
+
+FMDT writes no clip of the meteors any more, in any night (it read no frame while each was encoded): the fields
+clips and ext_margin of the presets made before are read and not used, clips is always given back false.
 """
 
 import json
@@ -118,7 +121,7 @@ def check(p, known="ask"):
                 raise ValueError(err)
         out["options"] = text
         out["ext_margin"] = _num(p.get("ext_margin", 15), 0, 500, True, "frames around a meteor")
-        out["clips"] = str(p.get("clips", True)).strip().lower() not in ("false", "0", "no", "off", "none", "")
+        out["clips"] = False   # (FMDT writes no clip any more, whatever a preset made before says)
         rh = _num(p.get("restart_h") or 0, 0, 168, False, "restart of FMDT (hours)")
         if 0 < rh < 0.25:
             raise ValueError("restart of FMDT: 0 (never), or 0.25 h at least")
@@ -139,8 +142,8 @@ OPTS_RE = re.compile(r"[A-Za-z0-9_.:,+= -]*")
 NIGHT_OPTS = {   # options the night runner sets itself
     "--vid-in-path": "the night runner feeds FMDT from the camera", "--vid-in-dec": "the night runner feeds FMDT (RAW-STREAM)",
     "--log-path": "the night runner sets the folder of the per-frame logs", "--log-trk-end": "the night runner gives it",
-    "--trk-roi-path": "the night runner sets it", "--vid-ext-path": "the night runner sets the folder of the clips",
-    "--vid-ext-margin": "the field Frames around a meteor", "--help": "FMDT would print its help and detect nothing",
+    "--trk-roi-path": "the night runner sets it", "--vid-ext-path": "FMDT writes no clip of the meteors: it would read no frame while each is encoded",
+    "--vid-ext-margin": "FMDT writes no clip of the meteors", "--help": "FMDT would print its help and detect nothing",
     "--version": "FMDT would print its version and detect nothing",
     "--vid-in-stop": "FMDT would stop detecting after this frame", "--vid-in-loop": "the frames come from the camera",
     "--vid-in-skip": "FMDT would skip frames: fast meteors are lost", "--vid-out-play": "there is no screen",

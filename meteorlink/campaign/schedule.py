@@ -770,7 +770,7 @@ def create(p):
     if night is None:
         return 400, {"error": "no night in this schedule: its last evening is past, or the Sun does not go %g degrees under the "
                               "horizon at this place on these dates (%s twilight)" % (twilight.TWILIGHTS[sch["twilight"]], sch["twilight"])}
-    plan, err = launch.plan_of(dict(request, night=date, until=until_text(night["end"])))
+    plan, err = launch.plan_of(dict(request, night=date, until=until_text(night["end"])), unattended="schedule")
     if err:
         return 400, {"error": err}
     fold = launch._chosen_folder(request)

@@ -174,11 +174,7 @@ def ask_stop(state, proc):
 # ---------------------------------------------------------------------------------------------------------------- #
 def test_to_its_end(tmp):
     state, out, _ = setup(tmp, until=until_in(4), camera="/home/u/pl/demo.toml#East", camera_name="East")
-    # an ffmpeg that takes 6 s to "encode" a clip, more than the night lasts: FMDT must not wait for it, the night must
-    # (no wait on a machine without a memory folder, where FMDT waits for its clip as it always did)
-    spool = nightrun.spool_dir()
-    slow = fake_bin(tmp, ffmpeg='#!/bin/sh\nfor a in "$@"; do out="$a"; done\nsleep %d\ncat > "$out"\n' % (6 if spool else 0))
-    pr = start(state, {"PATH": slow, "FAKE_FMDT_CLIP": "5000"})
+    pr = start(state, {"FAKE_FMDT_CLIP": "5000"})   # (the stand-in would write a clip if it were asked for one)
     assert pr.wait(30) == 0
     r = run_of(state)
     assert r["status"] == "finished" and r["outcome"] == "its end time" and r["ended_by"] == "time", r
@@ -205,12 +201,7 @@ def test_to_its_end(tmp):
     assert z.complete and z.frames > 0
     assert "(II) camera fake opened" in open(os.path.join(out, "acquisition", "acquisition.log")).read()
     assert not os.path.exists(r["fifo"]), "FIFO left"
-    clip = os.path.join(out, "fmdt", "meteor_clips", r["launch"] + "_run1_meteor_1_track_0001.mp4")
-    assert open(clip).read() == "x" * 5000, "the clip of FMDT is not whole when the night says it is finished"
-    took = float(open(os.path.join(run1, "stderr.log")).read().split("clip written in ")[1].split()[0])
-    if spool:   # a machine with a memory folder (Linux): encoded aside, and no frame left waiting
-        assert took < 1.5, "FMDT waited %.2f s for its clip" % took
-        assert not nightrun.spool_busy(spool, r["launch"]), os.listdir(spool)
+    assert "--vid-ext" not in cmd and os.listdir(os.path.join(out, "fmdt", "meteor_clips")) == [], "FMDT was asked for a clip"
     settings = open(nightrun.files(state)["settings"]).read()
     assert 'pixel_format = "Mono8"' in settings and "fps = 10.0" in settings, settings
 
@@ -1324,8 +1315,9 @@ def test_end_from_monitor(tmp):
 
 
 def test_without_clips(tmp):
-    """A preset that asks for no clip: FMDT is not told to write any, and the meteors are still counted."""
-    pre = dict(setup(tmp)[2]["fmdt"]["preset"], clips=False)
+    """FMDT is never told to write a clip, even by a preset made before that asks for them, and the meteors are
+    still counted."""
+    pre = dict(setup(tmp)[2]["fmdt"]["preset"], clips=True, ext_margin=15)
     state, out, _ = setup(tmp, until=until_in(3), fmdt={"preset": pre})
     assert start(state).wait(30) == 0
     r = run_of(state)

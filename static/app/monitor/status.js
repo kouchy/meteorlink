@@ -173,11 +173,11 @@ export function render(s) {
   // state: why a disk has no numbers, next to its name (the columns of the numbers are too narrow for words)
   const drow = (name, state, free, hrs, cls, title) => `<tr class="${cls || ''}" title="${esc(title)}"><td${state ? ' class="st"' : ''}>${esc(name)}${state ? ': ' + esc(state) : ''}</td><td>${free}</td><td>${hrs}</td></tr>`;
   const rows = [drow(main.name, main.mounted ? '' : noDisk ? 'no folder chosen' : main.state || 'not mounted', main.mounted ? num(main.free_gb) : '—', main.mounted && main.hours_left != null ? num(main.hours_left, 1) : '',
-      'lvl ' + dlvl, noDisk ? 'Choose the folder of the nights in Machine > Disks and folders' : `${main.mount ? main.mount + ': ' : ''}disk of the night (raw segments, clips, ground truth)${alsoInt(main)}`)]
+      'lvl ' + dlvl, noDisk ? 'Choose the folder of the nights in Machine > Disks and folders' : `${main.mount ? main.mount + ': ' : ''}disk of the night (raw segments, events, ground truth)${alsoInt(main)}`)]
     .concat(DL.slice(1).map(x => drow(x.name, x.mounted ? '' : x.state || 'not mounted', x.mounted ? num(x.free_gb) : '—', x.mounted && x.hours_left != null ? num(x.hours_left, 1) : '',
       !x.mounted ? 'lvl error' : x.internal && intLow ? 'lvl warn' : '', `${x.mount}: another disk with a folder of the nights (Machine > Disks and folders)${alsoInt(x)}`)))
     .concat(main.internal || DL.some(x => x.internal) ? [] : drow('Internal', '', num(d.int_free_gb), '', intLow ? 'lvl warn' : '', `Internal disk of the machine: ${INT_T}`));
-  const dnote = [d.enough_until_end === false ? 'full before the end of the night!' : '', intLow ? 'internal disk almost full!' : ''].filter(Boolean).join(' · ');
+  const dnote = [d.enough_until_end === false ? 'full before the end of the night!' : '', intLow ? 'internal disk almost full!' : '', d.meteors_only ? 'meteors only: hours left are an estimate' : ''].filter(Boolean).join(' · ');
   tM.unshift(`<div class="tile wide ${dlvl}"><div class="k">Disk free${lvlIcon(dlvl)}</div><table class="dktab"><colgroup><col><col style="width:3.4em"><col style="width:3em"></colgroup><tr><th>disk</th><th>GB</th><th title="hours of recording left at the current rate">h</th></tr>${rows.join('')}</table>` +
     (dnote ? `<div class="s lvl warn">${dnote}</div>` : '') + '</div>');
   tA.push(tile('RAM pool free', L && !off ? `${L.pool_free}/${L.pool}` : '—', off && L ? 'released' : '', L && !off ? (L.pool_free < L.pool / 2 ? 'warn' : 'ok') : ''));
@@ -243,14 +243,14 @@ export function render(s) {
   }
   if (s.preview && s.preview.running) { const n = (s.preview.list || []).length || 1; tM.push(tile('Preview', n > 1 ? `${n} cameras` : 'on', n > 1 ? (s.preview.list || []).map(x => x.camera_name || x.label).join(', ') : `ends in ${fmtDur(s.preview.remaining_s)}`, 'warn')); }
   const K = s.keeper;
-  if (K) {   // the keeper (a trial: it writes the events of the night; it removes nothing unless its key says "meteors")
+  if (K) {   // the keeper: Meteors only (it writes the events of the night and removes the rest), or the witness of a trial key (it removes nothing)
     const r = K.runner || {}, st = K.state || {}, fr = st.frames || {};
     const mine = r.pid != null && st.pid === r.pid, live = mine && st.age_s != null && st.age_s < 120, stuck = mine && !live && n.running;
     const lag = live && st.fps > 0 && fr.pending != null ? fr.pending / st.fps : null;
     const off = K.error || K.key_problem || K.why || r.off;
     tD.push(tile('Keeper', K.error ? 'error' : r.pid != null ? (r.mode === 'meteors' ? 'REMOVES' : 'witness') : r.off ? 'stopped' : K.mode === 'witness' || K.mode === 'meteors' ? 'waiting' : K.key ? 'trial key' : 'not started',
       [K.n_events != null ? `${K.n_events} event${K.n_events === 1 ? '' : 's'}` : '',
-       live && st.would_remove != null ? `<span title="Segments it would remove: in witness mode nothing is removed; in the mode that removes, what is left when a launch ends is kept.">would remove ${st.would_remove} of ${st.segments}</span>` : '',
+       live && st.would_remove != null ? `<span title="Segments that can go: in witness mode nothing is removed; with Meteors only, what is left when the night reaches its end is removed by the last turn of the keeper.">would remove ${st.would_remove} of ${st.segments}</span>` : '',
        live && st.removed ? `<span title="Segments whose images were removed: their frames to keep are in the events">removed ${st.removed} of ${st.segments}</span>` : '',
        live && st.events_wrong ? `${st.events_wrong} event${st.events_wrong === 1 ? '' : 's'} damaged` : '',
        lag != null ? `<span title="Recorded and not decided yet: FMDT and the margins come first">${num(lag)} s behind</span>` : '',
@@ -261,10 +261,12 @@ export function render(s) {
   }
   $('#keepBox').hidden = !K;
   if (K) {
-    $('#keepcount').textContent = `(${K.n_events || 0}, keeper trial)`;
-    $('#keepnote').textContent = K.key ? `Trial key: camera ${K.key.camera}, nights under ${K.key.folder}. ` + (K.key.mode === 'meteors'
-        ? 'MODE METEORS: the images of the segments that hold nothing more to keep ARE REMOVED while the night records.'
-        : 'The whole night is recorded; nothing is removed.')
+    const mo = K.by === 'start' && K.mode === 'meteors';
+    $('#keepcount').textContent = `(${K.n_events || 0}, ${mo ? 'meteors only' : K.asked ? 'recorded in full' : 'keeper trial'})`;
+    $('#keepnote').textContent = mo ? `Meteors only: each meteor is kept with ${num(K.margin_s)} s before and after; the images that hold nothing to keep ARE REMOVED once they are ${num(K.buffer_s / 60)} min old.`
+      : K.asked === 'meteors' ? `Meteors only was asked: ${K.why || 'refused'}.`
+      : K.asked && K.why ? `${K.why}.`
+      : K.key ? `Trial key: camera ${K.key.camera}, nights under ${K.key.folder}. The whole night is recorded; nothing is removed.`
       : K.key_problem ? K.key_problem : 'The trial key is gone: no keeper is started any more.';
     $('#kevents').innerHTML = (K.events || []).length ? K.events.map(n => `<tr><td class="mono">${esc(n)}</td></tr>`).join('')
       : '<tr><td class="muted">no event yet</td></tr>';
@@ -283,7 +285,7 @@ export function render(s) {
   $('#clips').innerHTML = (m.latest || []).length ? '<tr class="stackhead"><th>UTC</th><th>clip</th><th>size</th></tr>' + m.latest.map((c, i) =>   // (stackhead: hidden on a phone, ui/phone.css)
     `<tr><td class="mono">${esc((c.mtime || '').slice(11, 19))}</td><td><a href="#" class="cliplink" data-list="monitor" data-i="${i}" title="${esc(c.name)}">` +
     `<span class="cn0">${esc(c.name.slice(0, cut(c.name)))}</span><span class="cn1">${esc(c.name.slice(cut(c.name)))}</span></a></td><td class="mono">${num(c.size / 1024)} kB</td></tr>`).join('')
-    : `<tr><td class="muted">${m.clips === false ? 'this night writes no clip (its FMDT preset): the meteors are in the Viewer' : 'no clip yet'}</td></tr>`;
+    : '<tr><td class="muted">the meteors of this night are in the Viewer (FMDT writes no clip of them)</td></tr>';
   let msgs = a.messages || [];
   if (s.summary) {   // the summary block printed at the end is shown below, in Final summary: not twice
     const k = msgs.findIndex(x => /ACQUISITION SUMMARY/.test(x.msg));

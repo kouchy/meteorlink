@@ -376,11 +376,12 @@ learns which folders of this machine are read only). It follows one launch while
    followed, a log still to come or a run that gets killed (its last 2 s count as not examined) can reach is not
    settled.
 
-The night runner starts it for a launch only when a **trial key** names the night (`campaign/keepkey.py`: a file
-`keeper_trial.json` next to the configuration of Campaign, written by hand, naming one camera and one folder of nights;
-refused where the folder is read only, without detection, or when the driver does not say it announces its segments
-and follows the runs of FMDT). The key is asked when the plan of the night is made and again each time the keeper is
-started. The runner never waits for the keeper while the driver records, and nothing of it can stop the night: a
+The night runner starts it for a launch in two cases. **Start asked for the meteors only** (**Keep**,
+`campaign/keepmode.py`): the keeper that removes, [below](#the-mode-that-removes). Or a **trial key** names the night
+(`campaign/keepkey.py`: a file `keeper_trial.json` next to the configuration of Campaign, written by hand, naming one
+camera and one folder of nights; refused where the folder is read only, without detection, or when the driver does
+not say it announces its segments and follows the runs of FMDT): a witness, in a night recorded in full. The key is
+asked when the plan of the night is made and again each time the keeper is started. The runner never waits for the keeper while the driver records, and nothing of it can stop the night: a
 keeper that ends is started again after 30 s, 1, 2, 5 and 10 minutes, then left. While the driver records the runner
 reads the key and asks no disk anything (a disk that hangs must not hang the night). At the end of the launch the
 runner does not wait either: it stops the keeper and hands its last turn, which writes the events the end settled, to
@@ -398,19 +399,26 @@ nothing `unread` and no `why`.
 
 After each turn the keeper rewrites `events/keeper_state.json` (when it changed, and every 30 s): what the turn found,
 for who shows it. Nothing reads it back to decide anything. The status of Campaign (`status.keeper_info`) gives Monitor
-the trial key as long as its file is there, what the runner says of its keeper, that state and the last events: a
+what Start asked or the trial key as long as its file is there, what the runner says of its keeper, that state and the last events: a
 **Keeper** tile (events written, segments it would remove, how far behind it is) and the list of the events.
 
-**The mode that removes** (`--mode meteors`) is for trials, on nights that may be lost: **nothing in the pages asks
-for it**. Campaign starts it for one night only: the one a trial key written by hand names with `"mode": "meteors"`.
-The plan of that night then says `meteors`, the night runner writes `meteors` as the mode of its launches (`full`
-for every other night) and starts the keeper with `--mode meteors` when the key, read again, the plan and the record
-of the launch all say so (else a witness); it never passes `--drain`. While that keeper runs the runner reads the
-key again every 10 s: a key taken away, that says `witness` or that names another night stops it within seconds (a
-witness follows when the key still names the night), and the end of the driver stops it at once. That keeper is started with `--with-parent` and the pid of the runner: once the runner that
-started it is gone (killed, outside systemd), it removes nothing more. The last turn handed over at the end of a launch is always a
-witness: what is left of the buffer is kept. The log of the runner says it in capitals, and
-the Keeper tile of Monitor shows **REMOVES**. The bench of the keeper and the bench of nights (`--keeper-removes`)
+<a id="the-mode-that-removes"></a>
+**The mode that removes** (`--mode meteors`) is what **Keep: Meteors only** of Start asks (`campaign/keepmode.py`;
+the trial key never asks for it). The plan of the night then holds `"keep": {"mode": "meteors", "margin_s", "hole_s",
+"buffer_s", "by": "start"}`. The conditions of the mode (detection on, a preset with `--trk-all`, a driver that says
+`fmdt_run` and `segment_lines`, segments of 300 s at most, a buffer of 5 min and 3 segments at least) are asked three times, and what the folder holds (no full recording: once, when the plan is made): by Start, which refuses the night (a scheduled evening, where nobody
+can choose again, is recorded in full with its reason, `keep.why`, and Monitor raises an alert); by the night runner
+(when it opens the launch and in `Runner.keep_removes`), which writes `meteors` as the mode of the launch only when they hold, else `full` and a
+warning in capitals; and run by run by the keeper. The runner starts the keeper with `--mode meteors --with-parent
+<its pid>`: once the runner that started it is gone (killed, outside systemd), it removes nothing more. The end of
+the driver stops that keeper at once. The last turn handed over at the end of the launch is given `--mode meteors
+--drain` only when **the night reached its end**: it then removes what is left of the buffer, and does the
+same for the launches before it in that folder (also those a witness ended well: a driver that failed kept its
+buffer, and the night tried again reached its end), each only when its own record says `meteors`, it is over, and
+with the margin, the hole and the buffer its own keepers were started with (the `started` lines of the journal; of several, the
+widest margin and the shortest hole; none: a witness). After any other end (a stop by hand, a driver that failed, a shutdown) the last turn is a witness: the
+buffer stays, and the log gives the command that empties it, with the margin of the night. The log of the runner says the mode in capitals, and
+the Keeper tile of Monitor shows **REMOVES**. The bench of the keeper and the bench of nights (`--keeper-removes`, which asks it as Start does)
 play it. In that mode a segment that could go has its file of images removed, and only that file: its `.csv`
 stays, and the register (`removed.py`, `events/removed.jsonl`) is given its line first, so that the reader of a
 night keeps the segment at its place and every frame at its number. Three locks: the option, the record of the
@@ -423,7 +431,7 @@ file of `recording/` that was read, of the same size, with its `.csv`; the line 
 on the disk and the line reads back; the labels did not change meanwhile. The first thing that is not as it must be
 leaves the file, the journal says why, and it is tried again 30 s later. A segment next to a long hole or to frames
 of which nothing can be told, within the margin, does not go either: a meteor found there later keeps its margin.
-The launches before it that a keeper finishes are followed as a witness does: nothing of them goes. A stop between the line and the removal leaves both: the file wins over
+The launches before it that a keeper without `--drain` finishes are followed as a witness does: nothing of them goes. A stop between the line and the removal leaves both: the file wins over
 its line, and a later turn does it all again. A keeper that starts again finds what went in the register, reads the
 `.csv` that stayed, and counts those segments as `removed`, not as left alone. A journal line `segment` with
 `removed` says each file that went.

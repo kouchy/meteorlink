@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""The keeper under the night runner (campaign/nightrun.py, campaign/keepkey.py): started only for the night a trial
-key names, never in the way of the night.
+"""The keeper under the night runner (campaign/nightrun.py): one that removes when Start asked for the meteors only
+(campaign/keepmode.py), a witness for the night a trial key names (campaign/keepkey.py), never in the way of the
+night.
 
     python3 dev/test_keeper_night.py [--restart]
 
@@ -78,9 +79,8 @@ def test_key(tmp):
         finally:
             host.set_host(was)
         check("a folder that is read only: refused, and why", k is None and "nothing is written" in (why or ""), why)
-        put(camera="East", folder=nights, mode="meteors")
-        check('a key that says "meteors": a keeper that removes is asked for', keepkey.for_plan(plan)[0]["mode"] == "meteors", keepkey.for_plan(plan))
-        for bad in ({"camera": "East", "folder": nights, "mode": "auto"}, {"camera": "East", "folder": nights}, {"camera": "East", "folder": "trials", "mode": "witness"},
+        for bad in ({"camera": "East", "folder": nights, "mode": "auto"}, {"camera": "East", "folder": nights, "mode": "meteors"},   # (the key never asks for the keeper that removes)
+                    {"camera": "East", "folder": nights}, {"camera": "East", "folder": "trials", "mode": "witness"},
                     {"camera": "", "folder": nights, "mode": "witness"}, {"camera": "East", "folder": nights, "mode": "witness", "margin_s": -1},
                     {"camera": "East", "folder": nights, "mode": "witness", "buffer_s": True}, ["x"]):
             open(keepkey.path(), "w").write(json.dumps(bad))
@@ -93,14 +93,17 @@ def test_key(tmp):
         disks.CFG.update(old)
 
 
-def night(tmp, name, key=True, keep=True, mode="witness", key_mode=None):
+def night(tmp, name, key=True, keep=True, mode="witness", key_mode=None, more=None, fmdt=None, until=None):
     """A night of the stand-in driver in tmp/<name>; key: the trial key names it; keep: its plan asks for a keeper.
-    mode: what the plan asks; key_mode: what the key says when the runner reads it again (the same by default)."""
+    mode: what the plan asks; key_mode: what the key says when the runner reads it again (the same by default);
+    more: added to the "keep" of the plan ("by": "start": asked in Start); fmdt: its "fmdt"; until: it ends in so
+    many seconds."""
     base = os.path.join(tmp, name)
-    state, out, p = tr.setup(base, camera_name="East", camera_key="fake:cam0")
+    state, out, p = tr.setup(base, camera_name="East", camera_key="fake:cam0", **(dict(fmdt=fmdt) if fmdt else {}),
+                             **(dict(until=tr.until_in(until)) if until else {}))
     p["driver"]["features"] = ["fmdt_run", "segment_lines"]
     if keep:
-        p["keep"] = {"mode": mode, "margin_s": 2.0, "hole_s": 30.0, "buffer_s": 360.0}
+        p["keep"] = dict({"mode": mode, "margin_s": 2.0, "hole_s": 30.0, "buffer_s": 360.0}, **(more or {}))
     nightrun.write_json(nightrun.files(state)["plan"], p)
     conf = os.path.join(state, "no_config", "meteorlink")   # (where tr.start() tells the runner its configuration is)
     os.makedirs(conf, exist_ok=True)
@@ -121,12 +124,17 @@ def gone_pid(pid):
 
 
 def test_meteors(tmp):
-    """The key says "meteors": the launch is recorded as one, its keeper is started in the mode that removes; a key
-    and a plan that do not say the same: a witness."""
-    for name, mode, key_mode, want in (("met", "meteors", None, "meteors"), ("met-end", "meteors", None, "meteors"),
-                                       ("met-key", "witness", "meteors", "witness"), ("met-plan", "meteors", "witness", "witness")):
-        state, out = night(tmp, name, mode=mode, key_mode=key_mode)
-        want0 = want
+    """Start asked for the meteors only: the launch is recorded as one and its keeper is started in the mode that
+    removes; the last turn empties the buffer only when the night reached its end. A plan whose conditions do not
+    hold, or that Start did not ask: a launch recorded in full, a witness."""
+    trk = {"preset": dict(tr.setup(os.path.join(tmp, "x"))[2]["fmdt"]["preset"], options="--mtn-no-reg --trk-all")}
+    for name, keep, fmdt, until, want in (
+            ("met", {"by": "start"}, trk, None, "meteors"),                 # stopped by hand: the buffer stays
+            ("met-end", {"by": "start"}, trk, 25, "meteors"),              # (25 s: a keeper started late on a busy machine) reaches its end: the last turn drains
+            ("met-trk", {"by": "start"}, None, None, "witness"),           # a preset without --trk-all
+            ("met-buf", {"by": "start", "buffer_s": 5.0}, trk, None, "witness"),   # a buffer of less than 3 segments
+            ("met-key", {}, trk, None, "witness")):                        # "meteors" that Start did not ask (a plan of before)
+        state, out = night(tmp, name, mode="meteors", key_mode="witness", more=keep, fmdt=fmdt, until=until)
         pr = tr.start(state, {"FAKE_DRIVER_SEGMENTS": "1"})
         r = tr.wait_for(lambda: (tr.run_of(state).get("keeper") or {}).get("pid") and tr.run_of(state).get("status") == "running"
                         and tr.run_of(state), what="keeper started")
@@ -134,42 +142,32 @@ def test_meteors(tmp):
         with open(os.path.join(out, "acquisition", "launch_1.json")) as f:
             rec = json.load(f)
         args = subprocess.run(["ps", "-ww", "-o", "args=", "-p", str(r["keeper"]["pid"])], capture_output=True, text=True).stdout
-        check("... its command: %s" % ("--mode meteors --with-parent (the runner gone, it removes nothing more)" if want == "meteors" else "no --mode"),
+        check("%s: its command: %s" % (name, "--mode meteors --with-parent (the runner gone, it removes nothing more)" if want == "meteors" else "no --mode"),
               ("--mode meteors --with-parent %d" % pr.pid in args) == (want == "meteors") and ("--mode" in args) == (want == "meteors") and "--drain" not in args, args)
-        if name == "met-end":   # the night is stopped while the keeper that removes runs: stopped with the driver
-            want = "both"
-        elif want == "meteors":   # the key is changed while the keeper that removes runs: it is stopped, a witness follows
-            kp = os.path.join(state, "no_config", "meteorlink", keepkey.NAME)
-            with open(kp + ".tmp", "w") as f:
-                json.dump({"camera": "East", "folder": os.path.dirname(out), "mode": "witness"}, f)
-            os.replace(kp + ".tmp", kp)
-            first = r["keeper"]["pid"]
-            w = tr.wait_for(lambda: (tr.run_of(state).get("keeper") or {}).get("pid") not in (None, first) and tr.run_of(state),
-                            timeout=40, what="a witness after the keeper that removes")
-            starts = tr.wait_for(lambda: len([x for x in journal(out) if x.get("keeper") == "started"]) > 1
-                                 and [x for x in journal(out) if x.get("keeper") == "started"], what="the journal of the witness")
-            check("the key says witness while the keeper that removes runs: that keeper is stopped within seconds, the log says it, "
-                  "and a witness is started in its place, which is not counted as a failure",
-                  w["keeper"]["mode"] == "witness" and gone_pid(first) and [x.get("mode") for x in starts] == ["meteors", "witness"]
-                  and "the keeper that removes is stopped" in log_of(out) and w["keeper"]["starts"] == 1 and w["keeper"]["off"] is None,
-                  (w.get("keeper"), [x.get("mode") for x in starts], log_of(out)[-300:]))
-            want = "both"
-        tr.ask_stop(state, pr)
+        if not until:
+            tr.ask_stop(state, pr)
         rc = pr.wait(60)
-        if name == "met-end":
-            tr.wait_for(lambda: len([x for x in journal(out) if x.get("keeper") == "started"]) > 1, what="the last turn")
+        starts = lambda: [x.get("mode") for x in journal(out) if x.get("keeper") == "started"]
+        tr.wait_for(lambda: len(starts()) > 1, what="the last turn")
         log = log_of(out)
-        check("plan %s, key %s: the launch is recorded as %s and its keeper is %s, which the log says in capitals when it removes"
-              % (mode, key_mode or mode, "meteors" if mode == "meteors" else "full", want0),
-              rc == 0 and rec["mode"] == ("meteors" if mode == "meteors" else "full") and r["keeper"]["mode"] == want0 and journal(out)[0].get("mode") == want0
-              and ("MODE METEORS" in log) == (want == "both") and ("witness mode" in log) == (name != "met-end")
-              and [x.get("mode") for x in journal(out) if x.get("keeper") == "started"][-1] == "witness",   # (the last turn: always a witness)
-              (rc, rec["mode"], r["keeper"], journal(out)[:1]))
-        if name == "met-end":
-            check("the night ends while the keeper that removes runs: it is stopped with the driver, the log says it, and the last turn is a witness",
+        check("%s: the launch is recorded as %s and its keeper is %s, which the log says in capitals when it removes"
+              % (name, "meteors" if want == "meteors" else "full", want),
+              rc == 0 and rec["mode"] == ("meteors" if want == "meteors" else "full") and r["keeper"]["mode"] == want and journal(out)[0].get("mode") == want
+              and ("METEORS ONLY" in log) == (want == "meteors") and ("witness mode" in log) == (want != "meteors"),
+              (rc, rec["mode"], r["keeper"], journal(out)[:1], log[-300:]))
+        if want == "meteors":
+            check("%s: the keeper that removes is stopped with the driver, and the last turn %s" % (
+                      name, "removes what is left of the buffer: the night reached its end" if until else "is a witness: the night was stopped, its buffer stays, and the log says how to remove it"),
                   "the keeper that removes is stopped with the driver" in log and gone_pid(r["keeper"]["pid"])
-                  and [x.get("mode") for x in journal(out) if x.get("keeper") == "started"] == ["meteors", "witness"]
-                  and (tr.run_of(state).get("keeper") or {}).get("mode") == "witness", (tr.run_of(state).get("keeper"), log[-400:]))
+                  and starts() == ["meteors", "meteors" if until else "witness"]
+                  and ("its last turn also removes what is left of the buffer" in log) == bool(until)
+                  and ("--mode meteors --drain" in log) == (not until), (starts(), log[-500:]))
+        elif keep.get("by"):
+            check("%s: Start asked for the meteors only and the conditions do not hold: the log says that nothing is removed, and why" % name,
+                  "NOTHING IS REMOVED during this launch" in log and ("--trk-all" in log if name == "met-trk" else "3 segments" in log)
+                  and starts()[-1] == "witness" and "--drain" not in log, log[-500:])
+        else:
+            check("%s: a witness to the end" % name, starts() == ["witness", "witness"] and "--drain" not in log, starts())
         left = sorted(n for n in os.listdir(os.path.join(out, "recording")) if not n.endswith(".csv"))
         check("... (the stand-in driver says no rate: its keeper decides nothing) nothing of recording/ went", bool(left) and not os.path.exists(os.path.join(out, "events", "removed.jsonl")), left)
 

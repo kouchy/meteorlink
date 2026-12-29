@@ -32,7 +32,7 @@ import os
 import re
 
 VERSION = 1
-FULL = "full"            # the mode of a launch: everything it records is kept (what the night runner gives, but for the night of a trial key that says "meteors")
+FULL = "full"            # the mode of a launch: everything it records is kept (what the night runner gives, unless Start asked for the meteors only)
 METEORS = "meteors"      # ... or only its meteors: a keeper may remove the images of its segments (recording/keeper.py)
 RECORD_RE = re.compile(r"launch_([1-9]\d{0,8})\.json$")   # (no leading zero: one file per number)
 LOG = "acquisition.log"

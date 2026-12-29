@@ -5,7 +5,7 @@ import {untilErr} from './start/form.js';
 import {folderPicked, renderTabs, TABS, tabsIssue} from './start/tabs.js';
 import {camOf} from './start/drivers.js';
 import {effPix, rateNow, recIssue, updPix} from './start/kind.js';
-import {updMode} from './start/options.js';
+import {keepIssue, updMode} from './start/options.js';
 import {loadSchedPreview, schedEvery, schedIssue, scheduleOf} from './schedule.js';
 
 // The night that keeps a camera busy ("driver:id"): its own night that records or stops; any one of the runner of
@@ -38,7 +38,7 @@ export function updActions() {
     || (sch ? '' : outIssue($('#f_out').value.trim()))
     || (!(sd && sd.state === 'ok') ? (!folderList().length ? 'no folder of the nights yet: choose one in Machine → Disks and folders'
       : sd ? `the chosen folder ${sd.state === 'read-only' ? 'cannot be written' : 'is ' + sd.state} (Machine → Disks and folders)` : 'no folder of the nights can be written now (Machine → Disks and folders)') : '')
-    || (sch ? schedIssue() : untilErr()) || recIssue() || tabsIssue();
+    || (sch ? schedIssue() : untilErr()) || recIssue() || tabsIssue() || keepIssue();
   setDis('#startBtn', why);
   if (!$('#startBtn').classList.contains('busy')) $('#startMsg').innerHTML = why ? `<span class="lvl warn">Cannot ${sch ? 'schedule' : 'start'}: ${esc(why)}</span>` : '';
   const noCam = !$('#c_cam').value ? 'no camera: the drivers see none (Start: Look again once it is plugged in)' : '';

@@ -120,11 +120,15 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
   the network).
 - Machine tab, section Processor: automatic or performance, and the highest frequency, on Intel, AMD and ARM; kept when
   the machine restarts (install step `cpu`).
-- Night runner: the clips of the meteors are encoded aside. FMDT used to wait 2 to 5 s for each clip on a small
-  machine (a Raspberry Pi 5), and the frames of the camera were dropped meanwhile; it now goes on at once, and the
-  clip is the same file a few seconds later.
-- FMDT presets: **Clip of each meteor** can be unticked. The night then writes no clip (the Viewer shows every meteor
-  anyway), and Monitor and the chime count the meteors from what FMDT says.
+- **Start, Keep: Meteors only.** A night can keep only its meteors, for nights that follow one another for weeks on
+  one disk: each meteor FMDT finds is copied aside with a margin (`events/` of the night), the raw frames stay for
+  the time of a buffer (60 min by default), then the images that hold nothing to keep are removed while the night
+  records, and what is left when the night reaches its end. The time and the number of every frame stay. Refused
+  without detection or where it cannot be done safely; **Full recording** stays the choice the form opens with.
+- **FMDT writes no clip of the meteors any more.** While it encoded one FMDT read no frame (2 to 5 s on a Raspberry
+  Pi 5), and encoding aside still took most of a core: frames were missed. No night asks for clips now, whatever
+  its preset says; the Viewer shows every meteor from the recorded frames, Monitor and the chime count them from
+  what FMDT says. The clips of the nights recorded before are still played.
 - Machine, Network: the access point of the machine can be put on the 5 GHz band, up to 80 MHz wide. A channel its
   Wi-Fi card forbids, or one shared with the radars, is said and has to be forced. The new installer step
   `wifi-country` sets the country of the radio, which some cards need for it.

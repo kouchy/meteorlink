@@ -44,7 +44,7 @@ the first rate of the manifest: set the size and the rate to get the real one.
 
 ## The demo camera
 
-The demo camera plays videos as if a camera gave them, through the whole chain: raw segments, detection, clips,
+The demo camera plays videos as if a camera gave them, through the whole chain: raw segments, detection,
 Monitor, Viewer. Use it to learn the pages, to try a machine, or to show MeteorLink without a sky. It needs ffmpeg
 (installer step `more-packages`).
 

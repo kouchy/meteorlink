@@ -81,8 +81,8 @@ curve **Power W (last hour)** under the tiles shows how it moved.
 
 A **Preview** tile joins them while a camera preview runs, with the time it has left.
 
-Under the tiles: the curves of the last hours (6), the end of the night, the settings of the detection, the meteor
-clips, the messages of the acquisition, and **Files & folders**, which says where each file is, for the camera that
+Under the tiles: the curves of the last hours (6), the end of the night, the settings of the detection, the
+meteors, the messages of the acquisition, and **Files & folders**, which says where each file is, for the camera that
 records or for a night recorded before.
 
 ## See the sky live
@@ -113,8 +113,7 @@ When the mark is not green, choose a slower refresh, a smaller **Resolution** or
 
 A night started again in the folder of the night shown is followed live at once: nothing to choose again.
 
-During a night, a meteor appears on the timeline 4 to 8 s after it was seen. It is first drawn as an outline, placed from
-the time of its clip, then filled once FMDT has finished its track.
+During a night, a meteor appears on the timeline 4 to 8 s after it was seen.
 
 ## When something goes wrong
 
@@ -151,9 +150,13 @@ home, to change before a night in the field. These ask you to act:
   forgets the change.
 - **FMDT detection settings · live** changes the settings of the detection: **Apply now** restarts FMDT alone (about
   3 s of sky not analysed), the recording goes on. **⏸ Stop FMDT** stops the detection until you start it again.
-- **Meteor clips**: click one to play it, slower if you wish, and to download it. The clips are an option of the FMDT
-  preset (**See / edit**, *Clip of each meteor*): without them the night is lighter for a small machine, Monitor still
-  counts the meteors and the Viewer shows each of them.
+- **Meteors**: Monitor counts them; each is seen in the Viewer. FMDT writes no clip of them any more (a night
+  recorded by a version before shows its clips here: click one to play it, slower if you wish, and to download it).
+- **Events**, for a night that keeps [the meteors only](start.md#keep-the-full-recording-or-the-meteors-only): the
+  last events written. The **Keeper** tile says **REMOVES** while the program that removes the images runs, how many
+  segments went, and how far behind the camera it is. An alert says so when nothing is removed although it was asked
+  (the keeper stopped, a condition of the mode that no longer holds): the night is then recorded in full, and the
+  disk fills at the rate of the camera. With this mode the hours left on the disk are an estimate.
 
 ## Scheduled nights
 
@@ -217,7 +220,7 @@ At the top, **systemd services** (a section that folds, and stays as you left it
 has a [schedule](#scheduled-nights), the services MeteorLink installs for the machine (power meter, speed of the
 processor, port 80, country of the Wi-Fi), and the services of the clock, the GPS and the network. A night that is over is
 *inactive*, which is normal; *failed* is not. **CPU** and **memory** say what each running service takes, every
-process it started included: the line of a night counts its driver, FMDT and the encoders of the clips. The CPU is in
+process it started included: the line of a night counts its driver and FMDT. The CPU is in
 percent of one core since the refresh before (100 %: a core kept busy), the memory is that of the processes, without
 the files the system keeps in memory. A memory that grows night after night is worth
 [reporting](https://github.com/kouchy/meteorlink/issues).

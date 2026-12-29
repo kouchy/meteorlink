@@ -968,6 +968,39 @@ def test_remove(base):
     out = json.loads(r.stdout) if r.stdout.strip() else {}
     check("... with --drain the segments that can go are gone, and the journal says each", r.returncode == 0 and set(gone(L)) == in_the_end and out.get("removed") == len(in_the_end)
           and len([x for x in L.journal() if x.get("segment") and x.get("removed")]) == len(in_the_end) and L.journal()[-1].get("removed") == len(in_the_end), (r.returncode, r.stdout[-300:], r.stderr[-300:]))
+    # the launches before, when the program empties the buffer of its own launch (its night reached its end)
+    def before(name, mode, own):
+        """Launch 1 (its record says mode), ended well by a witness of its time when own, then launch 2, over, whose
+        keeper is asked to drain with another margin. Returns (launch 1, the lines of launch 1 written after)."""
+        L = Launch(os.path.join(base, name), mode=mode)
+        play(L)
+        one = [sys.executable, "-B", os.path.join(ROOT, "tools", "keeper.py"), L.folder, "--boot", "boot-1", "--every", "0.2", "--hole", "1", "--buffer", "8"]
+        if own:
+            subprocess.run(one + ["--launch", "1", "--margin", "0.4"], cwd=ROOT, capture_output=True, text=True, timeout=60)
+            subprocess.run(one[:-4] + ["--hole", "50", "--buffer", "8", "--launch", "1", "--margin", "0.1"], cwd=ROOT, capture_output=True, text=True,
+                           timeout=60)   # by hand, later, with less margin and a longer hole
+        n0 = len(L.journal())
+        launches.write(L.p.acquisition, dict(L.rec, n=2, launch="L2", fmdt=[], mode="meteors", t=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(tn.T0 + 3600)),
+                                             log_size=os.path.getsize(L.log), index_size=os.path.getsize(L.p.fmdt_index),
+                                             closed={"t": "2026-12-18T15:00:00Z", "by": 2}), new=True)
+        L.say("(II) night runner: " + launches.start_line(2, "L2", "meteors") + "driver acquire")
+        r = subprocess.run(one + ["--launch", "2", "--margin", "0.1", "--mode", "meteors", "--drain"], cwd=ROOT, capture_output=True, text=True, timeout=120)
+        return L, [x for x in L.journal()[n0:] if x.get("launch") == 1 and x.get("keeper")], r
+    def holds(L):   # (the keeper run by hand with a longer hole wrote more events: what was to be kept is all there)
+        return all(any(a <= x and y <= b for a, b in L.kept()) for x, y in KEPT)
+    L, j, r = before("rm-before", "meteors", True)
+    check("a keeper that drains its launch also drains a launch before that a witness ended well (a driver that failed, a night tried again), with the "
+          "widest margin and the shortest hole that launch was ever followed with", set(gone(L)) == in_the_end and holds(L) and [x["keeper"] for x in j] == ["started", "ended"]
+          and j[0].get("after") == 2 and j[0].get("drain") is True and j[0].get("mode") == "meteors" and j[0].get("margin_s") == 0.4 and j[0].get("hole_s") == 1
+          and j[1].get("removed") == len(in_the_end), (gone(L), j, r.stderr[-300:]))
+    r = subprocess.run([sys.executable, "-B", os.path.join(ROOT, "tools", "keeper.py"), L.folder, "--boot", "boot-1", "--every", "0.2", "--hole", "1", "--buffer", "8",
+                        "--launch", "2", "--margin", "0.1", "--mode", "meteors", "--drain"], cwd=ROOT, capture_output=True, text=True, timeout=120)
+    check("... once only", len([x for x in L.journal() if x.get("launch") == 1 and x.get("after")]) == 1, r.stderr[-300:])
+    L, j, r = before("rm-before-full", "full", True)
+    check("... a launch before whose record says full: nothing of it goes", gone(L) == [] and not os.path.exists(L.p.removed) and holds(L) and not j, (gone(L), j, L.kept()))
+    L, j, r = before("rm-before-none", "meteors", False)
+    check("... a launch before that no keeper of its time followed (what its night asked is not known): its events are written with a witness, nothing goes",
+          gone(L) == [] and not os.path.exists(L.p.removed) and j and j[0].get("mode") == "witness" and j[0].get("drain") is False, (gone(L), j, r.stderr[-300:]))
 
 
 def main():

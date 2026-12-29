@@ -358,9 +358,9 @@ class NoClips(unittest.TestCase):
     def test_preset(self):
         from meteorlink.campaign import presets
         base = {"name": "fmdt_t", "params": {"hyst_lo": "12", "hyst_hi": "22", "knn_d": "40", "trk_ddev": "7"}}
-        self.assertIs(presets.check(dict(base), known=None)[0]["clips"], True)   # a preset of before: clips, as always
-        for v, want in ((False, False), ("false", False), (0, False), ("off", False), (True, True), ("true", True), (1, True)):
-            self.assertIs(presets.check(dict(base, clips=v), known=None)[0]["clips"], want, v)
+        self.assertIs(presets.check(dict(base), known=None)[0]["clips"], False)   # FMDT writes no clip any more,
+        for v in (False, "false", 0, "off", True, "true", 1):                      # whatever a preset made before says
+            self.assertIs(presets.check(dict(base, clips=v), known=None)[0]["clips"], False, v)
         self.assertEqual(presets.check(dict(base), known=None)[0]["restart_h"], 0)   # a preset of before: FMDT never restarted
         for v, want in ((0, 0), ("", 0), (None, 0), ("2", 2), (0.25, 0.25), (168, 168)):
             self.assertEqual(presets.check(dict(base, restart_h=v), known=None)[0]["restart_h"], want, v)

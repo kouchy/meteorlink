@@ -9,10 +9,10 @@ import time
 from meteorlink.recording import layout
 from meteorlink.recording import segz
 
-from meteorlink.campaign import camnames, campresets, drivers, nightctl, presets
+from meteorlink.campaign import camnames, campresets, drivers, keepmode, nightctl, presets
 from meteorlink.campaign.acqlog import LogParser
 from meteorlink.campaign.camera import preview_state
-from meteorlink.campaign.checks import CLOCK, GPS, camera_seen, gps_set_up
+from meteorlink.campaign.checks import CLOCK, EVENTS_SHARE, GPS, camera_seen, gps_set_up
 from meteorlink.core import CFG, GB_PER_HOUR, SHARE_DIR, STATE_DIR, STATUS_PERIOD_S, disk_free_gb, iso, read_json, tail_lines
 from meteorlink.campaign.disks import config_path, default_folder, disk_of, folders, fs_root, night_dir, on_internal, unclean_disks
 from meteorlink.campaign.fmdt import fmdt_info
@@ -596,18 +596,29 @@ def build_status():
     # hours of recording each disk can still hold: the rates of the cameras recording on it added up (else Mono12p)
     rec = [b for b in blocks if b["night"]["running"]]
     keep = max([b["_keep"] for b in rec] or [20.0])
+
+    def net(on):   # (GB/h that stay on the disk, GB still to come before anything goes): a night that keeps only
+        rate = room = 0.0   # its meteors fills its buffer, then only its events stay (counted as a share of the raw data)
+        for x in on:
+            r = x["disk"]["rate_gb_h"] or 0
+            if x.get("_removes"):
+                room += r * max(0.0, x["_removes"] - (x["night"].get("elapsed_s") or 0)) / 3600.0
+                r *= EVENTS_SHARE
+            rate += r
+        return rate, room
     for d in disks:
         on = [b for b in rec if b["disk"]["mount"] == d["mount"]]
-        rate = sum(b["disk"]["rate_gb_h"] or 0 for b in on)
+        rate, room = net(on)
         d["current"] = bool(on) or (not rec and d["mount"] == blocks[0]["disk"]["mount"])
         d["cameras"] = [b["night"].get("camera_name") for b in on]
-        d["hours_left"] = max(0.0, d["free_gb"] - keep) / (rate or GB_PER_HOUR["Mono12p"]) if d["free_gb"] is not None else None
+        d["hours_left"] = max(0.0, d["free_gb"] - keep - room) / (rate or GB_PER_HOUR["Mono12p"]) if d["free_gb"] is not None else None
     for b in blocks:
         disk, night = b["disk"], b["night"]
         on = [x for x in rec if x["disk"]["mount"] == disk["mount"]]
-        rate = sum(x["disk"]["rate_gb_h"] or 0 for x in on)
+        rate, room = net(on)
         if disk["rate_gb_h"] and rate and disk.get("free_gb") is not None:
-            disk["hours_left"] = max(0.0, disk["free_gb"] - b["_keep"]) / rate
+            disk["hours_left"] = max(0.0, disk["free_gb"] - b["_keep"] - room) / rate
+            disk["meteors_only"] = any(x.get("_removes") for x in on)   # (an estimate: the events are counted, not measured)
             disk["rate_disk_gb_h"] = rate   # every camera that writes on this disk
             if night.get("end"):
                 disk["enough_until_end"] = now + disk["hours_left"] * 3600 >= night["end"]
@@ -688,7 +699,7 @@ def build_status():
         elif ifree < 20:
             alert("warn", "internal disk low: %.0f GB free (FMDT logs, dashboard state)" % ifree, key="int-20")
     for b in blocks:
-        for k in ("_keep", "_plan", "_run", "_procs"):
+        for k in ("_keep", "_plan", "_run", "_procs", "_removes"):
             b.pop(k, None)
     r["cameras"] = blocks
     r.update({k: blocks[0][k] for k in BLOCK_KEYS if k in blocks[0]})
@@ -711,8 +722,8 @@ KEEP_NAMES = {}   # folder of events -> (its mtime, how many events, the last on
 
 
 def keeper_info(out, plan, run, now):
-    """The keeper of the night, for Monitor: None when no trial key is there and the night has none. Else the key
-    (as long as its file is there), what the runner says of its keeper, what the last turn of the keeper found
+    """The keeper of the night, for Monitor: None when no trial key is there and the night has none. Else what
+    Start asked (by: "start", the meteors only) or the key (as long as its file is there), what the runner says of its keeper, what the last turn of the keeper found
     (its state file) and the last events written. Never raises."""
     try:
         from meteorlink.campaign import keepkey
@@ -735,7 +746,10 @@ def keeper_info(out, plan, run, now):
             n_events, last = KEEP_NAMES[folder][1:]
         except Exception:   # noqa: BLE001
             n_events, last = None, []
-        return {"key": key and {"camera": key["camera"], "folder": key["folder"], "mode": key["mode"]}, "key_problem": why, "mode": keep.get("mode"),
+        asked = keepmode.by_start(plan)
+        return {"key": None if asked else key and {"camera": key["camera"], "folder": key["folder"], "mode": key["mode"]},
+                "key_problem": None if asked else why, "mode": keep.get("mode"), "by": keep.get("by"), "asked": keep.get("asked"),
+                "margin_s": keep.get("margin_s"), "buffer_s": keep.get("buffer_s"),
                 "why": keep.get("why"), "runner": mine, "state": state, "n_events": n_events, "events": last}
     except Exception as e:   # noqa: BLE001
         return {"error": "%s: %s" % (type(e).__name__, e)}
@@ -784,6 +798,8 @@ def camera_status(now, night, procs, state, fl, disks, internal, many, alert):
         b["fmdt"] = fmdt_info(out, night.get("started"), procs)
         b["meteors"] = meteors_info(out, b["fmdt"]["launch"])
         b["keeper"] = keeper_info(out, b["_plan"], b["_run"], now)
+        k = b["_run"].get("keeper") or {}   # the buffer (s) of a night whose keeper removes now, else None
+        b["_removes"] = (keepmode.by_start(b["_plan"]) or {}).get("buffer_s") if night["running"] and k.get("mode") == "meteors" and k.get("pid") else None
         summ = newest(os.path.join(layout.Paths(out).acquisition, "summary_*.txt"))
         if summ and (not night.get("started") or os.path.getmtime(summ) >= night["started"]):
             with open(summ, errors="replace") as f:
@@ -867,6 +883,15 @@ def camera_alerts(now, b, many, alert0):
               key="fmdtrestart|%d" % q)
     if running and not night.get("fmdt_enabled"):
         alert("warn", "no detection during this night: %s" % (night.get("fmdt_why_off") or "FMDT off"), key="fmdt-off")
+    keep, kr = b["_plan"].get("keep"), b["_run"].get("keeper")
+    keep, kr = keep if isinstance(keep, dict) else {}, kr if isinstance(kr, dict) else {}
+    if running and keep.get("asked") == "meteors":   # a scheduled night that could not keep only its meteors
+        alert("warn", "Meteors only was asked: %s" % keep.get("why"), key="keep-full")
+    elif (running and not night.get("stopping") and keepmode.by_start(b["_plan"]) and kr   # (a night that ends has no keeper: no alert)
+          and (kr.get("off") or (kr.get("pid") and kr.get("mode") != "meteors"))):
+        alert("error", "Meteors only: NOTHING IS REMOVED now (%s): the night is recorded in full and the disk fills at the rate of "
+              "the camera" % (kr.get("off") and "the keeper stopped: %s" % kr["off"] or "the conditions of the mode do not hold, see the log of the night"),
+              key="keep-off")
     if night.get("status") in ("failed", "refused") and night.get("error_id"):   # an error until acknowledged, then a reminder
         alert("warn" if night["error_id"] in acked else "error", "THE NIGHT STOPPED: %s" % night.get("error"),
               key="night-failed|" + night["error_id"])

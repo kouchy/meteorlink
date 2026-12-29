@@ -14,7 +14,7 @@ import tempfile
 import threading
 import time
 
-from meteorlink.campaign import camnames, drivers, keepkey, nightctl, nightrun, presets
+from meteorlink.campaign import camnames, drivers, keepkey, keepmode, nightctl, nightrun, presets
 from meteorlink.campaign.camera import stop_preview
 from meteorlink.core import CFG, SHARE_DIR, STATE_DIR, iso
 from meteorlink.campaign.disks import campaign_nights, config_path, custom_out, default_folder, folders, night_dir, refusal, write_folder
@@ -86,8 +86,12 @@ def start_several(p):
                                   "error": None if ok else "; ".join("%s: %s" % (r["camera"], r.get("error")) for r in res)}
 
 
-def plan_of(p):
-    """The plan of a night from the Start form: (plan, error). Runs the checks of the driver."""
+def plan_of(p, unattended=False):
+    """The plan of a night from the Start form: (plan, error). Runs the checks of the driver. unattended: nobody is
+    there to choose again (a scheduled evening): a night that cannot keep only its meteors, as it was asked, is
+    recorded in full and says why, instead of being refused. unattended="schedule": a schedule is being made: the
+    conditions of the mode are asked, but not what the folder of its first evening holds (that evening, and only
+    it, would be recorded in full)."""
     nightn = str(p.get("night", "")).strip()
     out = (p.get("out") or "").strip()   # given: the folder of the camera itself (a test, a folder of its own)
     night_root = None
@@ -207,12 +211,29 @@ def plan_of(p):
             "simulated": bool(cam.get("simulated", m["simulated"])), "restart_after_reboot": bool(p.get("restart_after_reboot")),
             "fmdt": fm, "rate_gb_h": drivers.rate_gb_h(d, settings, cam)}
     plan.update(rec)
-    try:   # a keeper (a witness, or one that removes when the key says "meteors"): only for the night a trial key names (never in the way of a night)
-        keep, why = keepkey.for_plan(plan)
-    except Exception as e:   # noqa: BLE001
-        keep, why = None, "the trial key of the keeper could not be looked at (%s: %s)" % (type(e).__name__, e)
-    if keep or why:
-        plan["keep"] = keep or {"mode": "full", "why": why}
+    keep, err = keepmode.asked(p)   # Keep: the whole recording, or the meteors only (a keeper that removes)
+    if err:
+        return None, err
+    if keep:
+        plan.setdefault("segment_s", keepmode.SEGMENT_S)   # (given to the driver: what the buffer is counted in)
+    why = keepmode.of_plan(dict(plan, keep=keep)) if keep else None
+    if why and unattended is not True:
+        return None, why
+    there = keepmode.mixed(out, keep["mode"] if keep else keepmode.FULL)
+    if there and not unattended:
+        return None, there
+    why = (why or there) if unattended is True else None
+    if why:
+        plan["keep"] = {"mode": keepmode.FULL, "why": "%s: this night is recorded in full" % why, "asked": keep["mode"] if keep else keepmode.FULL}
+    elif keep:
+        plan["keep"] = keep
+    else:
+        try:   # a witness keeper (it removes nothing): only for the night a trial key names (never in the way of a night)
+            keep, why = keepkey.for_plan(plan)
+        except Exception as e:   # noqa: BLE001
+            keep, why = None, "the trial key of the keeper could not be looked at (%s: %s)" % (type(e).__name__, e)
+        if keep or why:
+            plan["keep"] = keep or {"mode": keepmode.FULL, "why": why}
     if campaign:
         plan["campaign"] = campaign   # written in night.json (layout 3): what the night is part of
     return plan, None
@@ -319,7 +340,7 @@ def _start_night_locked(p, scheduled):
         return 409, {"error": "camera configuration in progress"}
     if any((pr.get("preview") or {}).get("camera") == p.get("camera") for pr in procs["preview"]):
         stop_preview(wait=True, camera=p.get("camera"))   # the preview of this camera (those of the others go on)
-    plan, err = plan_of(p)
+    plan, err = plan_of(p, unattended=bool(scheduled))
     if err:
         return 400, {"error": err}
     if any(os.path.realpath(n.get("out") or "") == os.path.realpath(plan["out"]) for n in busy):
@@ -430,6 +451,8 @@ def defaults():
             "preset_for": {c["key"]: presets.for_camera(c.get("model")) for c in cams if c.get("key")},
             "last": dict({k: plan.get(k) for k in ("settings", "compress", "restart_after_reboot",
                                                    "segment_s", "min_free_gb", "ram_mb", "campaign")},
+                         keep_margin_s=(plan.get("keep") or {}).get("margin_s") if keepmode.by_start(plan) else None,
+                         keep_buffer_min=(plan.get("keep") or {}).get("buffer_s", 0) / 60.0 if keepmode.by_start(plan) else None,
                          time_log=plan.get("time_log", plan.get("gps_log")),
                          camera="%s:%s" % ((plan.get("driver") or {}).get("name"), plan.get("camera")))   # its key
             if plan else None,

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 424" role="img" aria-labelledby="t d">
   <title id="t">The end of a night: what the runner closes, then the status it writes</title>
-  <desc id="d">Left, in order: the driver is asked to stop with SIGTERM, and killed after 240 seconds or by force; once it has ended the status is stopping and its core is given back; FMDT reads to its end, 180 seconds at most; the last clips are encoded, 60 seconds at most; the time log is closed; the per-frame logs are handed over to a unit that packs them. Right, the status: interrupted when the system stopped the night; else finished when the driver exited with 0, was stopped from Campaign, or the end time came; else refused when the driver refused to start at the first launch; else failed.</desc>
+  <desc id="d">Left, in order: the driver is asked to stop with SIGTERM, and killed after 240 seconds or by force; once it has ended the status is stopping and its core is given back; FMDT reads to its end, 180 seconds at most; the time log is closed; the keeper, when the night has one, is stopped and its last turn handed over; the per-frame logs are handed over to a unit that packs them. Right, the status: interrupted when the system stopped the night; else finished when the driver exited with 0, was stopped from Campaign, or the end time came; else refused when the driver refused to start at the first launch; else failed.</desc>
   <style>
     .bg { fill: #ffffff; stroke: #dde3ec; }
     .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
@@ -52,13 +52,13 @@
   <text class="h" x="250" y="192" text-anchor="middle">FMDT reads to its end, 180 s at most</text>
   <text class="s" x="250" y="210" text-anchor="middle">the driver closed the FIFO; then FMDT is stopped</text>
   <path class="ln" d="M250 158V168" marker-end="url(#a)"/>
-  <rect class="wait" x="20" y="232" width="460" height="50" rx="6"/>
-  <text class="h" x="250" y="254" text-anchor="middle">The last clips are encoded, 60 s at most</text>
-  <text class="s" x="250" y="272" text-anchor="middle">not waited for when the stop is forced</text>
+  <rect class="box" x="20" y="232" width="460" height="50" rx="6"/>
+  <text class="h" x="250" y="254" text-anchor="middle">The time log is closed</text>
+  <text class="s" x="250" y="272" text-anchor="middle">a last line of the clock, chrony_end_&lt;launch&gt;.txt</text>
   <path class="ln" d="M250 220V230" marker-end="url(#a)"/>
   <rect class="box" x="20" y="294" width="460" height="50" rx="6"/>
-  <text class="h" x="250" y="316" text-anchor="middle">The time log is closed</text>
-  <text class="s" x="250" y="334" text-anchor="middle">a last line of the clock, chrony_end_&lt;launch&gt;.txt</text>
+  <text class="h" x="250" y="316" text-anchor="middle">The keeper is stopped, its last turn handed over</text>
+  <text class="s" x="250" y="334" text-anchor="middle">not waited for; a night without a keeper: nothing</text>
   <path class="ln" d="M250 282V292" marker-end="url(#a)"/>
   <rect class="box" x="20" y="356" width="460" height="50" rx="6"/>
   <text class="h" x="250" y="378" text-anchor="middle">The per-frame logs of FMDT are handed over</text>

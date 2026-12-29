@@ -70,7 +70,7 @@ def _stat(path, key):
 
 def usage(d):
     """(seconds of processor since it started, bytes of memory) of a unit that runs, None for what cannot be told.
-    Read in its control group, so every process of the service counts: the driver, FMDT and the encoders of a night.
+    Read in its control group, so every process of the service counts: the driver and FMDT of a night.
     The memory is the one of the processes (anon): the files the kernel keeps in memory, which a night that writes
     its video fills by gigabytes and gives back when asked, are not counted. Else what systemd says, files included."""
     cg = d.get("ControlGroup") or ""

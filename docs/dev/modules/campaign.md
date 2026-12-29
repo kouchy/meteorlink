@@ -31,9 +31,6 @@ status, the logs.
 | [`meteorlink.campaign.twilight`](#meteorlink.campaign.twilight) | When is it night: the dusk and the dawn of an evening, from the date, the position and how dark it must be. |
 | [`meteorlink.campaign.units`](#meteorlink.campaign.units) | The systemd units the campaign relies on, as systemd tells them now (Logs tab). |
 
-The package also holds `clipenc/ffmpeg`, a small program FMDT is given under the name `ffmpeg` to write its meteor
-clips: it puts the frames aside and encodes them at a low priority
-([Inside Campaign](../campaign-internals.md#the-meteor-clips-are-encoded-aside)).
 
 All of it is Python of the standard library and runs the same on x86-64 and ARM64. What knows a camera, or a
 processor, is in the drivers.
@@ -315,8 +312,7 @@ raises an unacknowledged one again when Campaign starts.
 | What `recording` asks of Campaign | `recordinghost.py` | `python3 dev/check_names.py` |
 
 The night runner has its own tests (`dev/test_nightrun.py`, fake drivers and a fake FMDT), and so have the disks
-and folders (`dev/test_disks.py`), the units (`dev/test_units.py`) and the clips encoded aside
-(`dev/test_clipenc.py`): none needs a camera ([Tests and local demos](../testing.md#the-test-suites)). What only the
+and folders (`dev/test_disks.py`), and the units (`dev/test_units.py`): none needs a camera ([Tests and local demos](../testing.md#the-test-suites)). What only the
 machine can tell (a real camera, a real disk, systemd) is tried on it. The routes are exercised against the simulated
 machine of `dev/mock_server.py` (same JSON shapes) and by the [regression
 bench](../testing.md#the-regression-bench-of-the-interface); `dev/snapshot_api.py` compares every read-only answer of

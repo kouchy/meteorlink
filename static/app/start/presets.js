@@ -5,7 +5,7 @@ import {camOf} from './drivers.js';
 
 // ---------------- FMDT presets: files, the shipped ones (presets/fmdt/) and those made here (<config>/fmdt_presets/) ----------------
 // A preset holds every setting of FMDT for a camera and a lens: the 4 detection settings, the other numeric ones,
-// any other option of fmdt-detect, the margin of the clips, the conversion to 8 bits and the automatic black level.
+// any other option of fmdt-detect, the conversion to 8 bits and the automatic black level.
 // Start picks one from the list; the editor shows all of it and saves it as a preset of the user.
 export let FP = null;   // /api/fmdt/presets: {presets, params, more, shipped_dir, user_dir}
 export const FP_KEYS = ['hyst_lo', 'hyst_hi', 'knn_d', 'trk_ddev'];
@@ -38,7 +38,7 @@ export function presetNote() {
     `<br>hyst ${esc((p.params || {}).hyst_lo)}/${esc((p.params || {}).hyst_hi)} · knn ${esc((p.params || {}).knn_d)} · ddev ${esc((p.params || {}).trk_ddev)}` +
     Object.entries(p.more || {}).map(([k, v]) => ` · ${esc(k)} ${esc(v)}`).join('') +
     (p.options ? ` · <span class="mono">${esc(p.options)}</span>` : '') +
-    ` · ${p.clips === false ? 'no clip' : `clips ±${esc(p.ext_margin)} frames`}${p.restart_h > 0 ? ` · restarted every ${esc(p.restart_h)} h` : ''} · shift ${esc(p.fmdt_shift)} · black ${esc(p.fmdt_black)}` +
+    `${p.restart_h > 0 ? ` · restarted every ${esc(p.restart_h)} h` : ''} · shift ${esc(p.fmdt_shift)} · black ${esc(p.fmdt_black)}` +
     (p.description ? `<br>${esc(p.description)}` : '');
 }
 export async function fpLoad() {
@@ -61,7 +61,7 @@ function peFill(p) {
   v('name', p.name); v('label', p.label); v('camera', p.camera); v('lens', p.lens); v('desc', p.description);
   FP.params.forEach(q => v('p_' + q.key, (p.params || {})[q.key]));
   FP.more.forEach(q => v('m_' + q.key, (p.more || {})[q.key]));
-  v('opts', p.options); v('margin', p.ext_margin != null ? p.ext_margin : 15); $('#pe_clips').checked = p.clips !== false; $('#pe_margin').disabled = p.clips === false; v('restart', p.restart_h || ''); v('shift', p.fmdt_shift || 'auto'); v('black', p.fmdt_black || 'auto');
+  v('opts', p.options); v('restart', p.restart_h || ''); v('shift', p.fmdt_shift || 'auto'); v('black', p.fmdt_black || 'auto');
   v('boff', p.fmdt_black_offset != null ? p.fmdt_black_offset : 0); v('bsig', p.fmdt_black_sigma != null ? p.fmdt_black_sigma : 2);
   v('bfree', p.fmdt_black_noise_free != null ? p.fmdt_black_noise_free : 8);
   peUpd(); peCheckSoon();
@@ -71,7 +71,7 @@ function peValues() {
   FP.more.forEach(q => { if (g('m_' + q.key) !== '') o[q.key] = g('m_' + q.key); });
   return {name: g('name'), label: g('label'), camera: g('camera'), lens: g('lens'), description: $('#pe_desc').value.trim(),
           params: Object.fromEntries(FP.params.map(q => [q.key, g('p_' + q.key)])), more: o, options: g('opts'),
-          clips: $('#pe_clips').checked, ext_margin: g('margin') === '' ? 15 : g('margin'), restart_h: g('restart') === '' ? 0 : g('restart'), fmdt_shift: g('shift') || 'auto', fmdt_black: g('black') || 'auto',
+          restart_h: g('restart') === '' ? 0 : g('restart'), fmdt_shift: g('shift') || 'auto', fmdt_black: g('black') || 'auto',
           fmdt_black_offset: g('boff') === '' ? 0 : g('boff'), fmdt_black_sigma: g('bsig') === '' ? 2 : g('bsig'),
           fmdt_black_noise_free: g('bfree') === '' ? 8 : g('bfree')};
 }
@@ -149,7 +149,6 @@ export function init() {
     }
   };
   $('#pe_close').onclick = () => $('#pe_box').style.display = 'none';
-  $('#pe_clips').onchange = () => { $('#pe_margin').disabled = !$('#pe_clips').checked; };
   $('#pe_box').addEventListener('input', e => { if (e.target.id === 'pe_opts' || e.target.id.startsWith('pe_m_')) peCheckSoon(); peUpd(); });
   $('#pe_save').onclick = peSave;
   $('#pe_del').onclick = peDelete;

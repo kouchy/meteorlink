@@ -1115,19 +1115,18 @@ driver has lived 8 s, then `running`: a driver that refuses at once makes the st
   "given_up"`, an error in Campaign until acknowledged); SIGUSR2 to the runner (Monitor, **↻ Try FMDT again**) tries
   again. Its options: the 4 settings (of the live values, else the preset), the live options, the numeric `more` of
   the preset, then its options; FMDT keeps the first occurrence of an option. `fmdt_shift = "auto"` is 2 for the
-  `Mono12*` formats, else the driver's. A preset with **Clip of each meteor** unticked gives FMDT no clip to write.
-  With clips, the runner puts `meteorlink/campaign/clipenc/` first in the `PATH` of FMDT, so that each clip is encoded
-  aside and FMDT goes on reading frames ([Campaign: how it works](campaign-internals.md)).
+  `Mono12*` formats, else the driver's. FMDT is never asked for a clip of the meteors
+  ([Campaign: how it works](campaign-internals.md#fmdt-writes-no-clip-of-the-meteors)).
 - **The driver** ends with status 0 at its end time: the night is `finished`. Status 1 within its first 8 s of the first
   launch: `refused`. Any other end that nobody asked for (status 1 or 2 later, a crash, a signal): `failed`, with the last `(EE)` lines of
   its log as the error. After a Stop or at the end time the night is `finished` whatever the status; at the end time
   the outcome gives the exit code. A driver that ends by itself with status 0 before the end time (the end of its
   input: a file played to its end) gives a night `finished` too, `ended_by: driver` in `run.json`; under a schedule
-  (*Multiple nights*) that night is started again while the night lasts, as one that failed (`driver_ended` in `run.json` is when the driver ended: FMDT and the clips end after it). The runner never starts a failed driver again; Campaign raises **THE NIGHT STOPPED** as an
+  (*Multiple nights*) that night is started again while the night lasts, as one that failed (`driver_ended` in `run.json` is when the driver ended: FMDT ends after it). The runner never starts a failed driver again; Campaign raises **THE NIGHT STOPPED** as an
   error (`refused` too), repeated by sound until acknowledged. What decides is how the driver ended: a stop or a
   shutdown that comes while FMDT finishes changes nothing.
 - **Stop**: SIGTERM to the driver (it closes its segments and the FIFO), FMDT is given up to 180 s to write its
-  tracks, the clips still being encoded up to 60 s, chrony is recorded at the end. A second SIGTERM (Campaign sends
+  tracks, chrony is recorded at the end. A second SIGTERM (Campaign sends
   it only for **Force the stop**: a second plain Stop, from another page, signals nothing), or the driver still there
   240 s after the first, kills its process group (SIGKILL). At the end of the night the runner sends
   the same SIGTERM; a Stop or a shutdown meanwhile is not a second one, only Force the stop (`force` in `stop.json`)

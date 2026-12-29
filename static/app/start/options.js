@@ -1,11 +1,12 @@
 import {$, DEF, esc, setDis} from '../base/core.js';
 import {formData} from '../base/datetime.js';
-import {nightBase, outPath, tabFolder} from '../availability.js';
+import {nightBase, outPath, tabFolder, updActions} from '../availability.js';
 import {updUntil} from './form.js';
 import {camOf, driverOf, pixOf} from './drivers.js';
-import {TABS} from './tabs.js';
+import {fpGet} from './presets.js';
+import {TABS, readDom} from './tabs.js';
 import {schedEvery} from '../schedule.js';
-import {camNow, durTyped, effPix, untilVal} from './kind.js';
+import {camNow, durTyped, effPix, rateNow, untilVal} from './kind.js';
 
 export function optRows(list) { return list.map(i => `<div class="lvl ${i.level === 'error' ? 'error' : 'warn'}">${i.level === 'error' ? '✖' : '⚠'} <b>${esc(i.label)}</b>: ${esc(i.msg)}</div>`).join(''); }
 function updAdv() {   // the advanced settings that differ from the defaults are named on the closed box
@@ -26,15 +27,52 @@ export function updDetection() {   // a driver without FMDT (fmdt = false in its
   setDis('#pe_open', '');
   $('#f_presetNote').style.opacity = $('#f_fmdtOff').checked ? .5 : '';
 }
+// ---------------- Keep: Full recording / Meteors only (campaign/keepmode.py asks the same again) ----------------
+export const keepMeteors = () => $('#f_keep').value === 'meteors';
+const keepNum = (sel, def) => { const v = $(sel).value.trim(); return v === '' ? def : Number(v); };
+export function keepIssue() {   // why this start cannot keep only its meteors ('' when it can, or when it keeps everything)
+  if (!keepMeteors()) return '';
+  const margin = keepNum('#f_keepMargin', 2), buffer = keepNum('#f_keepBuffer', 60);
+  if (!(margin >= 0 && margin <= 60)) return 'Meteors only, margin: 0 to 60 s';
+  if (!(buffer >= 5 && buffer <= 1440)) return 'Meteors only, buffer: 5 to 1440 min';
+  const tabs = TABS.list.length ? TABS.list.map((t, i) => i === TABS.cur ? readDom() : t) : [readDom()];
+  for (const t of tabs) {
+    const c = camOf(t.camera) || {}, d = driverOf(t.camera) || {}, who = tabs.length > 1 ? ` (${c.name || c.model || t.camera})` : '';
+    if (t.fmdt_off || d.fmdt === false || (DEF || {}).fmdt_built === false) return `Meteors only needs the detection${who}: untick “No detection”, or keep the full recording`;
+    const p = fpGet(t.fmdt_preset);
+    if (p && !String(p.options || '').split(/\s+/).some(o => o === '--trk-all' || o === '--track-all')) return `Meteors only needs an FMDT preset with the option --trk-all${who} (See / edit, Other FMDT options)`;
+    const seg = t.segment_s === '' || t.segment_s == null ? 120 : Number(t.segment_s);
+    if (seg > 300) return `Meteors only: a segment of 300 s at most${who}`;
+    if (buffer * 60 < 3 * seg) return `Meteors only: the buffer holds 3 segments at least${who} (${seg} s each)`;
+  }
+  return '';
+}
+export function setKeep(mode) {
+  $('#f_keep').value = mode === 'meteors' ? 'meteors' : 'full';
+  document.querySelectorAll('#f_keepSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.keep === $('#f_keep').value)));
+  updKeep();
+}
+export function updKeep() {
+  const on = keepMeteors(), why = keepIssue(), rate = rateNow(), margin = keepNum('#f_keepMargin', 2), buffer = keepNum('#f_keepBuffer', 60);
+  $('#f_keepRow').hidden = !on;
+  $('#f_keepNote').innerHTML = !on ? 'Every raw segment of the night stays on the disk.'
+    : (why ? `<span class="lvl error">${esc(why)}</span><br>` : '') +
+      `<span class="lvl warn">While the night records, the images that hold no meteor are REMOVED once they are ${esc(buffer)} min old.</span> ` +
+      `Kept, in <span class="mono">events/</span> of the night: each meteor FMDT finds with ${esc(margin)} s before and after, the short moments FMDT did not look at (30 s at most), ` +
+      'and what is labelled in the Viewer while it is still in the buffer. The time and the number of every frame stay (the <span class="mono">.csv</span> of each segment). ' +
+      'When the night reaches its end the buffer is emptied the same way; a night stopped before its end keeps its buffer.' +
+      (rate && isFinite(buffer) ? ` The buffer takes about ${esc(Math.round(rate * buffer / 60))} GB on the disk for this camera.` : '');
+}
 // The bar above Start: one line per acquisition the start launches (a tab: a camera, in its own folder of the night),
 // yellow for a real camera, blue for a simulated one
 export function updMode() {
   const b = $('#startBtn'), bar = $('#modeBar');
-  updAdv(); updUntil(); updDetection();
+  updAdv(); updUntil(); updDetection(); updKeep();
   const out = $('#f_out').value.trim(); setDis('#f_night', out ? 'the custom output folder replaces the night: clear it to choose a night' : '');
   const base = t => (tabFolder(t) || {}).path || nightBase();   // the folder of the nights of a tab
   const ev = schedEvery();
-  const when = ev ? 'every night, from dusk to dawn' : durTyped() ? 'for ' + durTyped() + ' min' : untilVal() ? 'until ' + untilVal() + ' UTC' : 'until you stop it';
+  const when = (ev ? 'every night, from dusk to dawn' : durTyped() ? 'for ' + durTyped() + ' min' : untilVal() ? 'until ' + untilVal() + ' UTC' : 'until you stop it')
+    + (keepMeteors() ? ' · METEORS ONLY: the rest is removed' : '');
   const tabs = TABS.list.length ? TABS.list.map((t, i) => i === TABS.cur ? {camera: camNow(), pix: effPix(), folder: t.folder} : {camera: t.camera, pix: pixOf(t.camera, t.settings || {}), folder: t.folder})
     : [{camera: camNow(), pix: effPix()}];
   const many = tabs.length > 1, lines = tabs.map(t => {
@@ -59,6 +97,14 @@ export function init() {
   $('#adv').addEventListener('input', updAdv);
   $('#adv').addEventListener('change', updAdv);
   $('#f_fmdtOff').addEventListener('change', updDetection);
+  // Keep: the mode is not kept from one visit to the next (a page opened again never removes by itself); its two numbers are
+  document.querySelectorAll('#f_keepSeg button').forEach(b => { b.onclick = () => { setKeep(b.dataset.keep); updMode(); updActions(); }; });
+  $('#f_keep').value = 'full';   // (a browser may give a page loaded again the value it had)
+  document.querySelectorAll('#f_keepSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.keep === 'full')));
+  for (const [sel, k] of [['#f_keepMargin', 'keep:margin_s'], ['#f_keepBuffer', 'keep:buffer_min']]) {
+    $(sel).value = localStorage.getItem(k) || '';
+    $(sel).addEventListener('input', () => { localStorage.setItem(k, $(sel).value.trim()); updKeep(); updActions(); });
+  }
   ['#f_out', '#f_until'].forEach(k => $(k).addEventListener('input', updMode));
   // on a phone the bar of the mode is cut to two lines (ui/phone.css): a tap shows it whole, another one cuts it again
   $('#modeBar').addEventListener('click', () => $('#modeBar').classList.toggle('open'));

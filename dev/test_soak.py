@@ -175,12 +175,13 @@ def keeper_night(tmp):
           "the keeper would remove segments, and none while a frame to keep of it was in no event",
           r.get("keeper") == "ok" and r.get("meteors") == 2 and r.get("events") == 2 and (r.get("live_events") or 0) >= 1
           and (r.get("would_remove") or 0) >= 2, r)
-    # the same night with a keeper that removes: the same judge, and segments really went while the night ran
+    # the same night asked as Start asks for the meteors only: the same judge, and segments really went (a night shorter
+    # than its buffer: all at its end, which it reached, by the last turn of its keeper)
     work2, csv2 = os.path.join(tmp, "bench-rm"), os.path.join(tmp, "out-rm.csv")
     rc = soak.main(["--nights", "1", "--night-s", "50", "--keeper", "--keeper-removes", "--meteor-every-s", "23", "--dir", work2, "--csv", csv2, "--settle-s", "0.5"])
     rows = soak.read_csv(csv2) if os.path.exists(csv2) else []
     r2 = rows[0] if rows else {}
-    check("a night with a keeper that removes, through the real server: finished, its meteors each in an event, and segments went while it ran, "
+    check("a night that keeps only its meteors, through the real server: finished, its meteors each in an event, and segments went once it reached its end, "
           "each said by the keeper and in the register; none went while a frame to keep of it was in no event",
           rc == 0 and r2.get("status") == "finished" and r2.get("keeper") == "ok" and r2.get("meteors") == 2 and r2.get("events") == 2
           and (r2.get("removed") or 0) >= 1 and not r.get("removed"), (rc, r2, r.get("removed")))

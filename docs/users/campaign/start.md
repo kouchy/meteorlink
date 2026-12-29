@@ -8,7 +8,7 @@ No **Start** tab? Only operators see it: click *observer* in the header and log 
 
 ![The Start tab: the sections Duration, Destination and Camera, numbered by the form itself](../../assets/screens/campaign-start.webp){ width="100%" }
 
-## The five sections
+## The six sections
 
 The form numbers its sections itself.
 
@@ -18,7 +18,8 @@ The form numbers its sections itself.
 | **2 Destination** | the night (named after the date of its evening), the name of its **campaign** and how much space to **keep free on the disk** |
 | **3 Camera** | the camera, its name, its preset or its settings, its folder of the nights, the compression |
 | **4 Detection** | the FMDT preset made for your camera and lens, or **No detection** |
-| **5 Options** | the **Time log** (keep it ticked), and **Restart acquisition automatically after reboot** |
+| **5 Keep** | **Full recording**, or [**Meteors only**](#keep-the-full-recording-or-the-meteors-only): what stays on the disk |
+| **6 Options** | the **Time log** (keep it ticked), and **Restart acquisition automatically after reboot** |
 
 Above the button, one line per camera says what will start and where it will write: **REAL NIGHT**, or **SIMULATED
 NIGHT** when no real camera is involved. When the button is grey, the line beside it says why: *Cannot start: …*.
@@ -152,6 +153,58 @@ On a machine where FMDT is not installed, **No detection** is ticked and cannot 
 The recording does not depend on the detection: with **No detection**, or if FMDT fails, all the frames are kept and
 the detection can be run later.
 
+FMDT is not asked for a video clip of each meteor: while it encoded one it read no frame, and missed what crossed the
+sky meanwhile. Every meteor is seen in the Viewer, from the recorded frames.
+
+## Keep: the full recording, or the meteors only
+
+**Full recording**, the choice the form opens with: every raw segment of the night stays on the disk. A night of a
+camera of a few megapixels takes hundreds of gigabytes.
+
+**Meteors only** is for nights that follow one another for weeks on one disk. The night is recorded as always, and
+while it records:
+
+- each meteor FMDT finds is copied aside, in `events/` of the night, with the **Margin** before and after it (2 s
+  when the field is empty);
+- the raw frames stay on the disk for the time of the **Buffer** (60 min when the field is empty; 5 min at least, and
+  three segments). This is the time left to FMDT to look at them, and to you: a passage you label in the Viewer while
+  it is still in the buffer is kept too, whatever its class;
+- past the buffer, **the images of a segment that holds nothing more to keep are removed**, and cannot be brought
+  back. The `.csv` of every segment stays: the time and the number of each frame of the night are kept.
+
+!!! warning "What FMDT does not find is lost"
+
+    With **Meteors only**, a meteor the detection misses is removed with the rest once the buffer is past. Use it with
+    a preset you have checked on full nights of the same camera and lens.
+
+What is kept besides the meteors: the moments FMDT did not look at, when they last 30 s or less (a restart of FMDT);
+a longer one keeps its raw segments whole, and Monitor tells it.
+
+When the night **reaches its end**, what is left of the buffer is emptied in the same way, a few minutes after the
+end. A night that ends otherwise (stopped by hand, a camera that failed, the machine shut down) **keeps its
+buffer**: the log of the night gives the command that empties it (not after a power cut, where nothing could be
+written), and a night started again in the same folder that
+reaches its end empties it too.
+
+The mode is refused, and the line beside the button says why, when:
+
+- a camera of the start has **No detection**, or its preset lacks the FMDT option `--trk-all` (the presets shipped
+  have it);
+- a segment is longer than 300 s, or the buffer shorter than three segments;
+- the driver of the camera does not announce its segments (a driver written before this mode: the two shipped do);
+- the folder of the night already holds a full recording of that camera. A folder keeps one mode: choose another
+  night, or a custom output folder. The other way round, a full recording is refused in a folder that keeps only
+  its meteors.
+
+The choice is the same for every camera of the start. The form never opens on **Meteors only**: it is chosen again at
+each start, and the confirmation says it in capitals. Its margin and its buffer are kept from one start to the next.
+A [schedule](#multiple-nights) keeps the choice for all its nights; an evening that cannot keep only its meteors (its
+folder holds a full recording made that day, for instance) is recorded in full, and Monitor says why.
+
+How much room it takes: the buffer (its minutes at the rate of the camera, said under the fields), then the events.
+On two real nights of the Geminids the events were 2 to 5 % of the raw data; the pre-flight checks and Monitor count
+5 %, which is an estimate.
+
 ## Several cameras
 
 **+ Add a camera** adds a tab, with its own camera, settings, folder, compression and preset. **Start** launches every
@@ -213,7 +266,7 @@ Without the option the night ends there, and a notification says so.
 
 ## Without a camera
 
-- **The demo camera** plays videos as if a camera gave them, through the whole chain: raw files, detection, clips. Choose
+- **The demo camera** plays videos as if a camera gave them, through the whole chain: raw files, detection. Choose
   it in the camera list. Its playlist is a small file you write
   ([Cameras and dependencies](../cameras.md)); `drivers/demo/example-playlist.toml` is an example. On an installed
   machine, put it in `~/.config/meteorlink/drivers/demo/` and click **Look again**; the videos need ffmpeg (installer

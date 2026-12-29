@@ -23,9 +23,8 @@ Exit code: 2 when a night did not finish; else, with --strict, 1 when a quantity
 something went wrong (a request of the page failed, a run of FMDT left unpacked, a Traceback of the server); else 0.
 Standard library only. The bench signals only its server and the processes whose command names its folders.
 
-Beside an installed Campaign of the same user, two things are shared and said in docs/dev/testing.md: the installed
-one sees a night of the bench as a night of the machine (its processor mode "performance during nights" follows it),
-and the folder in memory where the frames of the clips wait is the same.
+Beside an installed Campaign of the same user, one thing is shared and said in docs/dev/testing.md: the installed
+one sees a night of the bench as a night of the machine (its processor mode "performance during nights" follows it).
 """
 
 import argparse
@@ -538,10 +537,9 @@ class Bench:
             os.chmod(os.path.join(d, "meteorlink-soak"), 0o755)
         with open(os.path.join(self.config, "fmdt_presets", "fmdt_soak.json"), "w") as f:
             json.dump(PRESET, f)
-        if self.a.keeper:   # the trial key (campaign/keepkey.py): the nights of this camera, here, are given a keeper
+        if self.a.keeper and not self.a.keeper_removes:   # the trial key (campaign/keepkey.py): the nights of this camera, here, are given a witness keeper
             with open(os.path.join(self.config, "keeper_trial.json"), "w") as f:
-                json.dump({"camera": self.a.camera, "folder": self.nights, "mode": "meteors" if self.a.keeper_removes else "witness", "margin_s": self.a.keeper_margin_s,
-                           "buffer_s": 0}, f)
+                json.dump({"camera": self.a.camera, "folder": self.nights, "mode": "witness", "margin_s": self.a.keeper_margin_s, "buffer_s": 0}, f)
 
     def env(self):
         return {"PATH": self.bin, "HOME": self.home, "LANG": "C.UTF-8", "XDG_RUNTIME_DIR": self.runtime}
@@ -607,6 +605,9 @@ class Bench:
         t0 = time.monotonic()
         body = {"camera": a.camera, "night": name, "settings": {}, "compress": self.compress, "fmdt_preset": "fmdt_soak",
                 "fmdt_off": bool(a.no_fmdt), "time_log": True, "segment_s": a.segment_s, "min_free_gb": 0}
+        if a.keeper and a.keeper_removes:   # Keep = Meteors only, as Start asks it (the shortest buffer it takes: a night
+            # shorter than it removes nothing while it records, and its last turn empties its buffer when it reaches its end)
+            body.update(keep="meteors", keep_margin_s=a.keeper_margin_s, keep_buffer_min=a.keeper_buffer_min)
         row = {"night": name, "t": round(time.time(), 1), "status": "not started"}
         for _ in range(3):
             body["until"] = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=a.night_s + 2)).strftime("%Y-%m-%dT%H:%M:%S")
@@ -789,8 +790,9 @@ def arguments(argv=None):
     ap.add_argument("--settle-s", type=float, default=1.0, help="wait before the measures of a night")
     ap.add_argument("--keeper", action="store_true", help="each night with a keeper in witness mode (a trial key), judged after the night: "
                     "every meteor of FMDT is in an event with its margin, no segment it would remove holds one")
-    ap.add_argument("--keeper-removes", action="store_true", help="with --keeper: the keeper removes (the key says \"meteors\"); the judge then also "
-                    "asks that each segment without images was said by the keeper and is in the register")
+    ap.add_argument("--keeper-removes", action="store_true", help="with --keeper: Keep = Meteors only, asked as Start does (no trial key): the keeper "
+                    "removes; the judge then also asks that each segment without images was said by the keeper and is in the register")
+    ap.add_argument("--keeper-buffer-min", type=float, default=5.0, help="the buffer, with --keeper-removes (default 5, the least Start takes)")
     ap.add_argument("--keeper-margin-s", type=float, default=2.0, help="the margin around a meteor, with --keeper (default 2)")
     ap.add_argument("--meteor-every-s", type=float, default=2.0, help="the camera of the bench: a point crosses every that many seconds (default 2)")
     ap.add_argument("--strict", action="store_true", help="exit code 1 when a quantity that should be bounded grows, or something went wrong")
