@@ -1,6 +1,6 @@
 {
   "name": "MeteorLink Campaign",
-  "short_name": "MeteorLink",
+  "short_name": "MeteorLink Campaign",
   "description": "Night control and review of a meteor camera",
   "start_url": "/",
   "scope": "/",
