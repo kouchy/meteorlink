@@ -219,7 +219,7 @@ def drain(p):
     if busy(want):
         return 409, {"error": "a keeper works in this night now: wait for it to end"}
     cmd = [sys.executable, "-B", nightrun.KEEPER, want, "--launch", str(got["launch"]), "--boot", str(boot or ""), "--margin", "%g" % got["margin_s"],
-           "--hole", "%g" % got["hole_s"], "--buffer", "%g" % got["buffer_s"], "--mode", launches.METEORS, "--drain",
+           "--hole", "%g" % got["hole_s"], "--buffer", "%g" % got["buffer_s"], "--mode", launches.METEORS, "--drain", "--catchup",
            "--give-up", str(nightrun.KEEPER_LAST_S)]
     env = {"METEORLINK_CAMPAIGN_CONFIG": os.path.abspath(disks.config_path())}
     if CFG.get("base"):

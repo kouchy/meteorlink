@@ -144,6 +144,7 @@ def test_meteors(tmp):
         args = subprocess.run(["ps", "-ww", "-o", "args=", "-p", str(r["keeper"]["pid"])], capture_output=True, text=True).stdout
         check("%s: its command: %s" % (name, "--mode meteors --with-parent (the runner gone, it removes nothing more)" if want == "meteors" else "no --mode"),
               ("--mode meteors --with-parent %d" % pr.pid in args) == (want == "meteors") and ("--mode" in args) == (want == "meteors") and "--drain" not in args, args)
+        check("%s: ... and it is asked to give the long holes to a second look of FMDT (--catchup)" % name, "--catchup" in args.split(), args)
         if not until:
             tr.ask_stop(state, pr)
         rc = pr.wait(60)

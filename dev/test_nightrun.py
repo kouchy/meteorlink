@@ -189,6 +189,10 @@ def test_to_its_end(tmp):
     run1 = os.path.join(out, "fmdt", "live", r["launch"] + "_run_1")
     cmd = open(os.path.join(run1, "command.txt")).read()
     assert "--ccl-hyst-lo 12" in cmd and "--trk-angle 10" in cmd and "--mtn-no-reg" in cmd, cmd
+    # FMDT and its options as a list, without its input nor what it writes: what a second look is started with
+    told = json.load(open(os.path.join(run1, "args.json")))
+    assert told["version"] == 1 and told["fmdt"][0] == cmd.split()[-len(cmd.split()):][[i for i, x in enumerate(cmd.split()) if x == "--vid-in-dec"][0] - 1], told
+    assert "--ccl-hyst-lo" in told["fmdt"] and "--mtn-no-reg" in told["fmdt"] and not any("path" in x or x in ("--vid-in-dec", "--log-trk-end") for x in told["fmdt"][1:]), told
     assert open(os.path.join(run1, "fmdt_params.txt")).read().startswith("hyst=12/22 knn=40 ddev=7")
     assert "night finished" in open(os.path.join(out, "acquisition", "night_runner.log")).read()
     # the per-frame logs of the last run: packed after the night by a process of its own, verified, then its frame logs removed

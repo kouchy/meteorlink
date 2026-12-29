@@ -61,6 +61,7 @@ CAMERA_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,39}")   # as meteorli
 RESERVED = {MANIFEST, JOURNAL, JOURNAL3, "readme.md"}               # names that are not a camera (case ignored)
 RECORDING, ACQUISITION, CONFIG, TIME, CALIBRATION = "recording", "acquisition", "config", "time", "calibration"
 FMDT_LIVE, METEOR_CLIPS, GROUND_TRUTH = "fmdt/live", "fmdt/meteor_clips", "ground_truth"
+FMDT_CATCHUP = "fmdt/catchup"   # the second looks of FMDT at what it did not see (recording/catchup.py): <launch>_c<k>/
 NIGHT_STARTS_HOUR = 8      # local time: before 08:00 a night still belongs to the evening before (night_name)
 RECENT_S = 120             # a file changed less than this ago: the night may still be written (refused without --force)
 PROC = "/proc"             # Linux: the processes that hold a file of the night (the tests give another folder)
@@ -97,6 +98,7 @@ class Paths:
         p = layout.Paths(night)
         p.recording, p.acquisition, p.config, p.time, p.runs, p.clips, p.ground_truth   (folders)
         p.fmdt_index, p.gt_file, p.removed                                               (files)
+        p.catchup         the folder of the second looks of FMDT (catchup.py; made by the keeper that asks for one)
         p.events          the folder of the events (events.py) and of the register of the segments removed
         p.sessions(), p.run_dirs(), p.clip_files()                                       (what is in them now)
         p.looked()        the same folders for one request: each is listed once, however many times it is asked
@@ -116,6 +118,7 @@ class Paths:
             self.recording = self.acquisition = self.config = self.time = self.ground_truth = night
             self.runs, self.clips = os.path.join(night, "fmdt"), os.path.join(night, "meteors")
         self.fmdt_index = os.path.join(self.runs if self.layout == LAYOUT else night, "fmdt_index.csv")
+        self.catchup = os.path.join(night, *FMDT_CATCHUP.split("/"))
         self.gt_file = os.path.join(self.ground_truth, "ground_truth.json")
         self.events = os.path.join(night, removed.FOLDER)
         self.removed = os.path.join(self.events, removed.FILE)   # (the register of the segments removed)

@@ -36,6 +36,7 @@ FULL = "full"            # the mode of a launch: everything it records is kept (
 METEORS = "meteors"      # ... or only its meteors: a keeper may remove the images of its segments (recording/keeper.py)
 RECORD_RE = re.compile(r"launch_([1-9]\d{0,8})\.json$")   # (no leading zero: one file per number)
 LOG = "acquisition.log"
+FMDT_ARGS = "args.json"   # in the folder of a run of FMDT: {"version": 1, "fmdt": [program, option, ...]}, without its input nor what it writes
 # What a runner writes in the log before it starts a driver; what follows it, to the end of the line, is the start.
 # Looked for anywhere in a line, not only at its head: a line a power cut left without end may come before it, and a
 # start that is not seen would give what its driver writes to the launch before

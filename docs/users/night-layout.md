@@ -99,6 +99,7 @@ The folder of a camera, file by file. `<time>` is the UTC time of the first fram
 |---|---|
 | `live/fmdt_index.csv` | the driver: which acquired frame each frame sent to FMDT is |
 | `live/<launch>_run_<n>/` | one folder per start of FMDT ([below](#one-run-of-fmdt)) |
+| `catchup/<launch>_c<k>/` | in a night that has a keeper (it keeps the meteors only, or is recorded in full with the trial of that mode): a second look of FMDT at frames it did not see while the night recorded (it was away for more than a short while). The folder of a run, with `job.json` (the frames asked), `index.csv` (the frames given) and `state.json` (how it ended) |
 | `meteor_clips/` | short videos of the meteors, `<launch>_run<n>_meteor_<id>_track_<id>.mp4`, in the nights recorded by the versions before: FMDT is not asked for clips any more, the folder stays empty |
 
 **`ground_truth/`**: made at the first label, by the Viewer: `ground_truth.json` and `ground_truth.history.jsonl`
@@ -123,6 +124,7 @@ start is a run, with its folder `fmdt/live/<launch>_run_<n>/`.
 | File | Written by | Holds |
 |---|---|---|
 | `fmdt_params.txt`, `command.txt` | the night runner | the detection settings of the run; its whole command line |
+| `args.json` | the night runner | FMDT and its options, as a list: what a second look of FMDT at frames this run did not see is started with |
 | `tracks.txt`, `stderr.log` | FMDT | the tracks (its standard output); its progress and errors |
 | `tracks_2_rois.txt` | FMDT | the regions of each track |
 | `log_path.txt` | the night runner | where the per-frame logs of the run are on the internal disk, during the night |

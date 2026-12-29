@@ -37,6 +37,14 @@ records prove which segments that launch wrote. At each turn (Keeper.step):
        recording/, and it left the buffer (the driver recorded `buffer` seconds since its last frame, or the launch
        is over). The answer goes to the journal when it changes.
 
+A SECOND LOOK (--catchup): a long hole FMDT did not look at is given to FMDT again, from the segments, by a
+program of its own at a low priority (catchup.py), one passage at a time, CATCHUP_MAX_S seconds of frames at most
+each, with the margin before and after. A passage that went to its end is read as a run of the launch is: its frames
+are examined, its tracks are kept. Nothing else changes: while its frames are a long hole a segment does not go, and
+a passage that failed, or does not read back as what was asked, counts for nothing (it is asked again, CATCHUP_TRIES
+times at most for one hole). The passage is a child of the keeper: stopped with it, and it stops by itself when the
+keeper is gone. At the end of a launch the last turn waits for the passages before it ends.
+
 Nothing that counts is kept in memory only: a keeper that starts again reads everything again from the folder, and
 finds the events already written (it writes only what is missing). One keeper at a time for a camera: the program
 holds a lock in events/ for as long as it lives (the class alone takes none). It writes nothing where the folder
@@ -57,9 +65,11 @@ import array
 import bisect
 import calendar
 import json
+import math
 import os
 import shutil
 import stat
+import subprocess
 import sys
 import time
 
@@ -76,6 +86,15 @@ HOPELESS_S = 120.0      # a launch of which nothing can be done: the program end
 ROOM_LEFT = 256 << 20   # an event is written only when the disk keeps that much free after it
 LOCK_WAIT_S = 120       # with --give-up (the last turn handed over): the lock of the keeper before is waited for that long
 END_MARKS = (b"End of the program", b"Tracks statistics")   # what FMDT prints when it ends by itself (tracks.txt)
+CATCHUP_TOOL = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "tools", "catchup.py")
+CATCHUP_MAX_S = 600.0   # a second look reads that many seconds of frames at most (a longer hole: several, one after the other)
+CATCHUP_TRIES = 2       # second looks asked for one hole (from its first frame) before it is left as it is
+CATCHUP_PASSES = 5000   # second looks of one launch, at most
+CATCHUP_LAP_S = 2.0     # a second look reads that long before and after its frames at least, whatever the margin (an object across an edge)
+CATCHUP_AGAIN_S = 60.0  # a second look that failed is asked again after that long
+CATCHUP_WAITS = 20      # a second look that ended is read at that many turns at most, when what it needs cannot be read
+CATCHUP_STOP_S = 3.0    # a second look asked to stop is waited for that long (it ends by itself after that)
+NOT_FINISHED = "the second looks of FMDT are not finished"
 ENDED = ("ok", "over", "why", "frames", "kept_frames", "would_remove", "removed", "kept_back", "refused", "refused_why", "missing", "unread", "events_wrong")   # of an "ended" line
 
 
@@ -227,6 +246,19 @@ class _Seg:
         self.why, self.said = None, None   # why: None (confirmed, or not read yet), or why it is left alone for good
 
 
+class _Pass:
+    """One second look of FMDT (catchup.py), in fmdt/catchup/<launch>_c<k>/. state: "running" (the child of this
+    keeper), "ended" (it went to its end: to be read), "read" (its frames and its tracks count), "failed" (it counts
+    for nothing), "left" (not ended, and not a child of this keeper: nothing is told of it). hole: the first and the
+    last Frame_Index of the hole it was asked for. counts: it is one of the tries of its hole."""
+    __slots__ = ("k", "dir", "hole", "state", "why", "job", "frames", "run", "session", "counts", "packed", "mine", "waits", "t")
+
+    def __init__(self, k, d):
+        self.k, self.dir, self.hole, self.state, self.why, self.job, self.frames = k, d, None, "left", None, None, 0
+        self.run, self.session, self.counts, self.packed, self.mine = None, None, False, False, False
+        self.waits, self.t = 0, None   # turns it was not read at; when it failed (the clock of this program)
+
+
 class _Run:
     __slots__ = ("n", "dir", "opts", "logs", "tracks", "over", "final", "problem", "why_blind", "kept", "clean", "last", "done")
 
@@ -286,6 +318,10 @@ class Keeper:
         self.labels_sig, self.labels = None, ([], None, [])
         self.fps, self.fb, self.waiting = None, None, 0
         self.beat = None
+        # the second looks of FMDT. catchup: None (none is asked for), or the command that starts one (the folder
+        # of the passage is added to it)
+        self.catchup, self.passes, self.child, self.child_out = None, None, None, None
+        self.session = None   # what the driver of the launch wrote of itself (its session file)
 
     # --- what is written ------------------------------------------------------------------------------------------
     def journal(self, **line):
@@ -343,6 +379,7 @@ class Keeper:
                 return   # (being written: read again at the next turn)
             if 0 < fps < 1e5:
                 self.fps, self.fb = fps, fb if type(fb) is int and fb > 0 else None
+                self.session = j if isinstance(j, dict) else None
             return
 
     def _segment(self, s, block):
@@ -542,7 +579,7 @@ class Keeper:
             if r.problem != r.why_blind:
                 r.problem = r.why_blind
                 self.journal(run=r.n, not_examined=r.why_blind)
-                self.once("FMDT run %d: %s: none of its frames counts as examined" % (r.n, r.why_blind))
+                self.once("FMDT run %s: %s: none of its frames counts as examined" % (r.n, r.why_blind))
             if r.over:
                 r.final, r.done, r.tracks, r.logs = True, blank, None, None
             return blank
@@ -565,7 +602,7 @@ class Keeper:
         m, problem = keep.check_run(session, fed, r.last if r.final else fed - 1, r.final)
         if problem and problem != r.problem:
             self.journal(run=r.n, problem=problem)
-            self.once("FMDT run %d: %s: nothing can be told of its frames" % (r.n, problem))
+            self.once("FMDT run %s: %s: nothing can be told of its frames" % (r.n, problem))
         r.problem = problem
         if problem:
             got = dict(blank, problem=problem)
@@ -787,6 +824,300 @@ class Keeper:
             return None
         return keep.merge(have)
 
+    # --- the second looks of FMDT -----------------------------------------------------------------------------------
+    def _pass_files(self, p):
+        """What the folder of a second look says of it: its job (the hole it was asked for) and its state."""
+        try:
+            with open(os.path.join(p.dir, "job.json"), "rb") as f:
+                p.job = json.loads(f.read())
+            about = p.job.get("about") if isinstance(p.job, dict) else None
+            hole = about.get("hole") if isinstance(about, dict) else None
+            if isinstance(hole, list) and len(hole) == 2 and all(type(x) is int for x in hole) and hole[0] <= hole[1]:
+                p.hole = hole
+        except (OSError, ValueError, RecursionError):
+            p.job = None
+        try:
+            with open(os.path.join(p.dir, "state.json"), "rb") as f:
+                st = json.loads(f.read())
+        except (OSError, ValueError, RecursionError):
+            st = None
+        return st if isinstance(st, dict) else {}
+
+    def _pass_over(self, p, rc=None):
+        """A second look that runs no more (rc: how its program ended, None when it was not started by this keeper):
+        what its state file says of it."""
+        st = self._pass_files(p)
+        state, why = st.get("state"), st.get("why")
+        if p.job is None or p.hole is None:
+            p.state, p.why, p.counts = "failed", "its job cannot be read", p.hole is not None
+        elif state == "ended" and st.get("rc") == 0 and type(st.get("frames")) is int and st["frames"] == st.get("of") and rc in (None, 0):
+            p.state, p.frames, p.counts = "ended", st["frames"], True
+        elif state == "running" and rc is None:
+            p.state, p.why = "left", "it was not ended when this keeper started"   # (its program may still run: left alone)
+        elif not st and rc is None:
+            p.state, p.why = "left", "it was never started"
+        else:
+            p.state = "failed"
+            p.why = str(why or ("its program ended with code %s" % rc if st.get("state") != "ended" else "its state is not one of a passage that ended well"))[:300]
+            p.counts = not p.why.startswith("stopped")   # (stopped with its keeper: asked again, it is no fault of the frames)
+
+    def _find_passes(self, rec):
+        """The second looks of this launch that are in the folder already (asked for by a keeper before this one).
+        False when the folder cannot be listed now."""
+        pre = "%s_c" % rec["launch"]
+        try:
+            names = os.listdir(self.paths.catchup)
+        except (FileNotFoundError, NotADirectoryError):
+            names = []
+        except OSError:
+            return False
+        self.passes = {}
+        for name in names:
+            tail = name[len(pre):] if name.startswith(pre) else ""
+            if tail.isdigit() and str(int(tail)) == tail:
+                p = self.passes[int(tail)] = _Pass(int(tail), os.path.join(self.paths.catchup, name))
+                self._pass_over(p)
+        return True
+
+    def _expected(self, p):
+        """The Frame_Index of the frames a second look was asked to give, in order, from the segments as this keeper
+        read them: an array, None when one of its segments is not read yet (asked again), False when the job names
+        what this launch has not."""
+        out = array.array("q")
+        try:
+            for path, place, n in p.job["sources"]:
+                s = self.segs.get(launches.stem(os.path.basename(path)))
+                if s is None or s.why or type(place) is not int or type(n) is not int:   # (the name: the night may be read from another place since)
+                    return False
+                if s.fis is None:
+                    return None
+                if not (0 <= place and 1 <= n and place + n <= len(s.fis)):
+                    return False
+                out.extend(s.fis[place:place + n])
+        except (TypeError, ValueError, KeyError, AttributeError):
+            return False
+        return out
+
+    def _read_pass(self, p):
+        """Reads a second look that went to its end: what keep.states() takes for it, or None (it failed after all,
+        or what it needs cannot be read at this turn: self.waiting says which)."""
+        if p.run is None:
+            want = self._expected(p)
+            if want is None:
+                return self._pass_waits(p, "a segment of its frames cannot be read")
+            try:
+                blocks = keep.read_index(os.path.join(p.dir, "index.csv")) if want is not False else []
+            except (FileNotFoundError, NotADirectoryError):
+                blocks = []
+            except OSError:
+                return self._pass_waits(p, "its index cannot be read")
+            session = blocks[0]["sessions"].get(1) if len(blocks) == 1 and list(blocks[0]["sessions"]) == [1] else None
+            if want is False or session is None or session.broken or len(want) != p.frames or session.fis != want:
+                p.state, p.why = "failed", "its index does not name the frames that were asked, in their order"
+                self._pass_said(p)
+                return None
+            p.session, p.run = session, _Run("c%d" % p.k, p.dir)
+        r, w = p.run, self.waiting
+        got = self._run(r, {"state": "ended"}, p.session)
+        if not r.final:
+            self.waiting = w   # (it holds nothing back but itself: its frames stay a hole meanwhile)
+            return self._pass_waits(p, "its logs cannot be read")
+        if r.why_blind or r.problem:   # (said by _run; it must not turn frames a run of the launch examined into unknown ones)
+            p.state, p.why, p.run, p.session = "failed", r.why_blind or r.problem, None, None
+            self._pass_said(p)
+            return None
+        p.state = "read"
+        self._pass_said(p)
+        return got
+
+    def _pass_waits(self, p, why):
+        """A second look that ended and cannot be read at this turn: asked again, CATCHUP_WAITS turns at most. The rest
+        of the launch is not held back: its frames stay a hole meanwhile."""
+        p.waits += 1
+        if p.waits > CATCHUP_WAITS:
+            p.state, p.why, p.run, p.session = "failed", why, None, None
+            self._pass_said(p)
+        return None
+
+    def _pass_said(self, p):
+        if p.state == "failed" and p.mine and p.t is None:
+            p.t = time.monotonic()
+        if p.mine:
+            self.journal(catchup=p.k, state=p.state, hole=p.hole, frames=p.frames, **({"why": p.why} if p.why else {}),
+                         **({"kept": len(p.run.kept)} if p.state == "read" else {}))
+        if p.state == "failed":
+            self.once("second look %d of FMDT counts for nothing: %s" % (p.k, p.why))
+
+    def _pack_pass(self, p):
+        """The logs of a second look that is read or failed: packed beside it, as those of a run of the night are
+        (one file instead of one per frame), verified, and only then removed. Tried once; never in the way."""
+        p.packed = True
+        try:
+            with open(os.path.join(p.dir, "log_path.txt")) as f:
+                folder = f.read().strip()
+            dst = os.path.join(p.dir, logz.NAME)
+            if not folder or not os.path.isdir(folder) or os.path.lexists(dst) or host.refusal(p.dir) or host.refusal(folder):
+                return
+            frames = logz.pack(folder, dst)[0]
+            seen = {}
+            if logz.verify(dst, folder, seen) != frames:
+                raise logz.LogzError("it does not read back as the files it was made from")
+            logz.durable(dst)
+            logz.remove_logs(folder, seen, run=os.path.basename(p.dir))
+        except (OSError, logz.LogzError, ValueError) as e:
+            self.once("the logs of second look %d of FMDT are not packed: %s" % (p.k, str(e)[:200] or type(e).__name__))
+
+    def stop_pass(self):
+        """The second look that runs is asked to stop (this keeper ends). It writes its own state, and ends by itself
+        once this keeper is gone when it is not waited for long enough."""
+        c, self.child = self.child, None
+        if c is None:
+            return
+        proc, p = c
+        try:
+            if proc.poll() is None:
+                proc.terminate()
+            proc.wait(CATCHUP_STOP_S)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        p.state, p.why = "left", "stopped with its keeper"
+
+    def _passes(self, rec):
+        """The second looks so far: ([what keep.states() takes of those that are read], [what their tracks ask to
+        keep]); the one that runs is asked how it does, and one whose logs wait is packed."""
+        if self.passes is None and not self._find_passes(rec):
+            self.waiting += 1
+            return [], []
+        if self.child is not None:
+            proc, p = self.child
+            rc = proc.poll()
+            if rc is not None:
+                self.child = None
+                self._pass_over(p, rc)
+                if p.state != "ended":
+                    self._pass_said(p)
+        states, needs = [], []
+        for k in sorted(self.passes):
+            p = self.passes[k]
+            if p.state == "ended":
+                self._read_pass(p)
+            if p.state == "read":
+                states.append(p.run.done)
+                needs.extend(p.run.kept)
+        if not self.waiting and not self.stopping:
+            for p in self.passes.values():
+                if p.state in ("read", "failed") and not p.packed:
+                    self._pack_pass(p)
+                    break   # (one a turn)
+        return states, needs
+
+    def _job(self, rec):
+        """(what every second look of this launch is asked with, None) or (None, why none can be asked): the frames
+        as the driver of the launch gave them to FMDT (its session file), FMDT as the last run of the launch that
+        says it was started (launches.FMDT_ARGS), its logs beside those of that run."""
+        j = self.session or {}
+        try:
+            w, h = int(str(j.get("width")).split()[0]), int(str(j.get("height")).split()[0])
+        except (ValueError, IndexError):
+            return None, "the driver of the launch did not say the size of its frames"
+        fmt, shift, black = j.get("pixel_format"), j.get("fmdt_shift"), j.get("fmdt_black")
+        if fmt == "Mono8" and shift == -1:
+            shift = 0
+        if type(shift) is not int or not 0 <= shift <= 8 or (black != "auto" and type(black) is not int):
+            return None, "the driver of the launch did not say how it made the frames of FMDT (its shift to 8 bits, its black level)"
+        job = {"version": 1, "launch": self.n, "width": w, "height": h, "pixel_format": fmt, "fps": self.fps, "shift": shift, "black": black}
+        for key, name in (("black_period", "fmdt_black_period_s"), ("black_offset", "fmdt_black_offset"), ("black_sigma", "fmdt_black_sigma"),
+                          ("black_noise_free", "fmdt_black_noise_free")):
+            if type(j.get(name)) in (int, float):
+                job[key] = j[name]
+        for fm in reversed(rec.get("fmdt") or []):
+            n = fm.get("run") if isinstance(fm, dict) else None
+            if type(n) is not int:
+                continue
+            d = os.path.join(self.paths.runs, "%s_run_%d" % (rec["launch"], n))
+            try:
+                with open(os.path.join(d, launches.FMDT_ARGS), "rb") as f:
+                    args = json.loads(f.read())
+                with open(os.path.join(d, "log_path.txt")) as f:
+                    logs = f.read().strip()
+            except (OSError, ValueError, RecursionError):
+                continue
+            cmd = args.get("fmdt") if isinstance(args, dict) and args.get("version") == 1 else None
+            if isinstance(cmd, list) and cmd and all(isinstance(x, str) and x for x in cmd) and os.path.isabs(logs) and os.path.basename(logs) == "log":
+                return dict(job, fmdt=cmd, logs=os.path.dirname(os.path.dirname(logs))), None
+        return None, "no run of FMDT of the launch says what it was started with (%s)" % launches.FMDT_ARGS
+
+    def _start_pass(self, rec, a, b, margin):
+        """Asks for a second look at the frames a..b (a hole, or its first part) with the margin around them. None
+        when it is started, else why it is not."""
+        closed = host.refusal(self.folder)
+        if closed:
+            return closed
+        job, why = self._job(rec)
+        if job is None:
+            return why
+        src = self._sources(a - margin, b + margin)[0]
+        if not src:
+            return "none of its frames is in a segment any more"
+        k = max(self.passes, default=0) + 1
+        if k > CATCHUP_PASSES:
+            return "%d second looks were asked for this launch already" % CATCHUP_PASSES
+        name = "%s_c%d" % (rec["launch"], k)
+        p = _Pass(k, os.path.join(self.paths.catchup, name))
+        p.hole, p.mine, p.counts = [a, b], True, True
+        job.update(sources=[[path, place, n] for path, place, n in src], logs=os.path.join(job["logs"], name),
+                   about={"hole": [a, b], "margin": margin, "keeper": VERSION})
+        try:
+            if not os.path.isdir(os.path.dirname(self.paths.catchup)):
+                return "no folder %s" % os.path.dirname(self.paths.catchup)   # (never its parents: a disk that is gone is not made again)
+            if not os.path.isdir(self.paths.catchup):
+                os.mkdir(self.paths.catchup)
+            os.mkdir(p.dir)
+            self.passes[k] = p   # (its number is taken, whatever comes next)
+            p.state, p.why = "failed", "it could not be started"
+            tmp = os.path.join(p.dir, "job.json.tmp")
+            with open(tmp, "w") as f:
+                json.dump(job, f)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, os.path.join(p.dir, "job.json"))
+            p.job = job
+            out = self.child_out if self.child_out is not None else subprocess.DEVNULL
+            proc = subprocess.Popen(self.catchup + [p.dir, "--with-parent", str(os.getpid())], stdin=subprocess.DEVNULL, stdout=out, stderr=out)
+        except OSError as e:
+            if k in self.passes:
+                p.t = time.monotonic()
+            return "it cannot be started (%s)" % (str(e)[:200] or type(e).__name__)
+        p.state, p.why, self.child = "running", None, (proc, p)
+        self.journal(catchup=k, state="started", hole=[a, b], frames=sum(x[2] for x in src))
+        self.once("second look %d of FMDT: frames %d to %d, which it did not look at" % (k, a, b))
+        return None
+
+    def _catch_up(self, rec, long_, ready, margin):
+        """Asks for the next second look when none runs. Returns how many things are still to come of the second
+        looks: the one that runs, those to read, the long holes that may still be asked."""
+        left = (1 if self.child is not None else 0) + sum(1 for p in self.passes.values() if p.state == "ended")
+        chunk = max(1, int(round(CATCHUP_MAX_S * self.fps)))
+        for a, b in long_:
+            tries = sum(1 for p in self.passes.values() if p.counts and p.hole and p.hole[0] == a)
+            if tries >= CATCHUP_TRIES:
+                self.once("the hole FMDT did not look at from frame %d: %d second looks did not read it: it is kept as it is" % (a, tries))
+                continue
+            left += 1
+            if any(p.state == "ended" and p.hole and p.hole[0] == a for p in self.passes.values()):
+                continue   # (one went to its end for it and is not read yet)
+            now = time.monotonic()
+            if any(p.t is not None and now - p.t < CATCHUP_AGAIN_S and p.hole and p.hole[0] == a for p in self.passes.values()):
+                continue   # (it failed a moment ago: not twice within seconds, for a cause that may pass)
+            if self.child is None and not self.stopping and ready(a, b):
+                had = len(self.passes)
+                why = self._start_pass(rec, a, min(b, a + chunk - 1), margin)
+                if why:
+                    self.once("no second look of FMDT: %s" % why)
+                    if len(self.passes) == had:
+                        return 0   # (none can be asked for this launch now: nothing is waited for)
+        return left
+
     # --- one turn -------------------------------------------------------------------------------------------------
     def step(self):
         try:
@@ -837,6 +1168,9 @@ class Keeper:
             return out
         block = self.follow.block
         margin = max(0, int(round(self.margin_s * self.fps)))
+        # around a long hole a second look may be asked for: that much stays, and is given to it, whatever the margin (with
+        # none, an object across the edge of the hole would be cut in two halves FMDT names in neither look)
+        lap = margin if self.catchup is None else max(margin, int(math.ceil(CATCHUP_LAP_S * self.fps)))
 
         # 1. the segments
         for stem, first in entry["segments"]:
@@ -886,6 +1220,14 @@ class Keeper:
             if n not in self.runs:
                 states_in.append({"fis": [], "blind": [], "problem": "no run %d in the record of the launch" % n,
                                   "span": block["sessions"][n].span(), "tail": 0, "pending_from": None})
+        caught = []
+        if self.catchup is not None:   # the second looks of FMDT: read as runs of the launch, once they went to their end
+            more, caught = self._passes(rec)
+            if self.waiting:
+                out.update(why="a second look of FMDT cannot be read now", hopeless=over, unread=out["unread"] + self.waiting)
+                self.once("launch %d: %s: asked again" % (self.n, out["why"]))
+                return out
+            states_in += more
         detection = (rec.get("detection") or {}).get("state") if isinstance(rec.get("detection"), dict) else None
         absent = over or (detection in ("off", "given_up") and all(r.final for r in self.runs.values()))
         st = keep.states(stored, states_in, absent, block["last_fi"] if block else None)
@@ -898,20 +1240,26 @@ class Keeper:
             horizon = stored[-1][1] + 1 if horizon is None else min(horizon, stored[-1][1] + 1)
         # a hole is whole once the stored frame after it is decided, or nothing more will be examined
         ends = [x[1] for x in stored]
+
+        def whole(h):
+            k = bisect.bisect_left(ends, h[1])
+            nxt = h[1] + 1 if k < len(stored) and h[1] < stored[k][1] else (stored[k + 1][0] if k + 1 < len(stored) else None)
+            return nxt is not None and not _inside(st[keep.PENDING], nxt) and (horizon is None or nxt < horizon)
         settled, growing = [], []
         for h in short:
-            ok = absent
-            if not ok:
-                k = bisect.bisect_left(ends, h[1])
-                nxt = h[1] + 1 if k < len(stored) and h[1] < stored[k][1] else (stored[k + 1][0] if k + 1 < len(stored) else None)
-                ok = nxt is not None and not _inside(st[keep.PENDING], nxt) and (horizon is None or nxt < horizon)
-            (settled if ok else growing).append(h)
+            (settled if absent or whole(h) else growing).append(h)
         growing = keep.merge([[a - margin, b + margin] for a, b in growing])
+        if self.catchup is not None:
+            # a long hole is given to a second look once it is whole; while FMDT is away for good and the driver goes
+            # on, the hole at the end grows with each segment: its first part is given once it is long enough
+            chunk = max(1, int(round(CATCHUP_MAX_S * self.fps)))
+            out["catching"] = self._catch_up(rec, long_, lambda a, b: over or whole([a, b]) or (absent and b - a + 1 >= chunk), lap)
+            out["caught"] = sum(1 for p in self.passes.values() if p.state == "read")
 
         # 3. the events
         labels, labels_problem, held_in = self._labels()
         held = keep.merge([[a - margin, b] for a, b in held_in])
-        needs = [k for r in self.runs.values() for k in r.kept]
+        needs = [k for r in self.runs.values() for k in r.kept] + caught
         needs += [(a, b, "not analysed", {"hole": [a, b]}) for a, b in settled]
         needs += labels
         limit = None if horizon is None else horizon - margin - 1   # the last Frame_Index whose fate cannot change
@@ -939,7 +1287,7 @@ class Keeper:
         need_iv = keep.both(keep.merge(wanted), stored)
         # what was not looked at may hold a meteor that is found later (a second look, a person): its margin stays too
         unknown = keep.merge([[a - margin, b + margin] for a, b in st[keep.UNKNOWN]])
-        long_m = keep.merge([[a - margin, b + margin] for a, b in long_])
+        long_m = keep.merge([[a - lap, b + lap] for a, b in long_])
         out["missing"] = keep.count(keep.minus(need_iv, self.have))
         for s in good:
             mine = [[s.fis[0], s.fis[-1]]]
@@ -1050,6 +1398,8 @@ def main(argv=None):
     ap.add_argument("--drain", action="store_true", help="mode meteors: also once the launch is over (default: what is left then is kept)")
     ap.add_argument("--with-parent", type=int, metavar="PID", help="mode meteors: nothing goes once this keeper is no more the child of "
                     "that process (the night runner that started it)")
+    ap.add_argument("--catchup", action="store_true", help="a long hole FMDT did not look at is given to a second look of FMDT "
+                    "(tools/catchup.py, at a low priority, one at a time), and what it finds is kept as what a run of the launch finds")
     ap.add_argument("--boot", help="the boot of the machine, as the night runner notes it (to tell that a driver is over)")
     ap.add_argument("--grace", type=float, default=GRACE_S, help=argparse.SUPPRESS)
     ap.add_argument("--give-up", type=float, default=0, help="end after that many seconds if the launch is still not over (default: never)")
@@ -1068,6 +1418,8 @@ def main(argv=None):
     rm = a.mode == launches.METEORS
     k = Keeper(os.path.abspath(a.folder), a.launch, a.margin, a.hole, a.buffer, say=say, boot=boot, grace_s=a.grace, remove=rm, drain=a.drain,
                parent=a.with_parent)
+    if a.catchup:
+        k.catchup, k.child_out = [sys.executable, "-B", CATCHUP_TOOL], sys.stderr
     if not os.path.isdir(k.paths.acquisition):
         say("%s is not the folder of a camera (no %s in it)" % (k.folder, os.path.basename(k.paths.acquisition)))
         return 3
@@ -1112,7 +1464,19 @@ def main(argv=None):
     last = {"launch": a.launch}
     t0 = time.monotonic()
 
+    def newer():
+        """Whether a launch started after this one in the folder and its driver may still live: its keeper waits for
+        the lock of this program. (one that is over needs none: the second looks of this one go on)"""
+        try:
+            k.told.refresh()
+            return any(e["n"] > a.launch and launches.driver_over(e["record"], boot) is not True for e in k.told.list)
+        except Exception:   # noqa: BLE001
+            return False
+
     def end(got, rc):
+        k.stop_pass()
+        if got.get("catching") and not got.get("why"):   # (not told as done: asked again, they go on)
+            got, rc = dict(got, why=NOT_FINISHED), rc or 2
         told[0] = None
         publish(dict({"launch": a.launch}, **got))
         k.journal(keeper="ended", **{x: got.get(x) for x in ENDED})
@@ -1153,14 +1517,22 @@ def main(argv=None):
             goes = bool(rm and a.drain and n in own and rec_mode.get(n) == launches.METEORS)   # (the keeper asks its record again)
             o = Keeper(k.folder, n, m, h, b, say=say, boot=boot, grace_s=a.grace, remove=goes, drain=goes)
             o.live = False
+            o.catchup, o.child_out = k.catchup, k.child_out   # (a witness too: what a second look finds is an event)
             o.journal(keeper="started", mode=a.mode if goes else "witness", margin_s=m, hole_s=h, buffer_s=b, version=VERSION, after=a.launch,
                       drain=goes)
             try:
                 got = o.step()
                 if got.get("over") and got.get("ok") and not Keeper.stopping:
                     got = o.step()
+                    while (got.get("catching") and got.get("ok") and not Keeper.stopping and not newer()
+                           and not (a.give_up and time.monotonic() - t0 > a.give_up)):
+                        nap()   # (its second looks, one after the other)
+                        got = o.step()
             except Exception as e:   # noqa: BLE001 (the launch of this program is done: said, and the next one)
                 got = {"ok": False, "why": "the turn failed (%s: %s)" % (type(e).__name__, str(e)[:200])}
+            o.stop_pass()
+            if got.get("catching") and not got.get("why"):
+                got = dict(got, why=NOT_FINISHED)
             if Keeper.stopping:
                 got = dict(got, why="stopped")
             say("launch %d, left unfinished by the keeper of its time: %s" % (n, "its events are written" if got.get("ok") and got.get("over")
@@ -1173,7 +1545,7 @@ def main(argv=None):
         try:
             now = {x: (len(v) if isinstance(v, (list, tuple)) else v) for x, v in got.items()
                    if x in ("launch", "ok", "over", "why", "hopeless", "events", "segments", "would_remove", "removed", "kept_back", "refused", "missing", "events_wrong",
-                            "unread", "frames", "kept_frames", "holes_short", "holes_long", "runs")}
+                            "unread", "frames", "kept_frames", "holes_short", "holes_long", "runs", "catching", "caught")}
             now.update(mode=a.mode, drain=bool(a.drain), pid=os.getpid(), fps=k.fps)   # drain: it removes what is left of the buffer
             if now == told[0] and time.monotonic() - told[1] < 30:
                 return
@@ -1190,7 +1562,7 @@ def main(argv=None):
     # while a turn writes events (minutes, when they are large): what the last turn found, said again with its time
     k.beat = lambda: publish(dict(last, t_beat=time.monotonic()))
 
-    bad, lost, tries = 0, None, 0
+    bad, lost, tries, caught = 0, None, 0, [0]
     while True:
         if Keeper.stopping:   # (asked to end between two turns)
             say("asked to end")
@@ -1221,7 +1593,14 @@ def main(argv=None):
                 return end({"ok": False, "why": "the turns fail (%s)" % type(e).__name__}, 1)
             nap()
             continue
-        if a.once or (got.get("over") and got.get("ok")):
+        if got.get("caught", 0) > caught[0]:   # (a second look was read: the last turn goes on as long as they come)
+            caught[0], t0 = got["caught"], time.monotonic()
+        if got.get("over") and got.get("catching") and newer():
+            # the second looks may take hours: the night was started again in this folder, and the keeper of the new
+            # launch cannot work while this one holds the lock. They are left for later (asked again by who comes next)
+            say("a launch started after this one: the second looks of FMDT are left for later")
+            return end(got, 2)
+        if a.once or (got.get("over") and got.get("ok") and not got.get("catching")):
             return end(got, 0 if got.get("ok") and not got.get("missing") and not got.get("unread") else (2 if got.get("ok") else 1))
         if got.get("hopeless"):   # nothing can be done for this launch: not for ever with the lock
             lost = time.monotonic() if lost is None else lost

@@ -11,10 +11,13 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 - **Viewer on a phone held on its side: the width of the image is yours, and one column if you like.** A grip
   between the image and the rest is dragged to give the image 30 to 75 % of the width (two taps: the usual width);
   a pair of buttons in the bar of the image picks two columns or one, as upright. Both are kept in the browser.
-- **A second look of FMDT, as a program of its own** (`tools/catchup.py`): frames of the segments of a launch are
-  given again to a run of FMDT at low priority, converted to 8 bits as the camera driver does, and the folder of
-  that run is read as the one of any run. It removes nothing. Nothing starts it yet: the keeper of a night will,
-  for the minutes FMDT was away.
+- **The minutes FMDT was away are given to FMDT again.** In a night that has a keeper, the keeper gives
+  each long hole FMDT did not look at (it crashed, it was stopped, it could not follow) to a second look of FMDT
+  (`tools/catchup.py`): the frames are read again from the segments, converted to 8 bits as the camera driver did,
+  at the lowest priority and one passage at a time, 10 minutes of frames at most each. What it finds is kept as
+  what the first look finds, and only then may the images of those segments go. A passage that fails changes
+  nothing: the segments stay, as before. At the end of a launch the last turn of the keeper waits for the passages.
+  The folder of a camera gets `fmdt/catchup/`, and each run of FMDT an `args.json` (FMDT and its options, as a list).
 - **Monitor, once a night of meteors only is over: what the last turn of its keeper left.** The tile of the keeper
   says *done* and how many segments had their images removed, or that the buffer is kept, and warns of images not
   written, of segments not read or not removed.

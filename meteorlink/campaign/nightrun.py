@@ -1176,6 +1176,9 @@ class Runner:
             "--log-path", os.path.join(logs, "log"), "--log-trk-end", "--trk-roi-path", os.path.join(d, "tracks_2_rois.txt")]
         with open(os.path.join(d, "command.txt"), "w") as fo:
             fo.write(" ".join(cmd) + "\n")
+        # FMDT and its options as a list, without its input nor what it writes: what a second look at the frames this
+        # run does not see is started with (recording/catchup.py, asked for by the keeper of the launch)
+        write_json(os.path.join(d, launches.FMDT_ARGS), {"version": 1, "fmdt": [fm["bin"]] + opts})
         self.say("(II) starting FMDT run %d (%s)" % (self.fmdt_n, params))
         announce_run(fifo, self.fmdt_n)
         self.fmdt = subprocess.Popen(cmd, stdout=open(os.path.join(d, "tracks.txt"), "wb"),
@@ -1371,7 +1374,8 @@ class Runner:
             return
         nice = ["nice", "-n", "15"] if shutil.which("nice") else []
         self.keeper_cmd = [sys.executable, "-B", KEEPER, out, "--launch", str(self.launch_rec["n"]), "--boot", str(self.launch_rec.get("boot_id") or ""),
-                           "--margin", "%g" % now["margin_s"], "--hole", "%g" % now["hole_s"], "--buffer", "%g" % now["buffer_s"]]
+                           "--margin", "%g" % now["margin_s"], "--hole", "%g" % now["hole_s"], "--buffer", "%g" % now["buffer_s"],
+                           "--catchup"]   # (a long hole FMDT did not look at is given to a second look of FMDT)
         # it removes only when Start asked for it, the conditions of the mode hold, and the record of this launch
         # says so too; else it is a witness. (never --drain here: what is left of the buffer when the launch ends is
         # for the last turn, end_keeper)

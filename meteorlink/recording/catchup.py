@@ -7,9 +7,10 @@ not look at are in the segments, as long as they are: this program reads them ag
 the camera driver does, and gives them to a run of FMDT through a FIFO. What that run finds is read as the logs of
 any run are (keep.py). IT REMOVES NOTHING and changes nothing of the segments: it only writes its own folder.
 
-    python3 tools/catchup.py RUN_FOLDER
+    python3 tools/catchup.py RUN_FOLDER [--with-parent PID]
 
-RUN_FOLDER holds job.json, written by who asks for the passage:
+(--with-parent: the passage stops by itself once this program is no more the child of that process: the keeper
+that asked for it is gone.) RUN_FOLDER holds job.json, written by who asks for the passage:
 
     {"version": 1, "launch": 2,
      "sources": [[segment, place of its first frame, how many], ...]   the frames, in the order they are given
@@ -292,11 +293,20 @@ class Passage:
 
     def __init__(self, folder, say=None):
         self.dir, self.say = os.path.abspath(folder), say or (lambda text: None)
-        self.stopping, self.child, self.sent = False, None, 0
+        self.stopping, self.child, self.sent, self.parent = False, None, 0, None
         self.taken = 0.0
 
     def stop(self, *_):
         self.stopping = True
+
+    def _asked(self):
+        """Whether the passage is to stop: it was asked to, or the process that started it (parent) is gone."""
+        if not self.stopping and self.parent is not None:
+            try:
+                self.stopping = os.getppid() != self.parent
+            except OSError:
+                self.stopping = True
+        return self.stopping
 
     def _state(self, state, **more):
         st = dict({"version": VERSION, "state": state, "frames": self.sent, "of": self.total, "pid": os.getpid(),
@@ -319,7 +329,7 @@ class Passage:
                 pass
             except OSError as e:
                 raise CatchupError("FMDT closed its input (%s)" % (e.strerror or e))
-            if self.stopping:
+            if self._asked():
                 raise Stopped()
             if self.child.poll() is not None:
                 raise CatchupError("FMDT ended (code %s) before it read every frame" % self.child.returncode)
@@ -335,7 +345,7 @@ class Passage:
             except OSError as e:
                 if e.errno != errno.ENXIO:   # (ENXIO: no reader yet)
                     raise CatchupError("the FIFO of FMDT: %s" % (e.strerror or e))
-            if self.stopping:
+            if self._asked():
                 raise Stopped()
             if self.child.poll() is not None:
                 raise CatchupError("FMDT ended (code %s) before it opened its input" % self.child.returncode)
@@ -349,7 +359,7 @@ class Passage:
         if c is None:
             return None, False
         t0 = time.monotonic()
-        while c.poll() is None and time.monotonic() - t0 < wait_s and not self.stopping:
+        while c.poll() is None and time.monotonic() - t0 < wait_s and not self._asked():
             time.sleep(0.05)
         if c.poll() is not None:
             return c.returncode, False
@@ -424,7 +434,7 @@ class Passage:
             gray, noted, before = Gray(job), time.monotonic(), None
             with open(os.path.join(self.dir, INDEX), "ab") as idx:
                 for k, data, row in frames_of(job, sources):
-                    if self.stopping:
+                    if self._asked():
                         raise Stopped()
                     fi = int(row[3])
                     if before is not None and fi - before > max(1.0, gray.period):   # (a frame the camera dropped is no gap)
@@ -477,14 +487,18 @@ class Passage:
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    parent = None
+    if len(argv) == 3 and argv[1] == "--with-parent" and argv[2].isdigit():
+        parent, argv = int(argv[2]), argv[:1]
     if len(argv) != 1 or argv[0].startswith("-"):
-        sys.stderr.write(__doc__.split("\n\n")[0] + "\n\n    python3 tools/catchup.py RUN_FOLDER   (it holds job.json)\n")
+        sys.stderr.write(__doc__.split("\n\n")[0] + "\n\n    python3 tools/catchup.py RUN_FOLDER [--with-parent PID]   (the folder holds job.json)\n")
         return 2
     try:
         os.nice(19)   # beside the recording and the FMDT that follows the camera: only what they leave
     except OSError:
         pass
     p = Passage(argv[0], say=lambda text: print("[%s] %s" % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), text), flush=True))
+    p.parent = parent
     signal.signal(signal.SIGTERM, p.stop)
     signal.signal(signal.SIGINT, p.stop)
     try:

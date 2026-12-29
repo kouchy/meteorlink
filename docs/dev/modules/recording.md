@@ -463,10 +463,11 @@ after its segment went is counted (`events_wrong`), and what it held is lost.
 
 ### catchup: a second look of FMDT
 
-`catchup.py` is a program of its own too, `python3 tools/catchup.py RUN_FOLDER`. FMDT is sometimes away while a
+`catchup.py` is a program of its own too, `python3 tools/catchup.py RUN_FOLDER [--with-parent PID]`. FMDT is sometimes away while a
 night records; the frames it did not look at are still in the segments. One passage gives a list of them to a run of
 FMDT of its own, at the lowest priority, beside the run that follows the camera. **It removes nothing** and writes
-only its own folder and the logs of its FMDT. Nothing starts it yet: the keeper will, for the long holes.
+only its own folder and the logs of its FMDT. The keeper starts it for the long holes (below). With `--with-parent`
+it stops by itself once it is no more the child of that process.
 
 | In `RUN_FOLDER` | Who writes it | What |
 |---|---|---|
@@ -493,6 +494,34 @@ only its own folder and the logs of its FMDT. Nothing starts it yet: the keeper 
   60 s, or takes nothing for 120 s, is killed, and the passage is `failed`; so is any error in the middle (a disk
   that is full). Once its input is closed FMDT has 10 minutes to write its tracks. On SIGTERM the program ends
   FMDT first.
+
+#### The keeper asks for the second looks
+
+With `--catchup` (the night runner gives it to every keeper it starts, a witness too, and so does the removal of
+what is left of a buffer), a keeper gives each **long hole** to a second look, and reads it as a run of the launch.
+
+| Step | What |
+|---|---|
+| when | the hole is whole (the stored frame after it is decided), or the launch is over; while FMDT is away for good and the driver goes on, once the hole at the end holds `CATCHUP_MAX_S` (10 minutes) of frames |
+| what | the first `CATCHUP_MAX_S` of the hole, with the margin before and after, `CATCHUP_LAP_S` (2 s) at least, so that an object across an edge of the hole is whole in one of the two looks; the segments of those frames cannot go once the hole is a long one. (With a margin under 2 s two cases are not covered yet: a segment just before the hole that went before the hole was 30 s long, and what is left of a hole after its last part when it is 30 s or less.) A longer hole takes several passages, one after the other |
+| how | `job.json` in `fmdt/catchup/<launch>_c<k>/`: the frames from `_sources`, the conversion to 8 bits from the session file of the driver (`fmdt_shift`, `fmdt_black` and its options; a shift left to the driver is not guessed, except for Mono8), FMDT and its options from `args.json` of the last run of the launch (the night runner writes it beside `command.txt`), the logs beside those of that run. Then `tools/catchup.py`, a child of the keeper, **one at a time** |
+| read | only a passage that `ended`: its `index.csv` must name exactly the frames asked, in order; then `_run` reads its options, its logs and its tracks as those of a run. Its frames are examined, its tracks are kept. A passage with a problem counts for nothing (it never turns examined frames into unknown ones) |
+| again | a passage that failed is asked again `CATCHUP_AGAIN_S` (60 s) later, `CATCHUP_TRIES` (2) times for one hole by one keeper, then the hole is left as it is: its segments stay. A passage stopped with its keeper is no try. One that ended and cannot be read (its index, its logs, a segment) is asked at `CATCHUP_WAITS` (20) turns, then counts for nothing; meanwhile it holds back nothing but its own hole |
+| after | the logs of a passage read or failed are packed beside it (`frame_logs.logz`), verified, and the frame files removed |
+
+- **Nothing of the rules of removal changes.** While its frames are a long hole a segment does not go; they stop
+  being one only when a passage that reads back made them examined.
+- **A keeper that starts again** lists `fmdt/catchup/` once and reads the passages that are there. One left
+  `running` by a keeper that is gone is left alone, and counts for nothing.
+- **The end of a launch.** The keeper of the launch is stopped with the driver, and its passage with it. The last
+  turn asks again, and does not end while passages are to come: a turn tells `catching` (how many) and `caught`
+  (passages read), both in `keeper_state.json`. Each passage read of its own launch gives it its `--give-up` time
+  again. Once a launch started after this one in the folder and its driver may still live (the night was tried again), it ends at once and leaves
+  them for later: the keeper of the new launch waits for its lock. A program
+  that ends before them (`--once`, `--give-up`) says `the second looks of FMDT are not finished` as its `why`: the
+  launch is not told as done, and what is left of its buffer can be asked again.
+- **Without what a second look needs** (no `args.json`, a session file that does not tell the conversion, a folder
+  that is read only), none is asked, it is said once, and nothing is waited for.
 
 ### Three ways to the pixels
 
