@@ -31,13 +31,21 @@ function smallFit() {
   if (small() === wasSmall) return;
   wasSmall = !wasSmall;
   Object.keys(DOCK).forEach(id => dockSet(id, store(DOCK[id].key)));
-  tpSet(store('r_tp'), true); dockLayout(); rFitCanvas();
+  tpSet(store('r_tp'), true); dockLayout(); rFitCanvas(); detSet();
 }
-// On a phone each of the three blocks of the tab (preview, ground truth, list) folds to one line, to leave the screen
-// to the others, and the timeline is made lower (its lanes thinner, no legend): the buttons .foldbtn, which phone.css
-// alone shows, as it alone gives a meaning to "folded". Kept in this browser (r_fold_<block>).
-const FOLD = {pv: '#r_pvBox', gt: '#gt_bar', ol: '#ol_bar', tl: '#r_tl'};
-const foldBtn = k => $(`.foldbtn[data-fold="${k}"]`);
+// On a phone each of the four blocks of the tab (preview, timeline, ground truth, list) folds to one line, to leave
+// the screen to the others: the buttons .foldbtn, which phone.css alone shows, as it alone gives a meaning to
+// "folded". On every screen the timeline can be made lower (its lanes thinner). Kept in this browser (r_fold_<block>).
+const FOLD = {pv: '#r_pvBox', gt: '#gt_bar', ol: '#ol_bar', tb: '#tl_bar', tl: '#r_tl'};   // tb: the block of the timeline; tl: the timeline made lower
+const foldBtn = k => $(`[data-fold="${k}"]`);
+// The details under the timeline (its legend, the line that says which frame is shown): shown or not with the button of
+// the block, kept in this browser. Never chosen: shown on a wide screen, not on a phone (the style sheets do it, from data-det).
+const detShown = () => { const v = store('r_tl_det'); return v === '1' || (v !== '0' && !small()); };
+function detSet(v) {
+  if (v != null) store('r_tl_det', v);
+  $('#tl_bar').dataset.det = store('r_tl_det') || '';
+  const b = $('#tl_det'), on = detShown(); b.classList.toggle('primary', on); b.setAttribute('aria-pressed', String(on));
+}
 function foldSet(k, on, init) {
   const box = $(FOLD[k]), b = foldBtn(k);
   box.classList.toggle('folded', on);
@@ -228,6 +236,7 @@ export function init() {
   wasSmall = small(); addEventListener('resize', smallFit);
   Object.keys(FOLD).forEach(k => { foldSet(k, store('r_fold_' + k) === '1', true);
     foldBtn(k).onclick = e => { e.stopPropagation(); foldSet(k, !$(FOLD[k]).classList.contains('folded')); }; });
+  detSet(); $('#tl_det').onclick = e => { e.stopPropagation(); detSet(detShown() ? '0' : '1'); };
   OLP.forEach(([b, p], i) => $(b).onclick = e => { e.stopPropagation(); olPop(i, $(p).hidden); });
   // (the path of the click, not where its target is now: "all", "default" and "meteors only" write their panel again)
   document.addEventListener('click', e => { if (OLP.some(([b, p]) => !$(p).hidden) && !e.composedPath().some(x => x.matches && x.matches('#ol_bar .pop, #ol_bar .setw > .btn'))) olPop(-1, false); });

@@ -29,7 +29,14 @@ objects listed, **Columns ▾** the columns.
 
 ## The timeline
 
-The timeline (4) shows the whole night, then as little of it as you wish.
+The timeline (4) shows the whole night, then as little of it as you wish. It is a block of its own, always under the
+image, with three buttons beside its title:
+
+| Button | What it does |
+|---|---|
+| **↕ Low** | a lower timeline, to leave room for the rest; again: as high as before |
+| **Details** | shows or hides what is under the timeline: its legend, and the line that describes the image shown (time, segment, frame, levels). Shown on a computer and hidden on a phone until you choose; your browser remembers |
+| **Wheel zoom** | switches the zoom of the timeline with the wheel off, when it zooms while you scroll the page |
 
 | To | Do |
 |---|---|
@@ -67,8 +74,7 @@ frame, and the line under the image names the event they come from.
 | **Image ▾** | how the image is shown (below). It changes what you see, never the data |
 | **Draw ▾** | what is drawn over the image, and how strongly: the tracks of FMDT, the labels, their names |
 | **Hide** (++h++) | hides everything drawn over the image, to see the object itself |
-| **Wheel zoom** | switches the zoom of the timeline with the wheel off, when it zooms while you scroll the page |
-| **⛶** | the image alone, in full screen |
+| **⛶** | the image in full screen. The tools of the playback and of the display (previous and next meteor, step, play, speed, refresh, **Image ▾**, **Draw ▾**, **Hide**) are then on one line at the bottom of the image; **▾** beside **⛶ exit** hides that line, **▴ tools** shows it again |
 
 The choices of **Image ▾**, here opened over the live view of a simulated night on a Raspberry Pi 5. The mark beside the
 images per second is yellow: at that moment the rate asked (every frame) was not quite held.

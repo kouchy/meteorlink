@@ -96,8 +96,8 @@ html.nocursor, html.nocursor * { cursor: none !important; }   /* while a point o
 .gt-grip:active { cursor: grabbing; }
 .gt-docks { margin-left: auto; display: inline-flex; gap: 0.143rem; }
 .gt-docks .btn { padding: 1px 0.429rem; }
-#r_imgBox:fullscreen { width: 100vw !important; height: 100vh !important; max-width: none !important; border: 0; border-radius: 0; resize: none; }
-#r_imgBox:-webkit-full-screen { width: 100vw !important; height: 100vh !important; max-width: none !important; border: 0; border-radius: 0; resize: none; }
+#r_imgBox:fullscreen { filter: var(--nf, none); width: 100vw !important; height: 100vh !important; max-width: none !important; border: 0; border-radius: 0; resize: none; }
+#r_imgBox:-webkit-full-screen { filter: var(--nf, none); width: 100vw !important; height: 100vh !important; max-width: none !important; border: 0; border-radius: 0; resize: none; }
 #gt_dropHint { display: none; position: absolute; border: 0.143rem dashed #7aa7ff; background: #7aa7ff22; border-radius: 0.429rem;
   pointer-events: none; z-index: 4; }
 #ntfBtn.err { border-color: #b04848; color: #ff8a8a; } #ntfBtn.wrn { border-color: #8a6a20; color: #e0be78; }

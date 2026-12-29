@@ -8,6 +8,14 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **Viewer: the tools in full screen.** With the image in full screen (**⛶**), the playback (previous and next
+  meteor, step, play, speed, refresh) and the display (**Image**, **Draw**, **Hide**) are on one line at the bottom
+  of the image, which a button hides. A phone that cannot put an element in full screen shows the image over the
+  whole page instead.
+- **Viewer: the timeline is a block of its own**, always under the image, with its buttons: **↕ Low** (a lower
+  timeline, on a computer too), **Details** (its legend and the line that describes the image shown; hidden on a
+  phone until asked) and **Wheel zoom**. Folding the preview on a phone no longer hides that line, and a folded
+  block keeps the corners and the colour it has unfolded.
 - **Viewer: the holes of a recording are shown.** A moment with no frame (the recording stopped and started again,
   or a second or more of frames lost) took no room on the timeline and nothing said it. It is now a cut drawn on the
   timeline, with the time missing under the pointer; the playback and a step say when they go through one; and the

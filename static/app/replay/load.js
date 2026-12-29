@@ -39,7 +39,7 @@ export async function rLoadInfo(reset) {
   finally { if (bar) bar(); }
   if (!I.error) I.allLoaded = all;
   if (R.src !== src) return;   // an answer for a source no longer shown: it must not replace the one of the source shown
-  if (I.error) { $('#r_info').textContent = 'error: ' + I.error; if (reset && !I.offline) notify('error', 'This night cannot be opened: ' + I.error); return; }
+  if (I.error) { $('#r_info').classList.add('err'); $('#r_info').textContent = 'error: ' + I.error; if (reset && !I.offline) notify('error', 'This night cannot be opened: ' + I.error); return; }
   if (I.delta) {
     const m = rMerge(held, I, R.info);
     if (!m) return;   // another answer came meanwhile: these changes are not made from what is held now

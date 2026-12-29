@@ -511,6 +511,7 @@ export async function rOpen(src) {   // show this source (see R.src in source.js
   const pv = R.src.kind === 'preview';
   document.querySelectorAll('#tab-replay .rnav').forEach(e => e.style.display = pv ? 'none' : '');
   $('#r_tl').style.display = pv ? 'none' : '';
+  $('#tl_bar').classList.toggle('notl', pv);   // (a camera: no timeline; the line under the image stays)
   $('#r_legend').style.display = pv ? 'none' : 'flex';
   $('#r_pvgrp').style.display = pv ? '' : 'none'; $('#r_pvMin').style.display = pv ? '' : 'none'; $('#r_camW').style.display = pv ? '' : 'none';   // the preview in the playback bar
   $('#r_left').style.display = pv ? 'none' : ''; $('#r_right').style.display = pv ? '' : 'none';

@@ -96,7 +96,7 @@ The five keys to know first:
 | drag the grip ⠿ of the playback bar | puts it above the image, or back under it |
 | drag a bar between panels | width or height of the panels; double-click: back to the default size |
 | drag the title of the *Draw* panel | moves it; its bottom-right corner resizes it; ⟲ puts it back |
-| ⛶ on the image | the image alone in full screen; the keys above still work |
+| ⛶ on the image | the image in full screen, its tools on one line at the bottom; the keys above still work |
 
 ## Viewer of the Catalog
 
@@ -152,12 +152,13 @@ left, as high as the screen, and the rest scrolls on the right. The panels are a
 the places chosen on a computer (a panel beside the image, the height of the image) are kept for the computer.
 **Wheel zoom** is shown only when it is off, to turn it on again.
 
-Each of the three blocks of the Viewer (the preview, the ground truth, the list of objects) has a small arrow
+Each of the four blocks of the Viewer (the preview, the timeline, the ground truth, the list of objects) has a small arrow
 before its title there: a tap folds the block to one line, another one unfolds it. Fold the preview to read the
 list, or the list and the ground truth to see the timeline under the image. What is folded stays so in this
-browser. The line that describes the image shown is folded with the preview. The **↕** button beside the source
-makes the timeline lower, without its legend and without the lane of the stars and of the noise, and gives it its
-height back. The card of a label is denser too: the first and the last frame side by side, each with its three
+browser. In the block of the timeline, **↕ Low** makes the timeline lower, without the lane of the stars and of the
+noise, and gives it its height back; **Details** shows its legend and the line that describes the image shown, which
+a phone hides until asked. In full screen (**⛶**) the tools are on one line at the bottom of the image, which
+scrolls sideways when the screen is narrow. The card of a label is denser too: the first and the last frame side by side, each with its three
 buttons under it.
 
 ## Other parts of MeteorLink Campaign

@@ -13,7 +13,7 @@ export function rOthers() {   // what FMDT called star or noise (memoized with r
   return m.oth || (m.oth = [...rExpected(), ...D].filter(t => t.type !== 'meteor'));
 }   // what FMDT called star or noise
 export function tlGeo(c) {   // lanes of the timeline: FMDT, ground truth, then stars & noise
-  // (a timeline made low, on a phone: no room for the third lane, which is then left out)
+  // (a timeline made low: no room for the third lane, which is then left out)
   const h = c.clientHeight, L0 = (h - US(14) - 10) / 2, L1 = L0 - (SN_H() + 4) / 2;
   const sn = $('#r_stars').checked && L1 >= 8, L = sn ? L1 : L0;
   return {L, sn, snY: 4 + 2 * L + 4, snH: SN_H()};

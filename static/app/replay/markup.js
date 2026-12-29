@@ -7,7 +7,7 @@ const HTML = `
   <div class="row" id="r_srcRow" style="align-items:center">
     <label style="flex-direction:row; align-items:center; gap:8px; flex:1 1 420px; min-width:0">Source<select id="r_src" class="wide" style="flex:1; min-width:0"></select></label>
     <button class="btn" id="r_refresh" title="Reload the list of sources">↻</button>
-    <button class="btn foldbtn" type="button" data-fold="tl" aria-pressed="false" title="A lower timeline, without its legend: more room for the rest (again: as high as before)">↕</button><button class="btn" type="button" id="r_keysBtn" title="Keyboard and mouse shortcuts of this tab (key: ?)" aria-label="Shortcuts"><ui-icon name="keyboard"></ui-icon></button>
+    <button class="btn" type="button" id="r_keysBtn" title="Keyboard and mouse shortcuts of this tab (key: ?)" aria-label="Shortcuts"><ui-icon name="keyboard"></ui-icon></button>
   </div>
   <div id="r_view">
   <div id="gt_dockL" class="gt-dock" style="display:none"><div class="hsplit" title="Drag: share of the height between the two panels (double-click: half each)"></div></div>
@@ -37,7 +37,7 @@ const HTML = `
     </span>
     <span class="tbg rnav" id="r_ovrow" title="What is drawn over the image. Key h hides everything while you look at the object, h again shows it back.">
       <span class="sep"></span>
-      <span class="setw">
+      <span class="setw rnav">
         <button class="btn" type="button" id="r_drawBtn" title="What is drawn over the image: FMDT tracks, labels, names, other objects, style, opacity (global and by type)">Draw ▾</button>
         <div id="r_drawPop" class="pop movable" hidden style="right:auto; left:0">
           <div class="pophead" id="r_drawHead" title="Drag to move this panel anywhere; its bottom-right corner resizes it">
@@ -69,16 +69,17 @@ const HTML = `
           </div>
         </div>
       </span>
-      <button class="btn" type="button" id="r_ovhide" title="Hide / show every drawing (key h)">Hide (h)</button>
-      <button class="btn" type="button" id="r_wheel" title="Zoom of the timeline with the mouse wheel: on / off (off: the wheel scrolls the page as usual; the ↑ ↓ keys still zoom, with Shift after a click on a row of the list)">Wheel zoom: on</button>
+      <button class="btn rnav" type="button" id="r_ovhide" title="Hide / show every drawing (key h)">Hide (h)</button>
     </span>
     <div id="r_srcbar" class="srcbar">Source: —</div>
   </div>
   <div id="r_load" class="loadbar" style="display:none"><div class="track"><i></i></div><span></span></div>
   <div id="r_imgBox" style="position:relative; overflow:hidden; display:flex; align-items:center; justify-content:center; background:#000; border:1px solid var(--line); border-radius:4px">
     <canvas id="r_img" style="display:block; max-width:100%; max-height:100%; width:auto; height:auto; background:#000"></canvas>
-    <span style="position:absolute; right:.4rem; bottom:.4rem; display:flex; gap:4px; z-index:2">
-      <button class="btn" type="button" id="r_imgFs" title="The image alone in full screen (Esc or this button to come back; the keys still work: space, ← →, n / p, h...)" style="padding:1px 8px; opacity:.75">⛶</button>
+    <div id="r_fsBar" class="transport tb" hidden></div>
+    <span id="r_fsBtns" style="position:absolute; right:.4rem; bottom:.4rem; display:flex; gap:4px; z-index:3">
+      <button class="btn" type="button" id="r_fsBarBtn" hidden style="padding:1px 8px; opacity:.75"></button>
+      <button class="btn" type="button" id="r_imgFs" title="The image in full screen, with the playback and display tools on one line at the bottom (Esc or this button to come back; the keys still work: space, ← →, n / p, h...)" style="padding:1px 8px; opacity:.75">⛶</button>
     </span>
   </div>
   <div id="r_transport">
@@ -115,6 +116,14 @@ const HTML = `
   <div id="gt_dropHint"></div>
   </div>
   <div class="hsplit" id="r_splitH" title="Drag: height of the preview and of the panels beside it (double-click: default height)"></div>
+  <div id="tl_bar">
+  <div class="tl-head">
+    <button class="btn foldbtn" type="button" data-fold="tb" aria-expanded="true" title="Fold the timeline to one line, or unfold it">▾</button>
+    <b>Timeline</b>
+    <button class="btn" type="button" data-fold="tl" aria-pressed="false" title="A lower timeline: more room for the rest (again: as high as before)">↕ Low</button>
+    <button class="btn" type="button" id="tl_det" aria-pressed="true" title="Show or hide the details under the timeline: its legend, and the line that says which frame is shown (time, segment, frame, levels...)">Details</button>
+    <button class="btn" type="button" id="r_wheel" title="Zoom of the timeline with the mouse wheel: on / off (off: the wheel scrolls the page as usual; the ↑ ↓ keys still zoom, with Shift after a click on a row of the list)">Wheel zoom: on</button>
+  </div>
   <canvas id="r_tl" style="width:100%; height:84px; display:block; margin-top:6px; cursor:pointer; border:1px solid var(--line); border-radius:4px"></canvas>
   <div class="note" id="r_legend" style="display:flex; flex-wrap:wrap; gap:4px 16px; margin-top:4px">
     <span class="lg-night"><span style="display:inline-block;width:14px;height:9px;background:var(--c-fmdt-meteor);vertical-align:middle"></span> <span id="r_lgNight">meteor detected by FMDT during the night</span></span>
@@ -130,6 +139,7 @@ const HTML = `
     <span class="lg-live"><span style="display:inline-block;width:2px;height:12px;background:var(--tl-live);vertical-align:middle"></span> newest frame (running night)</span>
   </div>
   <p class="note mono" id="r_info">—</p>
+  </div>
   <div id="gt_dockB">
   <div id="gt_bar" style="display:none; border:1px solid var(--line); border-radius:6px; padding:8px 10px; margin-bottom:10px">
     <div class="row gt-head" style="align-items:center; margin-bottom:6px">

@@ -303,9 +303,11 @@ function rFailed(f) {   // a frame that did not come: said, and the playback sto
     R.img = null; R.meta = null; R.gone = f.g; R.g = f.g; R.shownG = null; rMeteorNav();
     if ($('#r_note')) $('#r_note').hidden = true;
     rDrawImage(); rDrawTimeline();
+    $('#r_info').classList.remove('err');
     $('#r_info').textContent = `global ${f.g + 1}/${R.info.total} · not kept: only the frames around the meteors of this night were (frames ${a + 1} to ${b + 1} are not on the disk)`;
     return rPause();
   }
+  $('#r_info').classList.add('err');   // (shown even where the details of the timeline are hidden)
   if (f.net) { setNet(true); $('#r_info').textContent = 'no answer from ' + NET.server; } else $('#r_info').textContent = 'error: ' + f.error;
   rPause();
 }
@@ -326,6 +328,7 @@ function rShow(f) {   // a frame that came: drawn, with its facts
   rDrawImage(); rDrawTimeline();
   const here = [...rDetected(), ...rExpected()].filter(t => R.g >= t.gbeg && R.g <= t.gend).map(t => { const e = gtOf(t); return e ? `${e.class} ${gtName(e)} (FMDT ${t.type} #${t.tid})` : `${t.type} #${t.tid}`; })
     .concat(gtEntries().filter(e => R.g >= e.gbeg && R.g <= e.gend).map(e => 'truth: ' + e.class));
+  $('#r_info').classList.remove('err');
   $('#r_info').textContent = `${utcStr(meta.utc)} · ${meta.video || (meta.event ? meta.event + ' (event)' : meta.segment)}${meta.fmt ? ' · ' + meta.fmt : ''} · frame ${meta.frame + 1}/${meta.frames} · global ${meta.g + 1}/${I.total}` +
     (I.live ? (R.follow ? ' · LIVE' : ` · ${fmtDur(rSecs(meta.g, I.total - 1))} behind live`) : '') +
     ` · levels ${meta.black}-${meta.white}` + (here.length ? ' · ' + here.join(', ') : '') +
@@ -347,7 +350,7 @@ export async function rLive() {
   rShow(f);
 }
 export async function rFetch(g) {
-  const I = R.info; if (!I || !I.total) { $('#r_info').textContent = 'no frame yet'; return; }
+  const I = R.info; if (!I || !I.total) { $('#r_info').classList.remove('err'); $('#r_info').textContent = 'no frame yet'; return; }
   const live = g < 0;
   if (!live) g = Math.max(0, Math.min(I.total - 1, Math.round(g)));
   const id = ++R.req; R.loading = true;
@@ -529,16 +532,40 @@ export function init() {
   new ResizeObserver(rFitCanvas).observe($('#r_imgBox'));
   new ResizeObserver(() => rDrawTimeline()).observe($('#r_tl'));   // drawn again whenever its size changes, whatever the reason
   // the frame of the image takes the room left by the panels beside it and by the height of the row (see dockLayout)
-  (() => {   // the image alone in full screen, and back
-    const d = document, box = $('#r_imgBox'), b = $('#r_imgFs');
+  (() => {   // the image in full screen, and back. In full screen only the frame of the image is shown: the tools of
+    // the playback and of the display are moved into a bar of one line at its bottom (#r_fsBar), which a button
+    // hides, and put back where they were on the way out. A browser that cannot put an element in full screen (a
+    // phone of Apple) is given the frame over the whole page instead.
+    const d = document, box = $('#r_imgBox'), b = $('#r_imgFs'), bar = $('#r_fsBar'), tg = $('#r_fsBarBtn');
+    const can = !!(box.requestFullscreen || box.webkitRequestFullscreen);
     const fsEl = () => d.fullscreenElement || d.webkitFullscreenElement;
-    if (!(box.requestFullscreen || box.webkitRequestFullscreen)) { b.style.display = 'none'; return; }
+    let page = false, back = [];   // page: over the whole page, without the browser; back: [tool, its parent, what followed it]
+    const tools = () => [$('#r_play').closest('.tgrp'), $('#r_pvgrp'), $('#r_speed').closest('label'), $('#r_live'), $('#r_periodL'), $('#r_fps'), $('#r_fpsPop'),
+                         $('#r_imgSetBtn').closest('.setw'), $('#r_camW'), $('#r_drawBtn').closest('.setw'), $('#r_ovhide')].filter(Boolean);
+    const pops = () => { imgPop(false); drawPop(false); rRatePop(false); if ($('#r_camPop')) { $('#r_camPop').hidden = true; $('#r_camBtn').classList.remove('primary'); } };
+    const barSet = on => { bar.hidden = !on; tg.textContent = on ? '▾' : '▴ tools'; tg.title = on ? 'Hide the bar of the tools' : 'Show the tools: playback, speed, Image, Draw...'; };
+    const upd = () => {
+      const on = page || fsEl() === box;
+      if (on && !back.length) {
+        pops();
+        tools().forEach(e => { back.push([e, e.parentNode, e.nextSibling]); bar.appendChild(e); });
+      } else if (!on && back.length) {
+        pops();
+        back.reverse().forEach(([e, p, n]) => p.insertBefore(e, n)); back = [];
+      }
+      box.classList.toggle('fs', on); box.classList.toggle('fspage', page); tg.hidden = !on;
+      barSet(on && store('r_fsbar') !== '0');
+      b.textContent = on ? '⛶ exit' : '⛶'; b.classList.toggle('primary', on); setTimeout(rFitCanvas, 50);
+    };
     b.onclick = ev => {
       ev.stopPropagation();
+      if (!can) { page = !page; return upd(); }
       if (fsEl() === box) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
       else { const r = (box.requestFullscreen || box.webkitRequestFullscreen).call(box); if (r && r.catch) r.catch(e => notify('error', 'Full screen refused: ' + e.message)); }
     };
-    const upd = () => { const on = fsEl() === box; b.textContent = on ? '⛶ exit' : '⛶'; b.classList.toggle('primary', on); setTimeout(rFitCanvas, 50); };
+    tg.onclick = ev => { ev.stopPropagation(); pops(); store('r_fsbar', bar.hidden ? '1' : '0'); barSet(bar.hidden); };
+    // (Esc leaves the full screen first, as the browser does: before the handlers that unselect; a bubble open closes first)
+    d.addEventListener('keydown', e => { if (e.key === 'Escape' && page && !box.querySelector('.pop:not([hidden])')) { e.stopPropagation(); page = false; upd(); } }, true);
     d.addEventListener('fullscreenchange', upd); d.addEventListener('webkitfullscreenchange', upd);
   })();
   (() => {   // the refresh: one choice for the live image, one for the playback, each remembered by this browser

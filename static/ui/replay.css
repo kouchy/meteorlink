@@ -354,3 +354,36 @@ button.btn.primary.kflash { background: var(--accent); border-color: var(--accen
 .rfpspop td.n, .rfpspop th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rfpspop td.b { padding-right: 0; } .rfpspop td.b i { display: block; height: .5rem; min-width: 1px; border-radius: 2px; background: var(--accent); }
 .rfpspop .note { margin: 0; } .rfpspop .note.warn { color: var(--warn); }
+
+/* The block of the timeline: always under the preview. Its head holds its size (lower), the details (the legend and
+   the line of the frame shown) and the zoom with the wheel. .notl: a camera, which has no timeline: the line alone. */
+#tl_bar { border: 1px solid var(--border); border-radius: var(--r-lg); padding: var(--sp-2) var(--sp-3); margin-top: var(--sp-2); }
+#tl_bar .tl-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-2); min-height: var(--ctl-h-sm); }
+#tl_bar .tl-head > b { color: var(--text-strong); font-size: var(--fs-md); margin-right: var(--sp-2); }
+#tl_bar .tl-head .btn { height: var(--ctl-h-sm); padding: 0 var(--sp-2); font-size: var(--fs-sm); background: transparent; }
+#tl_bar .tl-head .btn:hover:not(:disabled) { background: var(--surface-3); border-color: var(--border-strong); }
+#tl_bar .tl-head .btn.primary { border-color: var(--accent); background: var(--accent-bg); color: var(--text-strong); }
+#tl_bar #r_tl { margin-top: 0 !important; }
+#tl_bar #r_info { margin-bottom: 0; }
+#r_tl.folded { height: calc(1rem + 28px) !important; }
+#tl_bar:not(.notl)[data-det="0"] :is(#r_legend, #r_info:not(.err)) { display: none !important; }   /* (an error is always shown) */
+#tl_bar.notl { border: 0; padding: 0; margin-top: 0; background: none; box-shadow: none; }
+#tl_bar.notl .tl-head { display: none; }
+/* Full screen (static/app/replay/overlays.js): the tools on one line at the bottom of the image. .fspage: over the
+   whole page, where the browser cannot put an element in full screen. */
+#r_imgBox.fspage { position: fixed !important; inset: 0; z-index: 900; width: 100vw !important; height: 100dvh !important; max-width: none !important;
+  border: 0 !important; border-radius: 0 !important; resize: none; }
+#r_fsBar { position: absolute; left: 0; right: 7.4rem; bottom: 0;   /* (at its right: the buttons that hide it and leave) */
+  z-index: 2; display: flex; flex-wrap: nowrap; align-items: center; gap: var(--sp-2);
+  margin: 0; padding: 3px var(--sp-2); background: rgba(0, 0, 0, .66); border-radius: 0 var(--r-md) 0 0; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+#r_fsBar[hidden] { display: none; }
+#r_fsBar > :not(.pop) { flex: none; max-width: none !important; }
+#r_fsBar .btn, #r_fsBar select { height: var(--ctl-h-sm) !important; min-height: 0 !important; font-size: var(--fs-sm); }
+#r_fsBar > label { flex-direction: row; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); color: #b8c0d0; }   /* (on the dark bar, whatever the theme) */
+#r_fsBar .tgrp { padding: 1px; }
+#r_fsBar .tgrp #r_play { min-width: 0; padding: 0 var(--sp-3); margin: 0; }
+#r_imgBox:not(.fs) #r_fsBar { display: none; }
+/* (over the header and the tabs of the page, under its dialogs: the view is a layer of its own on a phone) */
+#r_view:has(#r_imgBox.fspage) { z-index: 45 !important; }
+#r_imgBox.fspage #r_fsBar { padding-bottom: calc(3px + env(safe-area-inset-bottom, 0px)); }
+#r_imgBox.fspage #r_fsBtns { bottom: calc(.4rem + env(safe-area-inset-bottom, 0px)) !important; }
