@@ -461,6 +461,39 @@ is made of them); no lock is shared with who saves the labels (they are read aga
 a keeper asked to drain that is refused a file ends without trying again (its journal says why); an event damaged
 after its segment went is counted (`events_wrong`), and what it held is lost.
 
+### catchup: a second look of FMDT
+
+`catchup.py` is a program of its own too, `python3 tools/catchup.py RUN_FOLDER`. FMDT is sometimes away while a
+night records; the frames it did not look at are still in the segments. One passage gives a list of them to a run of
+FMDT of its own, at the lowest priority, beside the run that follows the camera. **It removes nothing** and writes
+only its own folder and the logs of its FMDT. Nothing starts it yet: the keeper will, for the long holes.
+
+| In `RUN_FOLDER` | Who writes it | What |
+|---|---|---|
+| `job.json` | who asks | the frames (`[segment, place, how many]`, in order), the size, format and rate of the frames, the conversion to 8 bits the driver of the launch had (`shift` and `black`, always told, and the options of the automatic black level), FMDT and its options, the folder of its logs |
+| `command.txt`, `tracks.txt`, `stderr.log`, `log_path.txt` | the program | as the night runner writes them for a run that follows the camera |
+| `index.csv` | the program | one row per frame FMDT took whole, in the columns of `fmdt_index.csv`: session 1, the frame of FMDT, its `Frame_Index`, what the `.csv` of its segment says of it, the black level subtracted |
+| `state.json` | the program | `running`, then `ended` (every frame given, FMDT ended by itself with code 0) or `failed` with `why`; `frames` given of `of` |
+
+- **The same readers.** `keep.read_index`, `keeper.Logs` and `fmdtlog.options_of_command` read this folder as they
+  read a run of the night.
+- **The conversion** is the one of the drivers, `max(0, raw − black) >> shift`. The automatic black level is
+  measured as `drivers/common/mldriver.py` does, and anew after a gap in the frames. A driver of its own may measure
+  it differently (the Basler one takes the noise from neighbouring pixels): the second look is not, pixel for pixel,
+  what the first one would have been. Frames of more than 8 bits need numpy.
+- **Checked before anything is written:** the job, and each segment: its size, its format, its frames, a `.csv` as
+  a driver writes it whose rows are surely those of the frames asked (`events._rows`, asked as the keeper asks it), a `Frame_Index` that grows over the whole passage. The options of
+  FMDT that name its input or anything it writes are refused under each of their names (`--vid-in-path` and
+  `--in-video`, `--log-path` and `--out-stats`, `--log-hexa`, any name that holds `path` or starts with `--out-`).
+  A passage is never done twice in one folder, and nothing is done where the folder of the run or the one of the
+  logs is read only. A passage refused there writes nothing, no `state.json` either: the program says why and ends
+  with code 2 (0: `ended`, 1: `failed`).
+- **FMDT is never waited for without end.** The frames go through a FIFO made in the temporary folder of the
+  system (not every disk of a night can hold one), opened without blocking. An FMDT that does not open it within
+  60 s, or takes nothing for 120 s, is killed, and the passage is `failed`; so is any error in the middle (a disk
+  that is full). Once its input is closed FMDT has 10 minutes to write its tracks. On SIGTERM the program ends
+  FMDT first.
+
 ### Three ways to the pixels
 
 `Reader.view(k)` picks the fastest way the segment and the machine allow. All three check the CRC-32 of the original

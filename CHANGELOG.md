@@ -8,6 +8,10 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **A second look of FMDT, as a program of its own** (`tools/catchup.py`): frames of the segments of a launch are
+  given again to a run of FMDT at low priority, converted to 8 bits as the camera driver does, and the folder of
+  that run is read as the one of any run. It removes nothing. Nothing starts it yet: the keeper of a night will,
+  for the minutes FMDT was away.
 - **Monitor, once a night of meteors only is over: what the last turn of its keeper left.** The tile of the keeper
   says *done* and how many segments had their images removed, or that the buffer is kept, and warns of images not
   written, of segments not read or not removed.
