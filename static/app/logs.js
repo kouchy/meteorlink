@@ -51,7 +51,15 @@ const COLS = [   // v: what a column is sorted by (null: last, both ways); desc:
   {k: 'boot', name: 'started at boot', v: u => u.enabled || null},
   {k: 'unit', name: 'unit', v: u => u.unit},
 ];
-const UNITS = {all: [], hide: new Set(), sort: '', dir: 1, boxes: null, order: null};   // order: the services as last drawn
+const UNITS = {all: [], hide: new Set(), sort: '', dir: 1, boxes: null, order: null, open: new Set()};   // order: the services as last drawn; open: the nights whose programs are shown
+// A night that runs says its programs (the runner, the camera driver, FMDT, the keeper, the GPS log): a line each
+// under its own, shown or not by the triangle before its name
+const foldBtn = u => !(u.procs && u.procs.length) ? '' :
+  `<button type="button" class="fold" data-fold="${esc(u.unit)}" aria-expanded="${UNITS.open.has(u.unit)}" title="Show / hide the programs of this night, one by one" aria-label="The programs of this night"></button>`;
+const procRows = u => !(u.procs && u.procs.length && UNITS.open.has(u.unit)) ? '' : u.procs.map(p =>
+  `<tr class="procrow" title="A program of this night: process ${p.pid}"><td>${esc(p.what)}</td><td class="lvl ok">running</td>` +
+  `<td class="n">${p.since ? fmtDur(Math.max(0, Date.now() / 1000 - p.since)) : '—'}</td><td class="n">${fmtCpu(p.cpu)}</td><td class="n">${fmtMem(p.mem)}</td><td></td>` +
+  `<td class="mono">pid ${p.pid}</td></tr>`).join('');
 const cmp = (a, b) => typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b), undefined, {numeric: true});
 
 function drawUnits() {
@@ -85,11 +93,13 @@ function drawUnits() {
     const mine = col && th.dataset.col === col.k, want = mine ? (UNITS.dir > 0 ? 'ascending' : 'descending') : null;
     if (th.getAttribute('aria-sort') !== want) { want ? th.setAttribute('aria-sort', want) : th.removeAttribute('aria-sort'); }   // (the arrow: monitor.css)
   });
+  const fold = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.fold : null;   // (the table is drawn again: the triangle keeps the focus)
   $('#logUnits tbody').innerHTML = shown.map(u =>
-    `<tr class="${u.journal ? 'unitrow' : ''}${$('#logWhich').value === 'unit' && LOG.unit === u.unit ? ' sel' : ''}" ${u.journal ? `data-unit="${esc(u.unit)}" title="Click: the journal of this service"` : 'title="Its journal is not shown here: read it on the machine (journalctl)"'}><td>${esc(u.what || '')}</td><td class="lvl ${u.level}">${esc(u.active)} (${esc(u.sub)})${u.result && u.result !== 'success' ? ' · ' + esc(u.result) : ''}${u.restarts ? ` · restarted ${u.restarts}×` : ''}</td>` +
+    `<tr class="${u.journal ? 'unitrow' : ''}${$('#logWhich').value === 'unit' && LOG.unit === u.unit ? ' sel' : ''}" ${u.journal ? `data-unit="${esc(u.unit)}" title="Click: the journal of this service"` : (/^meteorlink-(keep|pack|keepleft)-/.test(u.unit) ? 'title="A work of the end of a night: what it says is in the log of the night runner"' : 'title="Its journal is not shown here: read it on the machine (journalctl)"')}><td>${foldBtn(u)}${esc(u.what || '')}</td><td class="lvl ${u.level}">${esc(u.active)} (${esc(u.sub)})${u.result && u.result !== 'success' ? ' · ' + esc(u.result) : ''}${u.restarts ? ` · restarted ${u.restarts}×` : ''}</td>` +
     `<td class="n">${u.since ? fmtDur(Date.now() / 1000 - u.since) : '—'}</td><td class="n">${fmtCpu(u.cpu)}</td><td class="n">${fmtMem(u.mem)}</td><td>${esc(u.enabled || '—')}</td>` +
-    `<td class="mono" title="journalctl ${u.user ? '--user ' : ''}-u '${esc(u.unit)}'">${esc(u.unit)}</td></tr>`).join('') ||
+    `<td class="mono" title="journalctl ${u.user ? '--user ' : ''}-u '${esc(u.unit)}'">${esc(u.unit)}</td></tr>` + procRows(u)).join('') ||
     `<tr><td colspan="${COLS.length}" class="note">${all.length ? 'No service is in a state ticked in Show' : 'No service'}</td></tr>`;
+  if (fold != null) [...$('#logUnits tbody').querySelectorAll('[data-fold]')].find(b => b.dataset.fold === fold)?.focus({preventScroll: true});
 }
 
 export async function loadUnits() {
@@ -107,6 +117,7 @@ export function init() {
   ub.open = localStorage.getItem('logUnitsOpen') !== '0';
   ub.addEventListener('toggle', () => localStorage.setItem('logUnitsOpen', ub.open ? '1' : '0'));
   try { UNITS.hide = new Set(JSON.parse(localStorage.getItem('logUnitsHide') || '[]')); } catch (e) { UNITS.hide = new Set(); }
+  try { UNITS.open = new Set(JSON.parse(localStorage.getItem('logUnitsProcs') || '[]')); } catch (e) { UNITS.open = new Set(); }
   const [sk, sd] = (localStorage.getItem('logUnitsSort') || '').split(':');
   if (COLS.some(c => c.k === sk)) { UNITS.sort = sk; UNITS.dir = sd === '-1' ? -1 : 1; }
   $('#logUnits thead').innerHTML = '<tr>' + COLS.map(c =>   // the head of a column sorts by it
@@ -146,6 +157,13 @@ export function init() {
   });
   $('#logWhich').onchange = loadLog;
   $('#logUnits').addEventListener('click', e => {   // a service of the table: its journal
+    const f = e.target.closest('[data-fold]');
+    if (f) {   // the triangle of a night: its programs, and not its journal
+      const u = f.dataset.fold; UNITS.open.has(u) ? UNITS.open.delete(u) : UNITS.open.add(u);
+      localStorage.setItem('logUnitsProcs', JSON.stringify([...UNITS.open]));
+      drawUnits();
+      return;
+    }
     const tr = e.target.closest('tr[data-unit]'); if (!tr) return;
     LOG.unit = tr.dataset.unit; $('#logWhich').value = 'unit';
     loadLog(); loadUnits();

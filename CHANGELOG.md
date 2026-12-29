@@ -8,6 +8,10 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **Logs, systemd services: the programs of a night, one by one.** FMDT, the camera driver and the keeper are not
+  services of their own; the line of a night that runs now unfolds (a triangle before its name) into a line per
+  program, with how long it has run, its CPU and its memory. The works of the end of a night (last pass of the
+  keeper, packing of the logs of FMDT, a buffer removed) have a line while they run.
 - **The page of Campaign can be added to the home screen of a phone** (manifest and icons): opened from there it has
   no bar of the browser, where the browser allows it (Safari; Chrome from an `https` or `localhost` address).
 - **Viewer: a strip of the whole night under a zoomed timeline.** It shows the meteors of the night, the playhead

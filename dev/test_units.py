@@ -116,7 +116,7 @@ class RecordingOuts(unittest.TestCase):
 
 class Units(unittest.TestCase):
     def test_read(self):
-        with mock.patch.object(units, "run", side_effect=[(0, SHOW), (0, "")]), \
+        with mock.patch.object(units, "run", side_effect=[(0, ""), (0, SHOW), (0, "")]), \
                 mock.patch.object(units.shutil, "which", return_value="/usr/bin/systemctl"), \
                 mock.patch.object(units.nightctl, "runner_ids", return_value=["a"]), \
                 mock.patch.object(units.nightctl, "plan", return_value={"camera_name": "south"}):
@@ -163,7 +163,7 @@ class Units(unittest.TestCase):
         units.SAMPLES["meteorlink-night@old.service"] = (0.0, 1.0, None)
         show = SHOW.replace("NRestarts=2", "NRestarts=2\nCPUUsageNSec=3000000000\nMemoryCurrent=5242880") \
                    .replace("NRestarts=0", "NRestarts=0\nCPUUsageNSec=9000000000\nMemoryCurrent=7")
-        with mock.patch.object(units, "run", side_effect=[(0, show), (0, "")]), \
+        with mock.patch.object(units, "run", side_effect=[(0, ""), (0, show), (0, "")]), \
                 mock.patch.object(units.shutil, "which", return_value="/usr/bin/systemctl"), \
                 mock.patch.object(units.nightctl, "runner_ids", return_value=["a"]), \
                 mock.patch.object(units.nightctl, "plan", return_value={"camera_name": "south"}):
@@ -171,6 +171,84 @@ class Units(unittest.TestCase):
         self.assertEqual((a["cpu"], a["mem"]), (None, 5242880))   # a first reading: no rate yet
         self.assertEqual((b["cpu"], b["mem"]), (None, None))      # failed: it takes nothing
         self.assertEqual(set(units.SAMPLES), {"meteorlink-campaign.service"})
+
+    def fake_proc(self, tmp, procs):
+        """A /proc and a control group of a night made of `procs`: {pid: (ticks of processor, start in ticks, kB, argv)}."""
+        cg = os.path.join(tmp, "cg", "user.slice", "meteorlink-night@a.service")
+        os.makedirs(cg)
+        with open(os.path.join(cg, "cgroup.procs"), "w") as f:
+            f.write("".join("%d\n" % p for p in procs) + "999\n")   # 999: gone since
+        os.makedirs(os.path.join(tmp, "proc"))
+        with open(os.path.join(tmp, "proc", "stat"), "w") as f:
+            f.write("cpu 1 2 3\nbtime 1000000\n")
+        for pid, (ticks, start, kb, argv) in procs.items():
+            d = os.path.join(tmp, "proc", str(pid))
+            os.makedirs(d)
+            with open(os.path.join(d, "stat"), "w") as f:   # a name with a space and a bracket, as a program may have
+                f.write("%d (a b) c) S " % pid + " ".join(["0"] * 10 + [str(ticks), "0"] + ["0"] * 6 + [str(start)] + ["0"] * 20))
+            with open(os.path.join(d, "status"), "w") as f:
+                f.write("Name:\tx\nRssAnon:\t%8d kB\nRssFile:\t  999999 kB\n" % kb)
+            with open(os.path.join(d, "cmdline"), "wb") as f:
+                f.write(b"\0".join(a.encode() for a in argv) + b"\0")
+
+    def test_members(self):
+        """The programs of a night that runs: named by what the runner says, else by their command line; each with
+        its processor and its memory; the runner first."""
+        units.SAMPLES.clear()
+        procs = {40: (300, 5000, 2048, ["/usr/bin/fmdt-detect", "--log-path", "/logs/20261229_111755_run_3"]),
+                 10: (100, 1000, 1024, ["python3", "/x/nightrun.py"]), 30: (200, 3000, 512, ["/drv/acquire", "--out", "/n"]),
+                 50: (0, 6000, 100, ["python3", "-B", "/x/tools/keeper.py", "--out", "/n"]), 60: (0, 7000, 10, ["gpspipe", "-w"]),
+                 70: (0, 8000, 10, ["ffmpeg", "-i", "x"]), 80: (0, 9000, 10, ["python3", "/x/nightrun.py"])}   # 80: a child not yet another program
+        state = {"pids": {"runner": 10, "driver": 30, "fmdt": 40, "gps": None}, "keeper": {"pid": 50}}
+        d = {"Id": "meteorlink-night@a.service", "ControlGroup": "/user.slice/meteorlink-night@a.service"}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(units, "CGROUP", os.path.join(tmp, "cg")), \
+                mock.patch.object(units, "PROC", os.path.join(tmp, "proc")), mock.patch.object(units, "CLK_TCK", 100):
+            self.fake_proc(tmp, procs)
+            m = units.members(d, state, 100.0)
+            self.assertEqual([(x["pid"], x["what"]) for x in m], [(10, "night runner"), (30, "camera driver"), (40, "FMDT (run 3)"),
+                                                                  (60, "GPS log"), (50, "keeper"), (70, "ffmpeg")])
+            self.assertEqual([(x["cpu"], x["mem"], x["since"]) for x in m][:2], [(None, 1048576, 1000010), (None, 524288, 1000030)])
+            with open(os.path.join(tmp, "proc", "40", "stat"), "w") as f:
+                f.write("40 (fmdt) S " + " ".join(["0"] * 10 + ["500", "100"] + ["0"] * 6 + ["5000"] + ["0"] * 20))
+            self.assertEqual(units.members(d, state, 102.0)[2]["cpu"], 150.0)   # 3 s of processor in 2 s
+            stale = dict(state, pids=dict(state["pids"], runner=11))                # the runner was started again since
+            self.assertEqual([x["pid"] for x in units.members(d, stale, 102.5) if x["what"] == "night runner"], [10, 80])
+            self.assertEqual(units.members(dict(d, ControlGroup="/../x"), state, 103.0), [])
+            self.assertEqual(units.members(dict(d, ControlGroup="/user.slice/gone.service"), state, 103.0), [])
+            self.assertEqual([x["pid"] for x in units.members(d, None, 104.0)][:2], [10, 80])   # nothing said: by their script
+            with open(os.path.join(tmp, "proc", "stat"), "w") as f:
+                f.write("btime 2000000\n")                                                       # the clock was set since
+            self.assertEqual(units.members(d, state, 105.0)[0]["since"], 2000010)
+            os.remove(os.path.join(tmp, "proc", "stat"))
+            self.assertIsNone(units.members(d, state, 106.0)[0]["since"])
+
+    def test_works_of_the_end(self):
+        """The works a night leaves behind are listed while they run, named after the camera of their night; a night
+        that runs says its programs, and their readings are forgotten with them."""
+        units.SAMPLES.clear()
+        units.SAMPLES["meteorlink-night@a.service#77"] = (0.0, 1.0, None)
+        listed = ("meteorlink-keep-a-20261229_111755.service loaded active running x\n"
+                  "meteorlink-pack-a-20261229_111755.service loaded inactive dead x\n"
+                  "meteorlink-keepleft-20261229_120000-12-1.service loaded activating start x\n")
+        unit = lambda name, active, sub: "Id=%s\nLoadState=loaded\nActiveState=%s\nSubState=%s\nResult=success\nNRestarts=0\n" % (name, active, sub)
+        show = "\n".join([unit("meteorlink-night@a.service", "active", "running"), unit("meteorlink-keep-a-20261229_111755.service", "active", "running"),
+                          unit("meteorlink-pack-a-20261229_111755.service", "inactive", "dead"),
+                          unit("meteorlink-keepleft-20261229_120000-12-1.service", "activating", "start")])
+        with mock.patch.object(units, "run", side_effect=[(0, listed), (0, show), (0, "")]) as run, \
+                mock.patch.object(units.shutil, "which", return_value="/usr/bin/systemctl"), \
+                mock.patch.object(units.nightctl, "runner_ids", return_value=["a", None]), \
+                mock.patch.object(units.nightctl, "unit_of", side_effect=lambda r: "meteorlink-night@%s.service" % r if r else "meteorlink-night.service"), \
+                mock.patch.object(units.nightctl, "plan", return_value={"camera_name": "south"}), \
+                mock.patch.object(units.nightctl, "state", return_value={"pids": {}}), \
+                mock.patch.object(units, "members", return_value=[{"pid": 5, "what": "night runner"}]) as members:
+            r = units._read()["units"]
+        self.assertEqual([(u["what"], u["journal"]) for u in r], [("night of south", True), ("keeper, last pass (south)", False),
+                                                                  ("buffer left, removal", False)])
+        self.assertEqual(r[0]["procs"], [{"pid": 5, "what": "night runner"}])
+        self.assertNotIn("procs", r[1])
+        self.assertEqual(members.call_count, 1)
+        self.assertIn("meteorlink-keep-*", run.call_args_list[0][0][0])
+        self.assertNotIn("meteorlink-night@a.service#77", units.SAMPLES)
 
 
 class DiskMissing(unittest.TestCase):

@@ -102,3 +102,11 @@ h3.pathsH .sub { font-size: var(--fs-sm); font-weight: 400; color: var(--text-mu
 #logUnitsSortL { display: none; }   /* (the heads sort, on a phone too: the list is not shown) */
 #logUnits tr.unitrow { cursor: pointer; }
 #logUnits tr.unitrow.sel td { background: var(--accent-bg); }
+/* a night that runs: a triangle before its name shows its programs, a line each, set back under it */
+#logUnits .fold { all: unset; cursor: pointer; display: inline-block; width: 1.3em; margin-left: -.2em; color: var(--text-muted); text-align: center; font-size: 1.15em; line-height: 1; }
+#logUnits .fold::before { content: '▸'; }
+#logUnits .fold[aria-expanded=true]::before { content: '▾'; }
+#logUnits .fold:hover { color: var(--text); }
+#logUnits .fold:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; border-radius: var(--r-sm); }
+#logUnits tr.procrow td { padding-top: var(--sp-1); padding-bottom: var(--sp-1); font-size: var(--fs-sm); color: var(--text-muted); }
+#logUnits tr.procrow td:first-child { padding-left: calc(var(--sp-3) + 1.6em); }

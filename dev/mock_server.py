@@ -1733,9 +1733,13 @@ def units_view(w, now):
         "unit": unit, "user": user, "what": what, "active": active, "sub": sub, "result": "success", "enabled": enabled,
         "restarts": 0, "level": "ok" if active == "active" else "", "since": now - since}
     on = bool(w.run)
+    night = u("meteorlink-night@demo.service", "night of the demo camera", *(("active", "running", 8000) if on else ("inactive", "dead", 30000)))
+    if on:   # a night that runs says its programs
+        night["procs"] = [{"pid": 4100 + i, "what": what, "since": now - 8000 + late, "cpu": cpu, "mem": mem}
+                          for i, (what, late, cpu, mem) in enumerate((("night runner", 0, 1.2, 38 << 20), ("camera driver", 3, 41.0, 310 << 20),
+                                                                      ("FMDT (run 1)", 5, 163.0, 980 << 20), ("GPS log", 2, 0.0, 3 << 20)))]
     return {"systemd": True, "units": [
-        u("meteorlink-campaign.service", "dashboard", "active", "running", 86400),
-        u("meteorlink-night@demo.service", "night of the demo camera", *(("active", "running", 8000) if on else ("inactive", "dead", 30000))),
+        u("meteorlink-campaign.service", "dashboard", "active", "running", 86400), night,
         u("gpsd.service", "GPS receiver", "active", "running", 90000, False), u("chrony.service", "clock", "active", "running", 90000, False),
         u("NetworkManager.service", "network", "active", "running", 90000, False)]}
 

@@ -233,6 +233,13 @@ percent of one core since the refresh before (100 %: a core kept busy), the memo
 the files the system keeps in memory. A memory that grows night after night is worth
 [reporting](https://github.com/kouchy/meteorlink/issues).
 
+FMDT, the camera driver and the keeper are not services of their own: the night starts them, so they live inside the
+service of the night. The line of a night that runs has a **triangle** before its name: a click shows its programs, a
+line each (night runner, camera driver, FMDT with the number of its run, GPS log, keeper), with how long each has
+run, its CPU and its memory. The choice is kept by the browser. The works a night leaves behind when it ends (the
+last pass of the keeper, the packing of the logs of FMDT, a buffer removed from Monitor) are services of a moment:
+each has a line while it runs, and leaves the table when it is done. What they say is in the log of the night runner.
+
 In the top right corner of the section, **Show** opens a menu with a box per state (*active (running)*,
 *active (exited)*, *inactive (dead)*, *failed*...), which shows or hides the services in it, with their number; the title of the
 section says how many are not shown, and still counts

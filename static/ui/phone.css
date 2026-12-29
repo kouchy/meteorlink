@@ -75,6 +75,7 @@
   table.stack td[data-th=""]::before { content: none; }
   /* the services stay a table, which scrolls sideways in its frame: a line each, read across */
   #logUnits td, #logUnits th { white-space: nowrap; }
+  #logUnits .fold { width: 2.2em; margin-left: -.5em; line-height: 1.6; }   /* (the triangle of a night: wide enough for a finger) */
   table.stack tr.warn, table.stack tr.error { padding-inline: var(--sp-2); border-radius: var(--r-sm); }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; }
   /* a log is read line by line: its lines are not folded, the box scrolls sideways */
