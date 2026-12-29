@@ -189,6 +189,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- **Viewer in full screen on a phone: a finger on the image plays, or pauses.** On an object drawn over the image
+  it selects it, as before.
 - **On a phone the header has the button of the full screen**, as on a computer, where the browser allows it: the
   page then takes the whole screen, without the bars of the browser. Its clock shows the hour without the date.
 - **Viewer on a phone: the rows of the list of objects are lower**, so that more of them fit on the screen; the list

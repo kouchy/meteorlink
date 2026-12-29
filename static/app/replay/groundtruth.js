@@ -533,7 +533,8 @@ export function init() {
     location.href = '/api/gt/export?' + q;
   };
   (() => {   // image: click = point of the armed end; drag a handle = move a point
-    const c = $('#r_img'); let drag = null, moved = false, line = null;
+    const c = $('#r_img'); let drag = null, moved = false, line = null, finger = false;
+    c.addEventListener('pointerdown', ev => { finger = ev.pointerType === 'touch'; });   // (said before the press the browser makes of a tap)
     // in pixels of the image (the canvas may hold more: a small image is drawn larger, draw.js); k: of the image per pixel of the screen
     const IW = () => R.meta ? R.meta.w : c.width, IH = () => R.meta ? R.meta.h : c.height;
     const at = ev => { const r = c.getBoundingClientRect(); return [(ev.clientX - r.left) / r.width * IW(), (ev.clientY - r.top) / r.height * IH(), IW() / r.width]; };
@@ -569,6 +570,8 @@ export function init() {
         const le = OV.hide || !$('#r_ovgt').checked ? null : best(gtEntries()), lt = !OV.hide && $('#r_tracks').checked ? best([...rDetected(), ...rExpected()]) : null;
         if (le && (!lt || le[0] <= lt[0] || gtOf(lt[1]) === le[1])) gtSelect(le[1]);
         else if (lt) { gtSelectTrack(lt[1]); rDrawTimeline(); rDrawImage(); }
+        // a finger on the image in full screen, on no object: play, or pause (the bar of the tools may be hidden)
+        else if (finger && $('#r_imgBox').classList.contains('fs')) $('#r_play').click();
         return;
       }
       if (e && GT.arm) {

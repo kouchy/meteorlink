@@ -75,7 +75,7 @@ frame, and the line under the image names the event they come from.
 | **Image ▾** | how the image is shown (below). It changes what you see, never the data |
 | **Draw ▾** | what is drawn over the image, and how strongly: the tracks of FMDT, the labels, their names |
 | **Hide** (++h++) | hides everything drawn over the image, to see the object itself |
-| **⛶** | the image in full screen. The tools of the playback and of the display (previous and next meteor, step, play, speed, refresh, **Image ▾**, **Draw ▾**, **Hide**) are then on one line at the bottom of the image; **▾** beside **⛶ exit** hides that line, **▴ tools** shows it again |
+| **⛶** | the image in full screen. The tools of the playback and of the display (previous and next meteor, step, play, speed, refresh, **Image ▾**, **Draw ▾**, **Hide**) are then on one line at the bottom of the image; **▾** beside **⛶ exit** hides that line, **▴ tools** shows it again On a phone, a finger on the image plays or pauses (on an object, it selects it) |
 
 The choices of **Image ▾**, here opened over the live view of a simulated night on a Raspberry Pi 5. The mark beside the
 images per second is yellow: at that moment the rate asked (every frame) was not quite held.
