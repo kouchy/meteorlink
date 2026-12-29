@@ -236,6 +236,27 @@ export function init() {
   wasSmall = small(); addEventListener('resize', smallFit);
   Object.keys(FOLD).forEach(k => { foldSet(k, store('r_fold_' + k) === '1', true);
     foldBtn(k).onclick = e => { e.stopPropagation(); foldSet(k, !$(FOLD[k]).classList.contains('folded')); }; });
+  // A phone on its side (phone.css alone shows these two): the width of the image, dragged with the grip between the two
+  // columns (30 to 75 % of the tab; two taps: the usual width), and one column instead of two. Kept in this browser.
+  (() => {
+    const tab = $('#tab-replay'), grip = $('#r_lsGrip'), cols = $('#r_lsCols');
+    const width = v => { if (v == null) tab.style.removeProperty('--ls-w'); else tab.style.setProperty('--ls-w', v + '%'); };
+    const one = (on, init) => { tab.classList.toggle('ls-one', on); cols.textContent = on ? '2 col' : '1 col'; cols.setAttribute('aria-pressed', String(on));
+      if (!init) { store('r_ls_one', on ? '1' : '0'); dockLayout(); rFitCanvas(); } };
+    const w0 = parseFloat(store('r_ls_w')); if (w0 >= 30 && w0 <= 75) width(w0);
+    one(store('r_ls_one') === '1', true);
+    cols.onclick = e => { e.stopPropagation(); one(!tab.classList.contains('ls-one')); };
+    let drag = null, tap = 0;
+    grip.addEventListener('pointerdown', e => { e.preventDefault(); try { grip.setPointerCapture(e.pointerId); } catch (x) {} grip.classList.add('on'); drag = {x: e.clientX, v: null}; });
+    grip.addEventListener('pointermove', e => { if (!drag || (drag.v == null && Math.abs(e.clientX - drag.x) < 4)) return;
+      const r = tab.getBoundingClientRect(); drag.v = Math.round(Math.max(30, Math.min(75, (e.clientX - r.left) / r.width * 100)) * 10) / 10; width(drag.v); });
+    const up = e => { if (!drag) return; const d = drag; drag = null; grip.classList.remove('on');
+      if (d.v != null) { store('r_ls_w', String(d.v)); tap = 0; }
+      else if (e.type === 'pointerup' && e.timeStamp - tap < 450) { width(null); store('r_ls_w', ''); tap = 0; }
+      else tap = e.type === 'pointerup' ? e.timeStamp : 0;
+      rFitCanvas(); };
+    grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
+  })();
   detSet(); $('#tl_det').onclick = e => { e.stopPropagation(); detSet(detShown() ? '0' : '1'); };
   OLP.forEach(([b, p], i) => $(b).onclick = e => { e.stopPropagation(); olPop(i, $(p).hidden); });
   // (the path of the click, not where its target is now: "all", "default" and "meteors only" write their panel again)

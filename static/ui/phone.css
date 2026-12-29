@@ -307,7 +307,7 @@
    driven with a mouse (pointer: coarse is a finger). */
 @media (max-height: 500px) and (max-width: 1024px) and (orientation: landscape) and (pointer: coarse) {
   body:has(#tab-replay.active) header { position: relative; }
-  #tab-replay.active { display: grid; grid-template-columns: minmax(0, 58fr) minmax(0, 42fr); column-gap: var(--sp-2); align-items: start; padding: var(--sp-1); }
+  #tab-replay.active { display: grid; grid-template-columns: minmax(0, var(--ls-w, 58%)) minmax(0, 1fr); column-gap: var(--sp-2); align-items: start; padding: var(--sp-1); }
   #tab-replay.active > * { grid-column: 2; min-width: 0; }
   #r_view { --one-column: 1; }   /* (read by the page, whatever the tab shown: static/app/replay/panels.js) */
   .keyhint { display: none; }   /* (the key of a button: no keyboard here) */
@@ -408,9 +408,25 @@
   #tab-replay.active:has(#r_pvBox.folded) > #r_srcRow { grid-row: 1; }   /* (the source first, as upright) */
   #tab-replay.active:has(#r_pvBox.folded) > #r_view { grid-row: 2; height: auto; margin-bottom: var(--sp-2); }
   #r_right select, #r_right input { max-width: 100%; }   /* (the settings of a camera: no wider than their column) */
+  /* the width of the image: a grip between the two columns (--ls-w, static/app/replay/panels.js) */
+  #r_lsGrip { display: block; grid-column: 1 !important; grid-row: 1 / span 40; justify-self: end; position: sticky; top: 0; z-index: 5;
+    width: 1.25rem; margin-right: calc(-0.625rem - var(--sp-1)); height: calc(100dvh - var(--vw-bottom, 0px) - 2px); touch-action: none; }
+  #r_lsGrip::after { content: ""; position: absolute; left: calc(50% - 2px); width: 4px; top: calc(50% - 1.5rem); bottom: calc(50% - 1.5rem);
+    border-radius: 2px; background: var(--border-strong); }
+  #r_lsGrip.on::after { background: var(--accent); top: var(--sp-2); bottom: var(--sp-2); }
+  #tab-replay:has(#r_pvBox.folded) #r_lsGrip, #tab-replay.ls-one #r_lsGrip { display: none; }
+  /* one column, chosen with the button of the bar of the image: as when the phone is upright, the image stays at the top
+     and the blocks pass under it (a strip is left to them: fold the preview for more) */
+  #r_lsCols { display: inline-flex; }
+  #tab-replay.active.ls-one { grid-template-columns: minmax(0, 1fr); }
+  #tab-replay.active.ls-one > * { grid-column: 1; }
+  #tab-replay.active.ls-one > #r_srcRow { grid-row: 1; }
+  #tab-replay.active.ls-one > #r_view { grid-row: 2; margin-bottom: var(--sp-2); height: calc(100dvh - var(--vw-bottom, 0px) - 4.5rem);
+    background: var(--page); border-radius: var(--r-md); }   /* (never see-through: the blocks pass under it) */
+  #tab-replay.active.ls-one:has(#r_pvBox.folded) > #r_view { height: auto; }
 }
 @media (max-height: 500px) and (max-width: 700px) and (orientation: landscape) and (pointer: coarse) {   /* (the tabs are a bar at the bottom there) */
-  #tab-replay.active { --vw-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom)); grid-template-columns: minmax(0, 60fr) minmax(0, 40fr); }
+  #tab-replay.active { --vw-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom)); grid-template-columns: minmax(0, var(--ls-w, 60%)) minmax(0, 1fr); }
   #r_transport .transport #r_period, #r_transport .transport #r_speed { width: 3.7rem; padding-left: var(--sp-1); }   /* (room for the five buttons under a finger) */
   #r_live { width: var(--ctl-h-sm); padding: 0; font-size: 0; }   /* (a running night followed: the dot alone) */
   #r_live::before { content: '●'; font-size: var(--fs-sm); }

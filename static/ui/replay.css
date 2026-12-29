@@ -5,6 +5,7 @@
 /* ---- viewer ------------------------------------------------------------------------------------------------------ */
 #r_pvBox { flex: 1 1 auto; min-width: 0; padding: var(--sp-2) var(--sp-3) var(--sp-3); }
 #r_pvBox .pvhead { margin-bottom: var(--sp-2); min-height: var(--ctl-h-sm); }
+#r_lsGrip, #r_lsCols { display: none; }   /* (a phone on its side only: static/ui/phone.css) */
 #r_pvBox .pvtitle { margin-right: var(--sp-2); color: var(--text-muted); font-size: var(--fs-xs); font-weight: 700; letter-spacing: .08em;
   text-transform: uppercase; }
 /* where the images come from: a quiet status at the end of the header, coloured only by the kind of source */

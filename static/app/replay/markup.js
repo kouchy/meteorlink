@@ -11,6 +11,7 @@ const HTML = `
     <button class="btn" id="r_refresh" title="Reload the list of sources">↻</button>
     <button class="btn" type="button" id="r_keysBtn" title="Keyboard and mouse shortcuts of this tab (key: ?)" aria-label="Shortcuts"><ui-icon name="keyboard"></ui-icon></button>
   </div>
+  <div id="r_lsGrip" title="Drag: the width of the image (two taps: the usual width)"></div>
   <div id="r_view">
   <div id="gt_dockL" class="gt-dock" style="display:none"><div class="hsplit" title="Drag: share of the height between the two panels (double-click: half each)"></div></div>
   <div class="vsplit" id="r_splitL" style="display:none" title="Drag: width of the panels at the left (double-click: default width)"></div>
@@ -73,6 +74,7 @@ const HTML = `
       </span>
       <button class="btn rnav" type="button" id="r_ovhide" title="Hide / show every drawing (key h)">Hide<span class="keyhint"> (h)</span></button>
     </span>
+    <button class="btn" type="button" id="r_lsCols" aria-pressed="false" title="One column, as when the phone is upright, or the image beside the rest">1 col</button>
     <div id="r_srcbar" class="srcbar">Source: —</div>
   </div>
   <div id="r_load" class="loadbar" style="display:none"><div class="track"><i></i></div><span></span></div>

@@ -152,7 +152,9 @@ MeteorLink Campaign on a screen under 700 px wide (a phone):
 
 The Viewer has its own layout on a phone. Held upright, the image stays at the top of the screen with the playback
 bar, and the timeline, the labels and the list of objects scroll under it. Held on its side, the image is on the
-left, as high as the screen, and the rest scrolls on the right. The panels are always under the timeline there:
+left, as high as the screen, and the rest scrolls on the right: drag the grip between the two to give the image more
+or less of the width (two taps on it: the usual width), or press **1 col** in the bar of the image for one column, as
+upright (**2 col** to come back). Both are kept on the phone. The panels are always under the timeline there:
 the places chosen on a computer (a panel beside the image, the height of the image) are kept for the computer.
 **Wheel zoom** is shown only when it is off, to turn it on again.
 
