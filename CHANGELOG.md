@@ -202,6 +202,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- **Start, Multiple nights: the first and the last evening are picked in the calendar of the page**, the one of
+  the end of a single night, without its time: it follows the theme and the red light, where the calendar of the
+  browser does not. The day can still be typed, `YYYY-mm-dd`.
 - **Header: the `?` button is a line of the settings** (the gear, *Introductions*: show or hide), on a phone too,
   where it was not shown.
 - **Viewer on a touch screen: a finger across the image goes to the next meteor (to the left) or to the one before

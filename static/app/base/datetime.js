@@ -10,11 +10,12 @@ const dtFmt = a => `${a[0]}-${String(a[1]).padStart(2, '0')}-${String(a[2]).padS
 export const dtUtcNow = () => dtParse(new Date().toISOString().slice(0, 19));
 const DT = {el: null, y: 0, m: 0};
 const DT_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-export function dtAttach(el, nowFn) {   // nowFn: the present as six numbers, in the zone of the field (UTC by default)
+// dateOnly: the field holds a day, YYYY-mm-dd: the bubble shows no time, and a day picked closes it
+export function dtAttach(el, nowFn, dateOnly) {   // nowFn: the present as six numbers, in the zone of the field (UTC by default)
   const wrap = document.createElement('span'); wrap.className = 'dtwrap'; el.parentNode.insertBefore(wrap, el); wrap.appendChild(el);
-  const b = document.createElement('button'); b.type = 'button'; b.className = 'dtbtn'; b.title = 'Pick the date and the time';
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'dtbtn'; b.title = dateOnly ? 'Pick the day' : 'Pick the date and the time';
   b.innerHTML = '<ui-icon name="calendar"></ui-icon>'; wrap.appendChild(b);
-  el._dtNow = nowFn || dtUtcNow; el.classList.add('dt');
+  el._dtNow = nowFn || dtUtcNow; el._dtDate = !!dateOnly; el.classList.add('dt'); el.classList.toggle('dtdate', !!dateOnly);
   b.onclick = e => { e.preventDefault(); e.stopPropagation(); if (el.disabled) return; if (DT.el === el) dtClose(); else dtOpen(el); };
 }
 function dtPop() {
@@ -25,7 +26,7 @@ function dtPop() {
     const b = e.target.closest('button'); if (!b || !DT.el) return;
     const cur = dtParse(DT.el.value), now = DT.el._dtNow(), base = cur || [now[0], now[1], now[2], now[3], now[4], 0];
     if (b.dataset.nav) { const d = new Date(Date.UTC(DT.y, DT.m - 1 + +b.dataset.nav, 1)); DT.y = d.getUTCFullYear(); DT.m = d.getUTCMonth() + 1; dtRender(); }
-    else if (b.dataset.d) { const [y, m, d] = b.dataset.d.split('-').map(Number); DT.y = y; DT.m = m; dtSet([y, m, d, base[3], base[4], base[5]]); }
+    else if (b.dataset.d) { const [y, m, d] = b.dataset.d.split('-').map(Number); DT.y = y; DT.m = m; dtSet([y, m, d, base[3], base[4], base[5]]); if (DT.el._dtDate) dtClose(); }
     else if (b.dataset.s) { const c = b.closest('.dtt'), i = +c.dataset.i, n = +c.dataset.max + 1; base[i] = (base[i] + +b.dataset.s + n) % n; dtSet(base); }
     else if (b.dataset.act === 'today') { DT.y = now[0]; DT.m = now[1]; dtSet([now[0], now[1], now[2], base[3], base[4], base[5]]); }
     else if (b.dataset.act === 'clear') { DT.el.value = ''; dtFire(); dtRender(); }
@@ -45,7 +46,7 @@ function dtPop() {
   return p;
 }
 function dtFire() { DT.el.dispatchEvent(new Event('input', {bubbles: true})); DT.el.dispatchEvent(new Event('change', {bubbles: true})); }
-function dtSet(a) { DT.el.value = dtFmt(a); dtFire(); dtRender(); }
+function dtSet(a) { DT.el.value = DT.el._dtDate ? dtFmt(a).slice(0, 10) : dtFmt(a); dtFire(); dtRender(); }
 function dtRender() {
   const el = DT.el, cur = dtParse(el.value), now = el._dtNow(), y = DT.y, m = DT.m;
   const lead = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7, same = (a, Y, M, D) => !!a && a[0] === Y && a[1] === M && a[2] === D;
@@ -58,10 +59,11 @@ function dtRender() {
   const t = cur || [0, 0, 0, now[3], now[4], 0], p2 = n => String(n).padStart(2, '0');
   const col = (i, max, name) => `<div class="dtt" data-i="${i}" data-max="${max}"><button type="button" data-s="1" title="${name} +1"><ui-icon name="chevron-up"></ui-icon></button>` +
     `<input value="${p2(t[i])}" inputmode="numeric" maxlength="2" aria-label="${name}"><button type="button" data-s="-1" title="${name} −1"><ui-icon name="chevron-down"></ui-icon></button><span>${name}</span></div>`;
+  dtPop().classList.toggle('dateonly', !!el._dtDate);
   dtPop().innerHTML = `<div class="dtcal"><div class="dthead"><button type="button" data-nav="-1" title="Previous month"><ui-icon name="chevron-left"></ui-icon></button>` +
     `<b>${DT_MONTHS[m - 1]} ${y}</b><button type="button" data-nav="1" title="Next month"><ui-icon name="chevron-right"></ui-icon></button></div>` +
     `<div class="dtgrid">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<span>${d}</span>`).join('')}${cells}</div></div>` +
-    `<div class="dtside"><div class="dttime">${col(3, 23, 'hour')}<i>:</i>${col(4, 59, 'min')}<i>:</i>${col(5, 59, 's')}</div>` +
+    `<div class="dtside">` + (el._dtDate ? '' : `<div class="dttime">${col(3, 23, 'hour')}<i>:</i>${col(4, 59, 'min')}<i>:</i>${col(5, 59, 's')}</div>`) +
     `<div class="dtfoot"><button type="button" class="btn" data-act="today">Today</button><button type="button" class="btn" data-act="clear">Clear</button>` +
     `<button type="button" class="btn primary" data-act="done">Done</button></div></div>`;
 }

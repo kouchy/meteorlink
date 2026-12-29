@@ -189,6 +189,8 @@
   #dtPop .dtside { flex-direction: row; align-items: flex-end; justify-content: space-between; gap: var(--sp-3); }
   #dtPop .dttime { margin-top: 0; }
   #dtPop .dtfoot { flex-direction: column; align-items: stretch; }
+  #dtPop.dateonly .dtside { justify-content: flex-end; }
+  #dtPop.dateonly .dtfoot { flex-direction: row; }
   /* the table of a bubble stays a table (app/phone.js): the timings of an image give their room to the names */
   .pop.rfpspop col.cg { width: 4.2rem; } .pop.rfpspop col.cn { width: 3.2rem; } .pop.rfpspop col.cb { width: 2.6rem; }
   .pop.rfpspop th { letter-spacing: 0; text-transform: none; }

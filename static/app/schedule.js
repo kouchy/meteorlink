@@ -1,4 +1,5 @@
 import {$, api, ask, busy, DEF, esc, fmtDur, notify, ST} from './base/core.js';
+import {dtAttach} from './base/datetime.js';
 import {tzLabel} from './header.js';
 import {camRid, MON, poll, recordingCams} from './monitor/status.js';
 import {updActions} from './availability.js';
@@ -243,6 +244,9 @@ export function init() {
     const v = localStorage.getItem('sched:' + k); if (v != null && v !== '') $(sel).value = v;
     $(sel).addEventListener('change', () => localStorage.setItem('sched:' + k, $(sel).value));
   }
+  // the two evenings: a day picked in the calendar of the page, as the end of a single night is (today: the day of this computer)
+  const today = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate(), 0, 0, 0]; };
+  dtAttach($('#f_schedFirst'), today, true); dtAttach($('#f_schedLast'), today, true);
   ['#f_schedFirst', '#f_schedLast', '#f_schedTw', '#f_schedMargin'].forEach(sel => $(sel).addEventListener('input', () => { SCHED.preview = null; schedDraw(); updActions(); loadSchedPreview(); }));
   setInterval(() => { if (SCHED.every && $('#tab-start').classList.contains('active')) loadSchedPreview(true); }, 30000);   // the night moves with the clock and the GPS
   SCHED.every = localStorage.getItem('sched:every') === '1';

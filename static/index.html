@@ -185,9 +185,9 @@
     </div>
     <div class="row" id="f_schedRow" hidden>
       <label title="The first evening recorded, in the time of the site. Empty: this evening (or the night going on)">First evening (empty: this evening)
-        <input id="f_schedFirst" type="date"></label>
+        <input id="f_schedFirst" type="text" placeholder="YYYY-mm-dd" maxlength="10" autocomplete="off" spellcheck="false"></label>
       <label title="The last evening recorded: its night ends the morning after. Empty: every night until the schedule is cancelled">Last evening (empty: no end)
-        <input id="f_schedLast" type="date"></label>
+        <input id="f_schedLast" type="text" placeholder="YYYY-mm-dd" maxlength="10" autocomplete="off" spellcheck="false"></label>
       <label title="A night starts when the Sun is this far under the horizon in the evening, and ends when it comes back to it in the morning">Night between
         <select id="f_schedTw"><option value="civil">civil twilights (Sun 6° under the horizon)</option><option value="nautical" selected>nautical twilights (Sun 12° under)</option><option value="astronomical">astronomical twilights (Sun 18° under)</option></select></label>
       <label title="Minutes after the evening twilight and before the morning one: positive, a shorter and darker night; negative, a longer one. From -360 to 360">Margin (min)
