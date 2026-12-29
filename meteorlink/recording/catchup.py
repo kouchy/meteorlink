@@ -485,6 +485,23 @@ class Passage:
         return st
 
 
+def _aside():
+    """This program and the FMDT it starts keep out of the way of the night that records: the idle class of the
+    scheduler (they run only when nothing else wants a processor: nice 19 still takes a share), and one processor
+    only, the last of those this program may use (the others are left whole to the driver and to the FMDT that
+    follows the camera). Where the system has neither, nothing: the low priority stays."""
+    try:
+        os.sched_setscheduler(0, os.SCHED_IDLE, os.sched_param(0))
+    except (AttributeError, OSError):
+        pass
+    try:
+        may = sorted(os.sched_getaffinity(0))
+        if len(may) > 1:
+            os.sched_setaffinity(0, {may[-1]})
+    except (AttributeError, OSError):
+        pass
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     parent = None
@@ -497,6 +514,7 @@ def main(argv=None):
         os.nice(19)   # beside the recording and the FMDT that follows the camera: only what they leave
     except OSError:
         pass
+    _aside()
     p = Passage(argv[0], say=lambda text: print("[%s] %s" % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), text), flush=True))
     p.parent = parent
     signal.signal(signal.SIGTERM, p.stop)
