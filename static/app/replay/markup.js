@@ -6,6 +6,8 @@
 const HTML = `
   <div class="row" id="r_srcRow" style="align-items:center">
     <label style="flex-direction:row; align-items:center; gap:8px; flex:1 1 420px; min-width:0">Source<select id="r_src" class="wide" style="flex:1; min-width:0"></select></label>
+    <button type="button" id="r_srcBtn" aria-haspopup="listbox" title="Choose what the Viewer shows"><span class="srct">—</span><span class="srcs"></span><ui-icon name="chevron-down"></ui-icon></button>
+    <div id="r_srcPop" class="pop" role="listbox" aria-label="Source" hidden></div>
     <button class="btn" id="r_refresh" title="Reload the list of sources">↻</button>
     <button class="btn" type="button" id="r_keysBtn" title="Keyboard and mouse shortcuts of this tab (key: ?)" aria-label="Shortcuts"><ui-icon name="keyboard"></ui-icon></button>
   </div>

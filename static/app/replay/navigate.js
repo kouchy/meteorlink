@@ -1,4 +1,4 @@
-import {$, api, OV, setDis, sleep, ST} from '../base/core.js';
+import {$, api, esc, OV, setDis, sleep, ST} from '../base/core.js';
 import {up} from '../base/hooks.js';
 import {every} from '../base/refresh.js';
 import {store} from '../base/theme.js';
@@ -115,7 +115,60 @@ function keyFlash(sel, probe) {   // probe: only says whether the button can be 
 export function rOnEnter() { rLoadSources(rSrcValue()); }
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
+// ---- the Source list on a phone -----------------------------------------------------------------------------------
+// The list of the browser shows each source as one long line, wrapped as it comes: unreadable under a thumb. On a
+// phone (static/ui/phone.css) a button stands for it, and opens a sheet with a card per source: its name, where and
+// when, then what it holds. The list itself stays what the page reads and sets: the cards are drawn from its lines
+// (their parts are separated by " · "), whoever filled it.
+function srcParts(text) {
+  let t = (text || '').trim();
+  const live = t.startsWith('●');
+  t = t.replace(/^[●◉]\s*/, '');
+  const p = t.split(' · ');
+  if (p.length === 1) { const m = /^(.*?)\s*\((.*)\)$/.exec(t); return {live, t: m ? m[1] : t, s: m ? [m[2]] : [], c: []}; }
+  const s = p.slice(1).filter(x => x.startsWith('on ') || x.includes('→'));
+  return {live, t: p[0], s, c: p.slice(1).filter(x => !s.includes(x))};
+}
+function srcList() {
+  const sel = $('#r_src');
+  let h = '';
+  for (const g of sel.children) {
+    const group = g.tagName === 'OPTGROUP';
+    if (group) h += `<div class="grp">${esc(g.label)}</div>`;
+    for (const o of group ? g.children : [g]) {
+      const p = srcParts(o.textContent), on = o.value === sel.value && o.value !== '';
+      h += `<button type="button" class="src${on ? ' sel' : ''}${p.live ? ' live' : ''}" role="option" aria-selected="${on}" data-v="${esc(o.value)}"${o.disabled || o.value === '' ? ' disabled' : ''}>` +
+        `<span class="t">${esc(p.t)}</span>` + (p.s.length ? `<span class="s">${esc(p.s.join(' · '))}</span>` : '') +
+        (p.c.length ? `<span class="chips">${p.c.map(c => `<span>${esc(c)}</span>`).join('')}</span>` : '') + '</button>';
+    }
+  }
+  $('#r_srcPop').innerHTML = h;
+}
+export function rSrcDraw() {   // the button says the source chosen; the sheet follows when it is open
+  const sel = $('#r_src'), b = $('#r_srcBtn'), o = sel.selectedOptions[0], p = srcParts(o ? o.textContent : '');
+  b.querySelector('.srct').textContent = p.t || '—';
+  b.querySelector('.srcs').textContent = p.s.concat(p.c).join(' · ');
+  b.classList.toggle('live', p.live);
+  if (!$('#r_srcPop').hidden) srcList();
+}
+
 export function init() {
+  const srcShut = () => { $('#r_srcPop').hidden = true; $('#r_srcBtn').setAttribute('aria-expanded', 'false'); };
+  $('#r_srcBtn').onclick = e => {
+    e.stopPropagation();
+    if (!$('#r_srcPop').hidden) { srcShut(); return; }
+    srcList(); $('#r_srcPop').hidden = false; $('#r_srcBtn').setAttribute('aria-expanded', 'true');
+    const on = $('#r_srcPop').querySelector('.sel'); if (on) on.scrollIntoView({block: 'nearest'});
+  };
+  $('#r_srcPop').onclick = e => {
+    const b = e.target.closest('button.src'); if (!b) return;
+    const sel = $('#r_src'); srcShut();
+    if (sel.value !== b.dataset.v) { sel.value = b.dataset.v; sel.dispatchEvent(new Event('change', {bubbles: true})); }
+  };
+  document.addEventListener('click', e => { if (!$('#r_srcPop').hidden && !e.target.closest('#r_srcPop')) srcShut(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#r_srcPop').hidden) { e.stopPropagation(); srcShut(); } }, true);
+  new MutationObserver(rSrcDraw).observe($('#r_src'), {childList: true, subtree: true, characterData: true});
+  $('#r_src').addEventListener('change', rSrcDraw);
   $('#r_back').onclick = e => rStepTo(R.g - rStep(e.shiftKey));
   $('#r_fwd').onclick = e => rStepTo(R.g + rStep(e.shiftKey));
   $('#r_nextm').onclick = () => rJumpMeteor(1);

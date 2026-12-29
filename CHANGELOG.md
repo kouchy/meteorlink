@@ -202,6 +202,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- **Viewer on a phone: the Source list is a sheet of cards.** The list of the browser wrapped each source as one
+  long line. A button of two lines now says the source shown, and opens a sheet with a card per source: its name,
+  where and when it was recorded, then what it holds. On a computer the list is unchanged.
 - **Start, Multiple nights: the first and the last evening are picked in the calendar of the page**, the one of
   the end of a single night, without its time: it follows the theme and the red light, where the calendar of the
   browser does not. The day can still be typed, `YYYY-mm-dd`.

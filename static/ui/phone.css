@@ -205,6 +205,8 @@
   #r_srcRow { flex-wrap: nowrap; gap: var(--sp-1); margin-bottom: var(--sp-2); }
   #r_srcRow > label { flex: 1 1 0; min-width: 0; gap: 0 !important; font-size: 0; }   /* (the word "Source": the list says what it is) */
   #r_srcRow > label select { font-size: var(--fs-sm); }
+  #r_srcRow > label { display: none; }   /* (the list of the browser: the button and its sheet stand for it) */
+  #r_srcBtn { display: grid; flex: 1 1 0; min-width: 0; }
   #r_srcRow > .btn { flex: none; width: var(--ctl-h); padding: 0; }
 
   #r_view { --one-column: 1; position: sticky; top: calc(var(--ctl-h-sm) + var(--sp-2) + 1px); z-index: 4; height: auto; min-height: 0;
@@ -313,6 +315,8 @@
   #r_srcRow { flex-wrap: nowrap; gap: var(--sp-1); margin: 0 0 var(--sp-2); }
   #r_srcRow > label { flex: 1 1 0; min-width: 0; gap: 0 !important; font-size: 0; }
   #r_srcRow > label select { font-size: var(--fs-sm); }
+  #r_srcRow > label { display: none; }   /* (the list of the browser: the button and its sheet stand for it) */
+  #r_srcBtn { display: grid; flex: 1 1 0; min-width: 0; }
   #r_srcRow > .btn { flex: none; }
   #r_pvBox { padding: var(--sp-1); }
   #r_pvBox .pvhead { flex-wrap: nowrap; gap: var(--sp-1); margin-bottom: var(--sp-1); overflow-x: auto; scrollbar-width: none; }
