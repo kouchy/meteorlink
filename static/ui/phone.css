@@ -428,6 +428,7 @@
   #tab-replay.active.ls-one > #r_view { grid-row: 2; margin-bottom: var(--sp-2); height: calc(100dvh - var(--vw-bottom, 0px) - 4.5rem);
     background: var(--page); border-radius: var(--r-md); }   /* (never see-through: the blocks pass under it) */
   #tab-replay.active.ls-one:has(#r_pvBox.folded) > #r_view { height: auto; }
+  #tab-replay.ls-one #r_transport .transport .tgrp { justify-self: center; width: min(100%, 24rem); }   /* (not the whole width of the screen) */
 }
 @media (max-height: 500px) and (max-width: 700px) and (orientation: landscape) and (pointer: coarse) {   /* (the tabs are a bar at the bottom there) */
   #tab-replay.active { --vw-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom)); grid-template-columns: minmax(0, var(--ls-w, 60%)) minmax(0, 1fr); }
