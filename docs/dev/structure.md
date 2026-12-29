@@ -32,7 +32,8 @@ meteorlink/               the Python package
 static/                   the browser side, served as it is (no build step)
   index.html              the page of Campaign
   catalog.html            the page of the Catalog
-  ui/                     design tokens, styles, icons, settings (both applications)
+  ui/                     design tokens, styles, icons, settings (both applications); install/: the page as an
+                          application of a phone (manifest, icons made by dev/make_icons.py)
   app/                    Campaign; base/ and replay/ are shared with the Catalog
     vendor/               third-party code: the zstd decoders (docs/dev/choices.md)
   catalog/                the Catalog's own pages

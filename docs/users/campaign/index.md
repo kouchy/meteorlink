@@ -123,6 +123,17 @@ sheets.
 
 Labelling objects in the image still needs a mouse.
 
+### The page as an application
+
+The page can sit on the home screen of the phone, with its own icon, and then opens without the bars of the browser
+(and without the message a browser shows each time a page goes full screen):
+
+- **iPhone, iPad** (Safari): *Share*, then **Add to Home Screen**.
+- **Android** (Chrome): menu **⋮**, then **Add to Home screen** or **Install app**.
+
+Chrome installs an application only from an address it holds for safe (`https`, or `localhost`). From the plain `http`
+address of the machine on its Wi-Fi it adds a shortcut that opens the page in the browser, with its bars.
+
 !!! info "Closing the page never stops a night"
     Each camera is recorded by a program of its own. You may close the browser, lose the Wi-Fi or restart the
     dashboard: the recording goes on. How:

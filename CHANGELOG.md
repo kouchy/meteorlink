@@ -8,6 +8,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **The page of Campaign can be added to the home screen of a phone** (manifest and icons): opened from there it has
+  no bar of the browser, where the browser allows it (Safari; Chrome from an `https` or `localhost` address).
 - **Viewer: a strip of the whole night under a zoomed timeline.** It shows the meteors of the night, the playhead
   and a frame around the part the timeline shows: drag the frame, with the mouse or a finger, to move along the
   night without changing the zoom nor the playhead; a click on the strip goes there.

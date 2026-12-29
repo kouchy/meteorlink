@@ -5,6 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MeteorLink Campaign · night control and review</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1530'/%3E%3Cg transform='translate(8 8) scale(2)' fill='none' stroke='%23ff9a3d' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='17' cy='17' r='4.5'/%3E%3Cpath d='M13.8 13.8 3 3'/%3E%3Cpath d='M19.5 12.5 13 6'/%3E%3Cpath d='M12.5 19.5 6 13'/%3E%3C/g%3E%3C/svg%3E">
+<!-- The page as an application of the phone (Add to Home screen): without the bars of the browser. -->
+<link rel="manifest" href="ui/install/manifest.json">
+<meta name="theme-color" content="#0b1530">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="MeteorLink">
+<link rel="apple-touch-icon" href="ui/install/icon-touch-180.png">
 <script>/* theme and interface size before the first paint (ui/settings.js keeps them up to date) */
 (() => { try { const s = JSON.parse(localStorage.getItem('ui_settings') || '{}'), r = document.documentElement;
   r.dataset.theme = s.theme === 'indoor' ? 'indoor' : 'outdoor'; r.style.setProperty('--ui-scale', Math.min(1.6, Math.max(.8, +s.scale || 1))); } catch (e) {} })();
