@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The keeper of one launch: it writes the events of the launch and tells what could go. In witness mode, the
-default and the one Campaign starts, IT REMOVES NOTHING. Run with --help for the options.
+default, IT REMOVES NOTHING. Run with --help for the options.
 
 The code is in meteorlink/recording/keeper.py.
 """

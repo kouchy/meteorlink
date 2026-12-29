@@ -735,7 +735,7 @@ def keeper_info(out, plan, run, now):
             n_events, last = KEEP_NAMES[folder][1:]
         except Exception:   # noqa: BLE001
             n_events, last = None, []
-        return {"key": key and {"camera": key["camera"], "folder": key["folder"]}, "key_problem": why, "mode": keep.get("mode"),
+        return {"key": key and {"camera": key["camera"], "folder": key["folder"], "mode": key["mode"]}, "key_problem": why, "mode": keep.get("mode"),
                 "why": keep.get("why"), "runner": mine, "state": state, "n_events": n_events, "events": last}
     except Exception as e:   # noqa: BLE001
         return {"error": "%s: %s" % (type(e).__name__, e)}

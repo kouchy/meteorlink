@@ -150,7 +150,7 @@ COLUMNS = (
     ("nights_kb", "size of the folder of the nights (kB)", "grows", 0.0),
 )
 EXTRA = ("night", "t", "status", "unpacked_runs", "status_max_ms", "sources_max_ms", "info_max_ms", "frame_max_ms", "errors",
-         "meteors", "events", "live_events", "would_remove", "keeper")   # (with --keeper)
+         "meteors", "events", "live_events", "would_remove", "removed", "keeper")   # (with --keeper)
 
 
 # ------------------------------------------------------------------------------------------------------------------ #
@@ -307,7 +307,7 @@ def keeper_check(out, margin_s, fps):
     # journal had told BEFORE the line (an event written after it would not have saved the frames)
     # (a keeper stopped between the writing of an event and its line leaves an event without a line: the keeper
     # that starts after it finds it on the disk, so it counts from that start on)
-    would, hit, safe, live = set(), [], set(), set()
+    would, went, hit, safe, live = set(), set(), [], set(), set()
     told = {x["event"] for x in lines if x.get("event")}
     starts = [i for i, x in enumerate(lines) if x.get("keeper") == "started" and not x.get("after")]
     for i, x in enumerate(lines):
@@ -319,11 +319,23 @@ def keeper_check(out, margin_s, fps):
             safe.update(of.get(x["event"], ()))
             if i < starts[-1]:
                 live.add(x["event"])   # written while the night ran, not by the last turn handed over at its end
-        elif x.get("would_remove") is True and x.get("segment"):
-            would.add(x["segment"])
+        elif (x.get("would_remove") is True or x.get("removed") is True) and x.get("segment"):
+            (went if x.get("removed") else would).add(x["segment"])   # (in the mode that removes: said when it is gone)
             if wanted.intersection(seg.get(x["segment"], ())) - safe:
                 hit.append(x["segment"])
     wrong = []
+    # the segments whose images are not there: each was said by the keeper, and is in the register of the night
+    absent = {s for s in seg if not any(os.path.exists(j(rec, s + e)) for e in (".bin", ".binz"))}
+    try:
+        with open(j(ev, "removed.jsonl")) as f:
+            reg = {os.path.splitext(json.loads(x)["segment"])[0] for x in f.read().splitlines() if x.strip()}
+    except (OSError, ValueError, KeyError, TypeError):
+        reg = set()
+    if absent - went or absent - reg:
+        wrong.append("%d segment(s) without images that the keeper did not say it removed, or that are not in the register: %s"
+                     % (len((absent - went) | (absent - reg)), sorted((absent - went) | (absent - reg))[0]))
+    if went - absent:
+        wrong.append("%d segment(s) the keeper says it removed are there" % len(went - absent))
     for L in sorted({x.get("launch") for x in lines if x.get("keeper") == "started"}, key=str):
         ended = [x for x in lines if x.get("keeper") == "ended" and x.get("launch") == L]
         if not ended:
@@ -356,7 +368,7 @@ def keeper_check(out, margin_s, fps):
         except (OSError, ValueError, AttributeError):
             return True
     return {"meteors": meteors, "events": sum(of_meteor(n) for n in names), "live_events": len(live), "would_remove": len(would),
-            "keeper": "; ".join(wrong) or "ok"}
+            "removed": len(absent), "keeper": "; ".join(wrong) or "ok"}
 
 
 def report(rows, out=sys.stdout):
@@ -528,7 +540,7 @@ class Bench:
             json.dump(PRESET, f)
         if self.a.keeper:   # the trial key (campaign/keepkey.py): the nights of this camera, here, are given a keeper
             with open(os.path.join(self.config, "keeper_trial.json"), "w") as f:
-                json.dump({"camera": self.a.camera, "folder": self.nights, "mode": "witness", "margin_s": self.a.keeper_margin_s,
+                json.dump({"camera": self.a.camera, "folder": self.nights, "mode": "meteors" if self.a.keeper_removes else "witness", "margin_s": self.a.keeper_margin_s,
                            "buffer_s": 0}, f)
 
     def env(self):
@@ -777,6 +789,8 @@ def arguments(argv=None):
     ap.add_argument("--settle-s", type=float, default=1.0, help="wait before the measures of a night")
     ap.add_argument("--keeper", action="store_true", help="each night with a keeper in witness mode (a trial key), judged after the night: "
                     "every meteor of FMDT is in an event with its margin, no segment it would remove holds one")
+    ap.add_argument("--keeper-removes", action="store_true", help="with --keeper: the keeper removes (the key says \"meteors\"); the judge then also "
+                    "asks that each segment without images was said by the keeper and is in the register")
     ap.add_argument("--keeper-margin-s", type=float, default=2.0, help="the margin around a meteor, with --keeper (default 2)")
     ap.add_argument("--meteor-every-s", type=float, default=2.0, help="the camera of the bench: a point crosses every that many seconds (default 2)")
     ap.add_argument("--strict", action="store_true", help="exit code 1 when a quantity that should be bounded grows, or something went wrong")

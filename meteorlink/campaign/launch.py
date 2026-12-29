@@ -207,7 +207,7 @@ def plan_of(p):
             "simulated": bool(cam.get("simulated", m["simulated"])), "restart_after_reboot": bool(p.get("restart_after_reboot")),
             "fmdt": fm, "rate_gb_h": drivers.rate_gb_h(d, settings, cam)}
     plan.update(rec)
-    try:   # a keeper in witness mode: only for the night a trial key names (never in the way of a night)
+    try:   # a keeper (a witness, or one that removes when the key says "meteors"): only for the night a trial key names (never in the way of a night)
         keep, why = keepkey.for_plan(plan)
     except Exception as e:   # noqa: BLE001
         keep, why = None, "the trial key of the keeper could not be looked at (%s: %s)" % (type(e).__name__, e)

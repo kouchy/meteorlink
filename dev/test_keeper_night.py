@@ -77,7 +77,9 @@ def test_key(tmp):
         finally:
             host.set_host(was)
         check("a folder that is read only: refused, and why", k is None and "nothing is written" in (why or ""), why)
-        for bad in ({"camera": "East", "folder": nights, "mode": "meteors"}, {"camera": "East", "folder": "trials", "mode": "witness"},
+        put(camera="East", folder=nights, mode="meteors")
+        check('a key that says "meteors": a keeper that removes is asked for', keepkey.for_plan(plan)[0]["mode"] == "meteors", keepkey.for_plan(plan))
+        for bad in ({"camera": "East", "folder": nights, "mode": "auto"}, {"camera": "East", "folder": nights}, {"camera": "East", "folder": "trials", "mode": "witness"},
                     {"camera": "", "folder": nights, "mode": "witness"}, {"camera": "East", "folder": nights, "mode": "witness", "margin_s": -1},
                     {"camera": "East", "folder": nights, "mode": "witness", "buffer_s": True}, ["x"]):
             open(keepkey.path(), "w").write(json.dumps(bad))
@@ -90,20 +92,82 @@ def test_key(tmp):
         disks.CFG.update(old)
 
 
-def night(tmp, name, key=True, keep=True):
-    """A night of the stand-in driver in tmp/<name>; key: the trial key names it; keep: its plan asks for a keeper."""
+def night(tmp, name, key=True, keep=True, mode="witness", key_mode=None):
+    """A night of the stand-in driver in tmp/<name>; key: the trial key names it; keep: its plan asks for a keeper.
+    mode: what the plan asks; key_mode: what the key says when the runner reads it again (the same by default)."""
     base = os.path.join(tmp, name)
     state, out, p = tr.setup(base, camera_name="East", camera_key="fake:cam0")
     p["driver"]["features"] = ["fmdt_run", "segment_lines"]
     if keep:
-        p["keep"] = {"mode": "witness", "margin_s": 2.0, "hole_s": 30.0, "buffer_s": 360.0}
+        p["keep"] = {"mode": mode, "margin_s": 2.0, "hole_s": 30.0, "buffer_s": 360.0}
     nightrun.write_json(nightrun.files(state)["plan"], p)
     conf = os.path.join(state, "no_config", "meteorlink")   # (where tr.start() tells the runner its configuration is)
     os.makedirs(conf, exist_ok=True)
     if key:
         with open(os.path.join(conf, keepkey.NAME), "w") as f:
-            json.dump({"camera": "East", "folder": os.path.dirname(out), "mode": "witness"}, f)
+            json.dump({"camera": "East", "folder": os.path.dirname(out), "mode": key_mode or mode}, f)
     return state, out
+
+
+def gone_pid(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        pass
+    return False
+
+
+def test_meteors(tmp):
+    """The key says "meteors": the launch is recorded as one, its keeper is started in the mode that removes; a key
+    and a plan that do not say the same: a witness."""
+    for name, mode, key_mode, want in (("met", "meteors", None, "meteors"), ("met-end", "meteors", None, "meteors"),
+                                       ("met-key", "witness", "meteors", "witness"), ("met-plan", "meteors", "witness", "witness")):
+        state, out = night(tmp, name, mode=mode, key_mode=key_mode)
+        want0 = want
+        pr = tr.start(state, {"FAKE_DRIVER_SEGMENTS": "1"})
+        r = tr.wait_for(lambda: (tr.run_of(state).get("keeper") or {}).get("pid") and tr.run_of(state).get("status") == "running"
+                        and tr.run_of(state), what="keeper started")
+        tr.wait_for(lambda: journal(out), what="the journal of the keeper")
+        with open(os.path.join(out, "acquisition", "launch_1.json")) as f:
+            rec = json.load(f)
+        if name == "met-end":   # the night is stopped while the keeper that removes runs: stopped with the driver
+            want = "both"
+        elif want == "meteors":   # the key is changed while the keeper that removes runs: it is stopped, a witness follows
+            kp = os.path.join(state, "no_config", "meteorlink", keepkey.NAME)
+            with open(kp + ".tmp", "w") as f:
+                json.dump({"camera": "East", "folder": os.path.dirname(out), "mode": "witness"}, f)
+            os.replace(kp + ".tmp", kp)
+            first = r["keeper"]["pid"]
+            w = tr.wait_for(lambda: (tr.run_of(state).get("keeper") or {}).get("pid") not in (None, first) and tr.run_of(state),
+                            timeout=40, what="a witness after the keeper that removes")
+            starts = tr.wait_for(lambda: len([x for x in journal(out) if x.get("keeper") == "started"]) > 1
+                                 and [x for x in journal(out) if x.get("keeper") == "started"], what="the journal of the witness")
+            check("the key says witness while the keeper that removes runs: that keeper is stopped within seconds, the log says it, "
+                  "and a witness is started in its place, which is not counted as a failure",
+                  w["keeper"]["mode"] == "witness" and gone_pid(first) and [x.get("mode") for x in starts] == ["meteors", "witness"]
+                  and "the keeper that removes is stopped" in log_of(out) and w["keeper"]["starts"] == 1 and w["keeper"]["off"] is None,
+                  (w.get("keeper"), [x.get("mode") for x in starts], log_of(out)[-300:]))
+            want = "both"
+        tr.ask_stop(state, pr)
+        rc = pr.wait(60)
+        if name == "met-end":
+            tr.wait_for(lambda: len([x for x in journal(out) if x.get("keeper") == "started"]) > 1, what="the last turn")
+        log = log_of(out)
+        check("plan %s, key %s: the launch is recorded as %s and its keeper is %s, which the log says in capitals when it removes"
+              % (mode, key_mode or mode, "meteors" if mode == "meteors" else "full", want0),
+              rc == 0 and rec["mode"] == ("meteors" if mode == "meteors" else "full") and r["keeper"]["mode"] == want0 and journal(out)[0].get("mode") == want0
+              and ("MODE METEORS" in log) == (want == "both") and ("witness mode" in log) == (name != "met-end")
+              and [x.get("mode") for x in journal(out) if x.get("keeper") == "started"][-1] == "witness",   # (the last turn: always a witness)
+              (rc, rec["mode"], r["keeper"], journal(out)[:1]))
+        if name == "met-end":
+            check("the night ends while the keeper that removes runs: it is stopped with the driver, the log says it, and the last turn is a witness",
+                  "the keeper that removes is stopped with the driver" in log and gone_pid(r["keeper"]["pid"])
+                  and [x.get("mode") for x in journal(out) if x.get("keeper") == "started"] == ["meteors", "witness"]
+                  and (tr.run_of(state).get("keeper") or {}).get("mode") == "witness", (tr.run_of(state).get("keeper"), log[-400:]))
+        left = sorted(n for n in os.listdir(os.path.join(out, "recording")) if not n.endswith(".csv"))
+        check("... (the stand-in driver says no rate: its keeper decides nothing) nothing of recording/ went", bool(left) and not os.path.exists(os.path.join(out, "events", "removed.jsonl")), left)
 
 
 def log_of(out):
@@ -117,7 +181,7 @@ def log_of(out):
 def journal(out):
     try:
         with open(os.path.join(out, "events", "keeper.jsonl")) as f:
-            return [json.loads(x) for x in f]
+            return [json.loads(x) for x in f if x.endswith("\n")]   # (a line being written is not read)
     except OSError:
         return []
 
@@ -190,7 +254,7 @@ def test_end(tmp):
         disks.CFG.update(old)
     st = (info or {}).get("state") or {}
     check("Monitor is given the keeper: the key, the mode, the process the runner started, what its last turn found, the events",
-          info and info.get("key") == {"camera": "East", "folder": os.path.dirname(out)} and info.get("mode") == "witness"
+          info and info.get("key") == {"camera": "East", "folder": os.path.dirname(out), "mode": "witness"} and info.get("mode") == "witness"
           and (info.get("runner") or {}).get("pid") == pid and st.get("launch") == 1 and st.get("pid") == pid and st.get("mode") == "witness"
           and 0 <= st.get("age_s", -1) < 60 and info.get("events") == [] and info.get("n_events") == 0, info)
     js = open(os.path.join(ROOT, "static", "app", "monitor", "status.js")).read()
@@ -225,6 +289,7 @@ def main():
         test_key(tmp)
         test_no_key(tmp)
         test_keeper_killed(tmp, "--restart" in sys.argv)
+        test_meteors(tmp)
         test_end(tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

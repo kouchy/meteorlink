@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 """The keeper of one launch: it writes the events of the launch while it records, and tells what could go.
 
-WITNESS MODE, the one Campaign starts: NOTHING IS EVER REMOVED. The night is recorded in full, as always. The keeper
+WITNESS MODE, the default: NOTHING IS EVER REMOVED. The night is recorded in full, as always. The keeper
 adds the events (events.py) to it, in events/ of the folder of the camera, and writes in events/keeper.jsonl, for
 each segment, whether a night that keeps only its meteors would have removed its images, and if not, why not.
 
     python3 tools/keeper.py CAMERA_FOLDER --launch N [--margin 2] [--hole 30] [--buffer 360] [--every 5] [--once]
 
-MODE "meteors" (--mode meteors; nothing of Campaign starts it yet, the bench of the keeper does): the images of a
+MODE "meteors" (--mode meteors; Campaign starts it only for the night a trial key written by hand names with that
+mode, campaign/keepkey.py; nothing in the pages asks for it): the images of a
 segment that could go ARE REMOVED, and only them: its .csv stays, and the register (removed.py) says the segment
 existed before its file goes (Keeper._take_away says in which order, and what is checked again at that moment).
 Two locks more than the option: the record of the launch must say the mode "meteors" (the night runner writes
-"full"), and once the launch is over nothing more goes without --drain (a night that ended in a way nobody chose
+"full", but for the night of such a key), and once the launch is over nothing more goes without --drain (a night that ended in a way nobody chose
 keeps its buffer until somebody asks).
 
 (tools/keeper.py first learns which folders of this machine are read only; this module alone does not know them.)
@@ -722,6 +723,8 @@ class Keeper:
                 return "its line of the register does not read back"
             if self._gt_sig() != gt:
                 return "the labels of the night changed during the turn"
+            if self.stopping:   # (asked to stop during the checks: nothing goes after that)
+                return "the keeper was asked to stop"
             os.unlink(s.path)
         except (OSError, events.EventError) as e:
             return "it could not be removed safely (%s)" % (str(e)[:200] or type(e).__name__)
@@ -1083,7 +1086,7 @@ def main(argv=None):
             if Keeper.stopping or (a.give_up and time.monotonic() - t0 > a.give_up):
                 return
             o = Keeper(k.folder, n, a.margin, a.hole, a.buffer, say=say, boot=boot, grace_s=a.grace, )   # (a witness: no one named that launch, nothing of it goes)
-            o.journal(keeper="started", mode=a.mode, margin_s=a.margin, hole_s=a.hole, buffer_s=a.buffer, version=VERSION,
+            o.journal(keeper="started", mode="witness", margin_s=a.margin, hole_s=a.hole, buffer_s=a.buffer, version=VERSION,
                       after=a.launch)
             try:
                 got = o.step()

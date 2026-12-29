@@ -358,7 +358,7 @@ image, and the image leaves in one of two forms.
 ### keeper: the events of a launch, and what could go
 
 `keeper.py` is a program of its own, started as `python3 tools/keeper.py CAMERA_FOLDER --launch N` (the tool first
-learns which folders of this machine are read only). It follows one launch while it records, or after it. In witness mode, the one Campaign starts, **it removes nothing**: the night stays whole. Each turn (`Keeper.step`):
+learns which folders of this machine are read only). It follows one launch while it records, or after it. In witness mode, the default, **it removes nothing**: the night stays whole. Each turn (`Keeper.step`):
 
 1. the segments the driver announced and closed are read once. A segment is taken only when its first `Frame_Index`
    is the one announced, its `.csv` is as a driver writes it with one row for each frame, and for every frame FMDT
@@ -401,9 +401,16 @@ for who shows it. Nothing reads it back to decide anything. The status of Campai
 the trial key as long as its file is there, what the runner says of its keeper, that state and the last events: a
 **Keeper** tile (events written, segments it would remove, how far behind it is) and the list of the events.
 
-**The mode that removes** (`--mode meteors`) exists in the program and **nothing of Campaign starts it**: the trial
-key takes `witness` only, and the night runner writes `full` as the mode of every launch. It is played by the bench
-of the keeper. In that mode a segment that could go has its file of images removed, and only that file: its `.csv`
+**The mode that removes** (`--mode meteors`) is for trials, on nights that may be lost: **nothing in the pages asks
+for it**. Campaign starts it for one night only: the one a trial key written by hand names with `"mode": "meteors"`.
+The plan of that night then says `meteors`, the night runner writes `meteors` as the mode of its launches (`full`
+for every other night) and starts the keeper with `--mode meteors` when the key, read again, the plan and the record
+of the launch all say so (else a witness); it never passes `--drain`. While that keeper runs the runner reads the
+key again every 10 s: a key taken away, that says `witness` or that names another night stops it within seconds (a
+witness follows when the key still names the night), and the end of the driver stops it at once. The last turn handed over at the end of a launch is always a
+witness: what is left of the buffer is kept. The log of the runner says it in capitals, and
+the Keeper tile of Monitor shows **REMOVES**. The bench of the keeper and the bench of nights (`--keeper-removes`)
+play it. In that mode a segment that could go has its file of images removed, and only that file: its `.csv`
 stays, and the register (`removed.py`, `events/removed.jsonl`) is given its line first, so that the reader of a
 night keeps the segment at its place and every frame at its number. Three locks: the option, the record of the
 launch that must say `meteors`, and `--drain` once the launch is over (without it, what is left of the buffer when a

@@ -94,7 +94,9 @@ SIGNAL_AFTER_S = 5         # SIGUSR1 to a driver only once it has lived this lon
 STOP_KILL_S = 240          # a driver still there this long after SIGTERM is killed (a camera stuck on USB)
 PACK_SAID_S = 120           # at its end the runner waits this long for the packing it hands over to say that it writes
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # the copy of MeteorLink
-KEEPER = os.path.join(ROOT, "tools/keeper.py")   # the keeper of a launch, witness mode (recording/keeper.py)
+KEEPER = os.path.join(ROOT, "tools/keeper.py")   # the keeper of a launch (recording/keeper.py)
+KEEP_MODES = ("witness", "meteors")              # what a trial key may ask (campaign/keepkey.py)
+KEEPER_KEY_S = 10.0                              # a keeper that removes: its key is read again that often
 KEEPER_LAST_S = 1800       # the last turn of a keeper, handed over at the end of a launch, gives up after that long
 KEEPER_RETRY_S = (30, 60, 120, 300, 600)   # a keeper that ended is started again after these delays, then no more
 LOGZ = os.path.join(ROOT, "tools/logz.py")   # packs the per-frame logs of a run of FMDT (docs/fmdt-log-format.md)
@@ -383,7 +385,10 @@ class Runner:
         self.log_f = None
         self.pack_queue = []       # runs of FMDT ended, whose per-frame logs are to be packed (fmdt/live/<run>/frame_logs.logz)
         self.packer = None         # the packing running (one at a time, at a low priority), and its run
-        self.keeper = None         # the keeper of this launch (witness mode: it removes nothing), when a trial key asks for one
+        self.keeper = None         # the keeper of this launch, when a trial key asks for one (a witness, which removes nothing, unless the key says "meteors")
+        self.keeper_mode = "witness"   # "meteors" once a keeper that removes was started for this launch
+        self.keeper_key_t = 0.0        # when the key of a keeper that removes is read again
+        self.keeper_withdrawn = None   # when a keeper that removes was told to stop, its key saying so no more
         self.keeper_tries, self.keeper_next, self.keeper_off = 0, None, None   # its restarts; when the next; why none any more
         self.keeper_cmd, self.keeper_busy = None, 0   # its command, once it was started; how often the folder had another keeper
         self.packing = None
@@ -1006,7 +1011,9 @@ class Runner:
                                                          "why": "nothing of its driver was left when launch %d started" % n}))
                 except (OSError, ValueError):   # left open: the next launch looks again
                     pass
-            rec = {"version": launches.VERSION, "n": n, "launch": launch, "mode": launches.FULL, "boot_id": boot,
+            # (a launch whose keeper may remove: only what the plan of the night was given by a trial key, keepkey.py)
+            mode = launches.METEORS if (self.plan.get("keep") or {}).get("mode") == launches.METEORS else launches.FULL
+            rec = {"version": launches.VERSION, "n": n, "launch": launch, "mode": mode, "boot_id": boot,
                    "t": iso(time.time()), "mono": round(time.monotonic(), 3), "log_size": launches.synced_size(log),
                    "index_size": launches.synced_size(layout.Paths(out, layout.LAYOUT).fmdt_index), "fmdt": [],
                    # what the driver said it does when Campaign checked it (segment_lines: it announces its segments)
@@ -1278,9 +1285,10 @@ class Runner:
             self.say("(WW) per-frame logs of FMDT run %s not packed: %s" % (self.packing, e))
             self.packer = self.packing = None
 
-    # --- the keeper of the launch (witness mode) ---------------------------------------------------------------------
+    # --- the keeper of the launch ------------------------------------------------------------------------------------
     # A program of its own (tools/keeper.py), at a low priority, when the plan asks for one (a trial key:
-    # campaign/keepkey.py). It writes the events of the launch and removes nothing. NOTHING here may stop the night:
+    # campaign/keepkey.py). It writes the events of the launch and removes nothing, unless the key says "meteors"
+    # (then, and as long as the key says so, it removes the images that hold nothing to keep). NOTHING here may stop the night:
     # every step is inside a try, a keeper that ends is started again a few times and then left, and nobody waits
     # for it while the driver records.
     def tend_keeper(self, out):
@@ -1291,12 +1299,55 @@ class Runner:
                 self.keeper_off = "an error of the night runner (%s: %s)" % (type(e).__name__, e)
                 self.say("(WW) keeper: %s: no keeper for this launch any more; the night records all the same" % self.keeper_off)
 
+    def key_removes(self):
+        """Whether the trial key says, now, that the keeper of this night removes. A key that cannot be read: no."""
+        try:
+            from meteorlink.campaign import keepkey
+            return (keepkey.names(self.plan)[0] or {}).get("mode") == launches.METEORS
+        except Exception:   # noqa: BLE001
+            return False
+
+    def stop_removing(self):
+        """The driver has ended: a keeper that removes is stopped at once (nobody reads its key while the night
+        ends, and the launch is not over for it until its record is closed). The last turn, handed over by
+        end_keeper, is a witness. Never raises."""
+        try:
+            k = self.keeper
+            if k is None or self.keeper_mode != launches.METEORS:
+                return
+            self.keeper_mode = "witness"
+            if k.poll() is None:
+                k.terminate()
+                try:
+                    k.wait(5)
+                except subprocess.TimeoutExpired:
+                    k.kill()
+                self.say("(II) keeper: the keeper that removes is stopped with the driver; what is left of the buffer is kept")
+            self.save(keeper=self.keeper_state())
+        except Exception as e:   # noqa: BLE001
+            self.say("(WW) keeper: %s: %s" % (type(e).__name__, e))
+
     def _tend_keeper(self, out):
+        from meteorlink.campaign import keepkey
         if self.keeper is not None:
             rc = self.keeper.poll()
             if rc is None:
+                # a keeper that removes stops removing when its key is taken away, says another mode or names
+                # another night: it is told to stop (it starts no removal once told), and a witness may follow
+                if self.keeper_mode == launches.METEORS and time.monotonic() >= self.keeper_key_t:
+                    self.keeper_key_t = time.monotonic() + KEEPER_KEY_S
+                    if self.keeper_withdrawn is not None:   # told a while ago, and still there
+                        self.keeper.kill()
+                    elif not self.key_removes():
+                        self.keeper_withdrawn = time.monotonic()
+                        self.keeper.terminate()
+                        self.say('(WW) keeper: the trial key does not say "meteors" for this night any more: the keeper that removes is stopped')
                 return
             self.keeper = None
+            if self.keeper_withdrawn is not None:   # stopped by the runner: not a failure
+                self.keeper_withdrawn, self.keeper_mode, rc = None, "witness", None
+                self.keeper_tries -= 1
+                self.keeper_next = time.monotonic()
             if rc == 4 and self.keeper_busy < 60:   # another keeper works in this folder (the last turn of the launch before):
                 self.keeper_busy += 1               # not a failure; asked again every minute, for an hour
                 self.keeper_tries -= 1
@@ -1305,7 +1356,9 @@ class Runner:
                     self.say("(II) keeper: another keeper works in this folder (the last turn of a launch before): asked again every minute")
                 self.save(keeper=self.keeper_state())
                 return
-            if rc in (0, 3):   # 0: its launch is over; 3: nothing is written here (read only, not the folder of a camera)
+            if rc is None:
+                pass
+            elif rc in (0, 3):   # 0: its launch is over; 3: nothing is written here (read only, not the folder of a camera)
                 self.keeper_off = "it ended (exit code %d)" % rc
                 self.keeper_next = None
                 if rc:
@@ -1320,16 +1373,15 @@ class Runner:
                 self.say("(WW) keeper: it ended (exit code %s): started again in %d s; the night records all the same" % (rc, wait))
             self.save(keeper=self.keeper_state())
         keep = self.plan.get("keep") or {}
-        if keep.get("mode") != "witness" and keep.get("why") and self.keeper_next is not None:   # a key that was refused: said once
+        if keep.get("mode") not in KEEP_MODES and keep.get("why") and self.keeper_next is not None:   # a key that was refused: said once
             self.keeper_next = None
             self.say("(WW) keeper: %s" % keep["why"])
-        if (self.keeper_next is None or self.keeper_off or keep.get("mode") != "witness" or self.launch_rec is None
+        if (self.keeper_next is None or self.keeper_off or keep.get("mode") not in KEEP_MODES or self.launch_rec is None
                 or time.monotonic() < self.keeper_next or self.driver is None or self.driver.poll() is not None):
             return
         self.keeper_next = None
         # the key is read again (gone, or naming another place: no keeper). No disk is asked anything here, where a
         # disk that hangs would hang the night: the keeper itself refuses a folder that is read only (exit code 3)
-        from meteorlink.campaign import keepkey
         now, why = keepkey.names(self.plan)
         if now is None or not os.path.isfile(KEEPER):
             self.keeper_off = why or ("the trial key does not name this night any more" if os.path.isfile(KEEPER) else "tools/keeper.py is not there")
@@ -1339,15 +1391,24 @@ class Runner:
         nice = ["nice", "-n", "15"] if shutil.which("nice") else []
         self.keeper_cmd = [sys.executable, "-B", KEEPER, out, "--launch", str(self.launch_rec["n"]), "--boot", str(self.launch_rec.get("boot_id") or ""),
                            "--margin", "%g" % now["margin_s"], "--hole", "%g" % now["hole_s"], "--buffer", "%g" % now["buffer_s"]]
+        # it removes only when the key says so now, the plan of the night said so, and the record of this launch too
+        # (never --drain: what is left of the buffer when the launch ends is kept)
+        removes = now["mode"] == keep.get("mode") == self.launch_rec.get("mode") == launches.METEORS
+        self.keeper_mode = launches.METEORS if removes else "witness"
+        self.keeper_key_t = time.monotonic() + KEEPER_KEY_S
+        # (not in keeper_cmd: the last turn handed over at the end of the launch is a witness, it removes nothing)
+        mode = ["--mode", launches.METEORS] if removes else []
         self.keeper_tries += 1
-        self.keeper = subprocess.Popen(nice + self.keeper_cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=self.log_f or subprocess.DEVNULL,
+        self.keeper = subprocess.Popen(nice + self.keeper_cmd + mode, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=self.log_f or subprocess.DEVNULL,
                                        cwd=ROOT, env=dict(os.environ, **self.folders_env()))
-        self.say("(II) keeper started (witness mode: it writes the events of this launch and removes nothing), pid %d" % self.keeper.pid)
+        self.say("(II) keeper started (%s), pid %d" % (
+            "MODE METEORS: it writes the events of this launch and REMOVES the images of the segments that hold nothing more to keep"
+            if removes else "witness mode: it writes the events of this launch and removes nothing", self.keeper.pid))
         self.save(keeper=self.keeper_state())
 
     def keeper_state(self):
         k = self.keeper
-        return {"mode": "witness", "pid": k.pid if k is not None and k.poll() is None else None, "starts": self.keeper_tries,
+        return {"mode": self.keeper_mode, "pid": k.pid if k is not None and k.poll() is None else None, "starts": self.keeper_tries,
                 "off": self.keeper_off}
 
     def end_keeper(self, out, quick):
@@ -1357,7 +1418,7 @@ class Runner:
         transient systemd unit when this runs in one, else a session of its own), as the packing of the logs is. It
         ends by itself. quick: the machine shuts down, nothing is handed over."""
         try:
-            k, self.keeper, self.keeper_next = self.keeper, None, None
+            k, self.keeper, self.keeper_next, self.keeper_mode = self.keeper, None, None, "witness"   # (the last turn is a witness)
             if k is not None and k.poll() is None:
                 k.terminate()
                 try:
@@ -1771,6 +1832,7 @@ class Runner:
         rc = self.driver.returncode if self.driver else None
         t_driver = iso(time.time()) if self.driver else None   # when the driver ended (FMDT and the clips end after it)
         self.stopping = True   # from now on a SIGTERM forces (nothing left to stop cleanly)
+        self.stop_removing()
         for k in ("waiting", "clock_wrong"):   # of a resume stopped while it waited: the night waits for nothing any more
             self.run.pop(k, None)
         by_us = getattr(self, "stopped_by_us", self.term)   # decided when the driver ended: a signal later changes nothing
@@ -2033,6 +2095,7 @@ def main(argv=None):
     except Exception:
         import traceback
         r.say("(EE) the night runner crashed:\n" + traceback.format_exc())
+        r.stop_removing()   # (nobody reads the trial key any more)
         if r.driver is not None and r.driver.poll() is None:
             r.driver.send_signal(signal.SIGTERM)   # closed cleanly; systemd starts this program again, which resumes
             try:

@@ -243,14 +243,14 @@ export function render(s) {
   }
   if (s.preview && s.preview.running) { const n = (s.preview.list || []).length || 1; tM.push(tile('Preview', n > 1 ? `${n} cameras` : 'on', n > 1 ? (s.preview.list || []).map(x => x.camera_name || x.label).join(', ') : `ends in ${fmtDur(s.preview.remaining_s)}`, 'warn')); }
   const K = s.keeper;
-  if (K) {   // the keeper (a trial, in witness mode: it writes the events of the night and removes nothing)
+  if (K) {   // the keeper (a trial: it writes the events of the night; it removes nothing unless its key says "meteors")
     const r = K.runner || {}, st = K.state || {}, fr = st.frames || {};
     const mine = r.pid != null && st.pid === r.pid, live = mine && st.age_s != null && st.age_s < 120, stuck = mine && !live && n.running;
     const lag = live && st.fps > 0 && fr.pending != null ? fr.pending / st.fps : null;
     const off = K.error || K.key_problem || K.why || r.off;
-    tD.push(tile('Keeper', K.error ? 'error' : r.pid != null ? 'witness' : r.off ? 'stopped' : K.mode === 'witness' ? 'waiting' : K.key ? 'trial key' : 'not started',
+    tD.push(tile('Keeper', K.error ? 'error' : r.pid != null ? (r.mode === 'meteors' ? 'REMOVES' : 'witness') : r.off ? 'stopped' : K.mode === 'witness' || K.mode === 'meteors' ? 'waiting' : K.key ? 'trial key' : 'not started',
       [K.n_events != null ? `${K.n_events} event${K.n_events === 1 ? '' : 's'}` : '',
-       live && st.would_remove != null ? `<span title="Segments it would remove in the mode that removes. In this mode nothing is removed.">would remove ${st.would_remove} of ${st.segments}</span>` : '',
+       live && st.would_remove != null ? `<span title="Segments it would remove: in witness mode nothing is removed; in the mode that removes, what is left when a launch ends is kept.">would remove ${st.would_remove} of ${st.segments}</span>` : '',
        live && st.removed ? `<span title="Segments whose images were removed: their frames to keep are in the events">removed ${st.removed} of ${st.segments}</span>` : '',
        live && st.events_wrong ? `${st.events_wrong} event${st.events_wrong === 1 ? '' : 's'} damaged` : '',
        lag != null ? `<span title="Recorded and not decided yet: FMDT and the margins come first">${num(lag)} s behind</span>` : '',
@@ -262,7 +262,9 @@ export function render(s) {
   $('#keepBox').hidden = !K;
   if (K) {
     $('#keepcount').textContent = `(${K.n_events || 0}, keeper trial)`;
-    $('#keepnote').textContent = K.key ? `Trial key: camera ${K.key.camera}, nights under ${K.key.folder}. The whole night is recorded; nothing is removed.`
+    $('#keepnote').textContent = K.key ? `Trial key: camera ${K.key.camera}, nights under ${K.key.folder}. ` + (K.key.mode === 'meteors'
+        ? 'MODE METEORS: the images of the segments that hold nothing more to keep ARE REMOVED while the night records.'
+        : 'The whole night is recorded; nothing is removed.')
       : K.key_problem ? K.key_problem : 'The trial key is gone: no keeper is started any more.';
     $('#kevents').innerHTML = (K.events || []).length ? K.events.map(n => `<tr><td class="mono">${esc(n)}</td></tr>`).join('')
       : '<tr><td class="muted">no event yet</td></tr>';
