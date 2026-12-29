@@ -391,3 +391,6 @@ button.btn.primary.kflash { background: var(--accent); border-color: var(--accen
 #r_view:has(#r_imgBox.fspage) { z-index: 45 !important; }
 #r_imgBox.fspage #r_fsBar { padding-bottom: calc(3px + env(safe-area-inset-bottom, 0px)); }
 #r_imgBox.fspage #r_fsBtns { bottom: calc(.4rem + env(safe-area-inset-bottom, 0px)) !important; }
+/* a finger across the image goes from a meteor to the next (app/replay/groundtruth.js): the browser keeps the scroll
+   up and down and the zoom with two fingers, and leaves the sideways move to the page */
+#r_img { touch-action: pan-y pinch-zoom; }

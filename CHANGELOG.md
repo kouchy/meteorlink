@@ -191,6 +191,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- **Viewer on a touch screen: a finger across the image goes to the next meteor (to the right) or to the one before
+  (to the left).**
 - **Viewer in full screen on a phone: a finger on the image plays, or pauses.** On an object drawn over the image
   it selects it, as before.
 - **The header has fewer buttons: the notifications, your role and the settings.** The number of people connected is
