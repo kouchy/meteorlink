@@ -870,6 +870,23 @@ def test_remove(base):
         k.have = k._known_events()
         return L, k
 
+    # the list of the sources: a night some of whose images went, and one whose images all went
+    L, k = late("rm-list")
+    before = replay.night_summary(L.folder)
+    k.step()
+    some, went = replay.night_summary(L.folder), gone(L)
+    # (frames: within a few, the frames of the compressed segments of this launch are told from their sizes)
+    for n in os.listdir(L.p.recording):   # (what the keeper kept back, taken away here: a night left with its events only)
+        if not n.endswith(".csv"):
+            os.rename(os.path.join(L.p.recording, n), os.path.join(base, "rm-list-" + n))
+    none = replay.night_summary(L.folder)
+    check("the summary of a night for the list of the sources counts the segments that went, and their frames: the same night before and after, "
+          "and still a night when no image of it is left but what the register says went",
+          before and some and none and before.get("removed") == 0 and some["removed"] == len(went) > 0
+          and some["segments"] == before["segments"] and abs(some["frames"] - before["frames"]) <= 3 and some["start"] == before["start"]
+          and none["segments"] == some["removed"],
+          [(x or {}).get(f) for x in (before, some, none) for f in ("segments", "removed", "frames", "start")] + [went])
+
     # the file cannot be removed: its line stays, the file wins, a later turn does it again
     L, k = late("rm-unlink")
     real = keeper.os.unlink

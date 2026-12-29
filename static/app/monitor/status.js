@@ -359,7 +359,7 @@ function renderPaths(s) {
     cam: c.paths.camera || c.name || camRid(c) || 'camera', sub: [c.paths.night ? 'night ' + c.paths.night : '', state(c) === 'running' ? 'recording now' : state(c)].filter(Boolean).join(' · '), meta: ''}))
     .concat(past.map(x => { const night = x.night || x.name;
       return {v: x.folder, kind: 'past', cam: x.camera_folder || x.camera || x.name, sub: ['night ' + night, day(x) && !String(night).includes(day(x)) ? 'recorded ' + day(x) : ''].filter(Boolean).join(' · '),
-              meta: [`${x.segments} segment${x.segments === 1 ? '' : 's'}`, `${num(x.gb, 1)} GB`, x.disk || ''].filter(Boolean).join(' · ')}; }));
+              meta: [`${x.segments} segment${x.segments === 1 ? '' : 's'}` + (x.removed ? ` (${x.removed} without images, meteors only)` : ''), `${num(x.gb, 1)} GB`, x.disk || ''].filter(Boolean).join(' · ')}; }));
   const line = i => `<span class="acqdot ${i.kind}"></span><span class="acqmain"><b>${esc(i.cam)}</b><span class="muted">${esc(i.sub)}</span></span><span class="acqmeta mono muted">${esc(i.meta)}</span>`;
   const cur = items.find(i => i.v === sel) || null;
   put($('#pathsBtn'), (cur ? line(cur) : '<span class="acqdot"></span><span class="acqmain"><b>None yet</b><span class="muted">where the next start would write</span></span><span class="acqmeta"></span>') +

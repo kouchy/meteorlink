@@ -1942,7 +1942,14 @@ def night_summary(folder):
     """Short description of a night folder for the source list."""
     paths = layout.Paths(folder)
     segs = segz.list_segments(paths.recording)
-    if not segs:
+    # the segments whose images were removed (the register of the night): counted, with their frames; a night whose
+    # images all went is still a night (its events hold what was kept)
+    here = {os.path.splitext(os.path.basename(p))[0] for p in segs}
+    try:
+        gone = {k: r for k, r in removed.read(paths.removed).items() if k not in here and SEG_RE.search(str(r.get("segment")))}
+    except (OSError, ValueError, AttributeError):
+        gone = {}
+    if not segs and not gone:
         return None
     size, raw, zraw, zdisk, nz = 0, 0, 0, 0, 0   # on disk (every file); of the frames once decoded; compressed ones only
     for p in segz.list_segments(paths.recording, both=True):
@@ -1960,8 +1967,9 @@ def night_summary(folder):
                 raw += os.path.getsize(p)
         except OSError:
             pass
-    m0, m1 = SEG_RE.search(segs[0]), SEG_RE.search(segs[-1])
-    out = {"folder": folder, "segments": len(segs), "gb": round(size / 1e9, 1),
+    names = sorted(segs + [os.path.join(paths.recording, r["segment"]) for r in gone.values()], key=os.path.basename)
+    m0, m1 = SEG_RE.search(names[0]), SEG_RE.search(names[-1])
+    out = {"folder": folder, "segments": len(names), "removed": len(gone), "gb": round(size / 1e9, 1),
            "start": ts(*m0.groups()) if m0 else None, "end": (ts(*m1.groups()) + 60) if m1 else None,
            "clips": len(paths.clip_files()), "clips_dir": paths.clips, "compressed": nz, "layout": paths.layout}
     if nz and zdisk:   # what the compressed segments would take raw, for the ratio shown next to the size on disk
@@ -1973,7 +1981,7 @@ def night_summary(folder):
     try:   # image size, raw format, number of frames and recorded duration (frames / fps)
         fb = int(j["frame_bytes"])
         fps = float(str(j.get("resulting_frame_rate") or 25).split()[0]) or 25.0
-        frames = (raw + zraw) // fb
+        frames = (raw + zraw) // fb + sum(int(r.get("frames") or 0) for r in gone.values())
         out.update(w=int(j["width"]), h=int(j["height"]), fmt=j.get("pixel_format", "Mono8"), frames=frames,
                    hours=round(frames / fps / 3600, 3))
     except (TypeError, KeyError, ValueError, ZeroDivisionError):
