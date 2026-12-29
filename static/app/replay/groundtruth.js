@@ -535,7 +535,7 @@ export function init() {
   (() => {   // image: click = point of the armed end; drag a handle = move a point
     const c = $('#r_img'); let drag = null, moved = false, line = null, finger = false;
     c.addEventListener('pointerdown', ev => { finger = ev.pointerType === 'touch'; });   // (said before the press the browser makes of a tap)
-    // one finger across the image: to the right the next meteor, to the left the one before. Quick, long enough and
+    // one finger across the image: to the left the next meteor (as a page is turned), to the right the one before. Quick, long enough and
     // mostly sideways (up and down the page scrolls); not while a point of an object waits for its place
     let swipe = null;
     c.addEventListener('touchstart', e => { swipe = e.touches.length === 1 ? {x: e.touches[0].clientX, y: e.touches[0].clientY, t: performance.now()} : null; }, {passive: true});
@@ -544,7 +544,7 @@ export function init() {
       const s = swipe; swipe = null; if (!s || e.touches.length || GT.arm) return;
       const t = e.changedTouches[0], dx = t.clientX - s.x, dy = t.clientY - s.y;
       if (performance.now() - s.t > 1000 || Math.abs(dx) < 50 || Math.abs(dx) < 2 * Math.abs(dy)) return;
-      const b = $(dx > 0 ? '#r_nextm' : '#r_prevm'); if (b && !b.disabled) b.click();
+      const b = $(dx < 0 ? '#r_nextm' : '#r_prevm'); if (b && !b.disabled) b.click();
     }, {passive: true});
     // in pixels of the image (the canvas may hold more: a small image is drawn larger, draw.js); k: of the image per pixel of the screen
     const IW = () => R.meta ? R.meta.w : c.width, IH = () => R.meta ? R.meta.h : c.height;
