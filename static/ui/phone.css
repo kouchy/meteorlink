@@ -130,8 +130,9 @@
   #tab-replay:not(:has(#r_pvBox.folded)) #r_listBox { max-height: max(12rem, calc(100dvh - 62.5vw - 16rem)); }
   #r_list { display: table; }   /* (a table again: as a block it scrolled by itself, and its titles left with the rows) */
   #tab-replay #r_list th { background: linear-gradient(var(--surface-pop), var(--surface-pop)), var(--page); }   /* (never see-through: the rows pass under it) */
-  #r_list td { padding: var(--sp-2); }
-  #r_list .gotoviz { height: var(--ctl-h-sm); padding: 0 var(--sp-3); font-size: var(--fs-sm); }
+  /* (compact rows: the button of the last column, which every row holds, gave each its height) */
+  #r_list td { padding: var(--sp-1) var(--sp-2); }
+  #r_list .gotoviz { height: 1.7rem; min-height: 0 !important; padding: 0 var(--sp-2); font-size: var(--fs-sm); }
   /* the playback bar placed in the head of the preview (dragged there on a wide screen): a line of its own, which
      wraps, instead of leaving the frame on the right */
   #r_transport.top { flex: 1 1 100%; min-width: 0; margin-left: 0; }

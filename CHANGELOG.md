@@ -8,6 +8,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **Viewer: a strip of the whole night under a zoomed timeline.** It shows the meteors of the night, the playhead
+  and a frame around the part the timeline shows: drag the frame, with the mouse or a finger, to move along the
+  night without changing the zoom nor the playhead; a click on the strip goes there.
 - **Monitor: Buffer left.** A night that keeps the meteors only and does not reach its end (stopped by hand, a
   driver that failed, the machine shut down) keeps what is left of its buffer. Monitor now lists these nights, the
   one shown and the last 20 of before, each with **Remove what is left**: the keeper writes the last events, then
@@ -186,6 +189,10 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- **Viewer on a phone: the rows of the list of objects are lower**, so that more of them fit on the screen; the list
+  is titled *Objects list*.
+- **Logs: the states of the services shown are in a menu, Show**, as the lists of the Viewer, in place of a row of
+  boxes above the table.
 - **Logs on a phone: the table of the services and the log scroll sideways.** The services were shown as cards and
   the lines of a log were folded to the width of the screen, which made both hard to read. The table stays a table
   and a log keeps its lines; each one scrolls in its own frame.

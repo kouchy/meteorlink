@@ -1,4 +1,4 @@
-import {$, api, esc, fmtDur} from './base/core.js';
+import {$, api, esc, fmtDur, placePop} from './base/core.js';
 import {every} from './base/refresh.js';
 import {pvOf} from './availability.js';
 import {MON} from './monitor/status.js';
@@ -73,7 +73,7 @@ function drawUnits() {
   const box = $('#logUnitsShow'), sig = states.map(s => s + '/' + lvl.get(s)).join('|');
   if (sig !== UNITS.boxes) {
     const at = document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.state : null;
-    box.innerHTML = '<span class="note">Show</span>' + states.map(s =>
+    box.innerHTML = '<b>Services listed</b>' + states.map(s =>
       `<label class="cb" title="Show the services in this state"><input type="checkbox" data-state="${esc(s)}"><span class="lvl ${lvl.get(s) || ''}">${esc(s)}</span> <span class="note" data-n></span></label>`).join('');
     UNITS.boxes = sig;
     if (at != null) [...box.querySelectorAll('input')].find(i => i.dataset.state === at)?.focus();
@@ -89,7 +89,7 @@ function drawUnits() {
     `<tr class="${u.journal ? 'unitrow' : ''}${$('#logWhich').value === 'unit' && LOG.unit === u.unit ? ' sel' : ''}" ${u.journal ? `data-unit="${esc(u.unit)}" title="Click: the journal of this service"` : 'title="Its journal is not shown here: read it on the machine (journalctl)"'}><td>${esc(u.what || '')}</td><td class="lvl ${u.level}">${esc(u.active)} (${esc(u.sub)})${u.result && u.result !== 'success' ? ' · ' + esc(u.result) : ''}${u.restarts ? ` · restarted ${u.restarts}×` : ''}</td>` +
     `<td class="n">${u.since ? fmtDur(Date.now() / 1000 - u.since) : '—'}</td><td class="n">${fmtCpu(u.cpu)}</td><td class="n">${fmtMem(u.mem)}</td><td>${esc(u.enabled || '—')}</td>` +
     `<td class="mono" title="journalctl ${u.user ? '--user ' : ''}-u '${esc(u.unit)}'">${esc(u.unit)}</td></tr>`).join('') ||
-    `<tr><td colspan="${COLS.length}" class="note">${all.length ? 'No service is in a state ticked above' : 'No service'}</td></tr>`;
+    `<tr><td colspan="${COLS.length}" class="note">${all.length ? 'No service is in a state ticked in Show' : 'No service'}</td></tr>`;
 }
 
 export async function loadUnits() {
@@ -132,6 +132,12 @@ export function init() {
     UNITS.order = null;
     drawUnits();
   };
+  // the states shown: a bubble under "Show", as the ones of the Viewer (closed by a click elsewhere, or Esc)
+  const showPop = open => { const p = $('#logUnitsShow'), b = $('#logUnitsShowBtn'); p.hidden = !open; b.classList.toggle('primary', open); if (open) placePop(p, b); };
+  $('#logUnitsShowBtn').onclick = e => { e.stopPropagation(); showPop($('#logUnitsShow').hidden); };
+  document.addEventListener('click', e => { if (!$('#logUnitsShow').hidden && !e.target.closest('#logUnitsShowW')) showPop(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#logUnitsShow').hidden) showPop(false); });
+  ['resize', 'scroll'].forEach(ev => window.addEventListener(ev, () => placePop($('#logUnitsShow'), $('#logUnitsShowBtn')), {passive: true}));   // (it follows its button)
   $('#logUnitsShow').addEventListener('change', e => {   // a state ticked or not: its services shown or not
     const s = e.target.dataset.state; if (s == null) return;
     e.target.checked ? UNITS.hide.delete(s) : UNITS.hide.add(s);

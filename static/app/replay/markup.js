@@ -125,6 +125,7 @@ const HTML = `
     <button class="btn" type="button" id="r_wheel" title="Zoom of the timeline with the mouse wheel: on / off (off: the wheel scrolls the page as usual; the ↑ ↓ keys still zoom, with Shift after a click on a row of the list)">Wheel zoom: on</button>
   </div>
   <canvas id="r_tl" style="width:100%; height:84px; display:block; margin-top:6px; cursor:pointer; border:1px solid var(--line); border-radius:4px"></canvas>
+  <canvas id="r_map" hidden title="The whole night, with the part the timeline shows: drag it to move along the night, or click where to go"></canvas>
   <div class="note" id="r_legend" style="display:flex; flex-wrap:wrap; gap:4px 16px; margin-top:4px">
     <span class="lg-night"><span style="display:inline-block;width:14px;height:9px;background:var(--c-fmdt-meteor);vertical-align:middle"></span> <span id="r_lgNight">meteor detected by FMDT during the night</span></span>
     <span class="lg-live"><span style="display:inline-block;width:12px;height:7px;border:1.5px solid var(--c-fmdt-meteor);vertical-align:middle"></span> meteor detected, approximate (only its clip is known yet)</span>
@@ -167,7 +168,7 @@ const HTML = `
         <div class="ol-head">
           <span class="gt-grip" title="Drag this panel to the left or the right of the preview (or back under the timeline); with two panels at the same side, drop it in the upper or the lower half to put it above or below the other. The bars between the panels resize them.">⠿</span>
           <button class="btn foldbtn" type="button" data-fold="ol" aria-expanded="true" title="Fold the list to one line, or unfold it">▾</button>
-          <b>Objects on this timeline</b>
+          <b>Objects list</b>
           <span class="setw"><button class="btn" type="button" id="ol_showBtn" title="Which kinds of objects are listed">Show ▾</button>
             <div id="ol_showPop" class="pop" hidden style="right:auto; left:0"><b>Objects listed</b><div id="r_filt" class="filt"></div></div></span>
           <span class="setw"><button class="btn" type="button" id="ol_colsBtn" title="Which columns are shown (one choice for the panel under the timeline, another one for the panel at a side)">Columns ▾</button>

@@ -57,7 +57,7 @@ Lower on the page, **Instrument and context** gives the sensor, the optics, the 
 
 The [viewer](../viewer.md) plays the night in your browser. It is the viewer of MeteorLink Campaign, with the labels
 read only. In the picture, the meteor *G1* is drawn over the image, from its first point to its last, and in green on the
-timeline under it; the vertical line is the frame shown. Lower on the page, **Objects on this timeline** lists every
+timeline under it; the vertical line is the frame shown. Lower on the page, **Objects list** lists every
 object: a click on one goes to it.
 
 | Key | What it does |

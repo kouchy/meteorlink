@@ -30,7 +30,8 @@ const KEYS = [
     ['n / p', 'next / previous meteor'], ['b', 'begin: back to the first frame'], ['l', 'back to live (recorded night: last frame)']]],
   ['Timeline', [['↑ / ↓', 'zoom in / out (after a click in the list: row above / below)'], ['Shift + ↑ / ↓', 'zoom, always'],
     ['d / double-click', 'the whole timeline', 'km'], ['wheel', 'zoom at the pointer, unless “Wheel zoom” is off', 'm'],
-    ['left\u00a0click', 'go to this frame; on a marker: select the object', 'm'], ['left\u00a0click + drag', 'hold the button and move: travel along the night', 'm']]],
+    ['left\u00a0click', 'go to this frame; on a marker: select the object', 'm'], ['left\u00a0click + drag', 'hold the button and move: travel along the night', 'm'],
+    ['drag\u00a0the\u00a0strip', 'under a zoomed timeline: move the part shown along the night', 'm']]],
   ['Objects and ground truth', [['u', 'next FMDT meteor to review (without a verdict)'], ['Shift + u', 'previous one to review'], ['1 … 6', 'class of the selected object (meteor, false positive, plane, satellite, star, other)'], ['a', 'add an object at this frame'],
     ['left\u00a0click', 'on an object of the image: select it; while aiming (s, e, k): place the point or pick the track', 'm'],
     ['[ / ]', 'first / last frame of the selected label = this frame'], ['s / e', 'place the start / end point in the image'],
@@ -322,8 +323,9 @@ function rShow(f) {   // a frame that came: drawn, with its facts
   // to hold the one the request named. Only when that one is still the state of the page: two states that both
   // hold a third may number their new frames differently.
   if (meta.total && meta.total > I.total && (!meta.gen || f.gen === I.gen)) {
+    const was = I.total;
     I.total = meta.total; if (meta.gen) I.gen = meta.gen;
-    if (R.follow) R.v1 = Math.max(R.v1, I.total);
+    if (R.v1 >= was - 1) R.v1 = Math.max(R.v1, I.total);   // (as load.js: a part shown that reached the end follows it, one moved elsewhere stays)
   }
   rDrawImage(); rDrawTimeline();
   const here = [...rDetected(), ...rExpected()].filter(t => R.g >= t.gbeg && R.g <= t.gend).map(t => { const e = gtOf(t); return e ? `${e.class} ${gtName(e)} (FMDT ${t.type} #${t.tid})` : `${t.type} #${t.tid}`; })
@@ -642,5 +644,8 @@ export function init() {
   cp.addEventListener('change', () => { store('r_pack', cp.value); });
   // another speed while playing: it goes on from the frame shown (the clock of the playback starts again there)
   $('#r_speed').addEventListener('change', () => { if (R.playing) { R.t0 = performance.now(); R.g0 = R.g; } });
-  $('#r_live').onclick = () => { rPause(); R.follow = true; $('#r_live').className = 'btn danger'; R.v1 = Math.max(R.v1, rTotal()); rFetch(-1); };
+  $('#r_live').onclick = () => { rPause(); R.follow = true; $('#r_live').className = 'btn danger';
+    // (the part shown goes to the end of the night with the zoom it has)
+    if (R.v1 < rTotal() - 1) { const s = R.v1 - R.v0; R.v1 = rTotal(); R.v0 = Math.max(0, R.v1 - s); }
+    rFetch(-1); };
 }

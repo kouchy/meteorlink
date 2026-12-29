@@ -49,6 +49,7 @@ The five keys to know first:
 | wheel | zoom at the pointer, unless **Wheel zoom** is off (then the wheel scrolls the page) |
 | left click | go to this frame; on a marker: select the object |
 | left click + drag | travel along the night |
+| drag the frame of the strip under a zoomed timeline | move the part shown along the night (a click on the strip: go there) |
 
 ### Objects and ground truth
 
@@ -144,6 +145,7 @@ MeteorLink Campaign on a screen under 700 px wide (a phone):
 | one finger on the timeline of the Viewer | go to this frame, travel along the night |
 | two fingers on the timeline, spread or pinched | zoom in / out, unless **Wheel zoom** is off |
 | two quick taps on the timeline | the whole timeline |
+| one finger on the strip under a zoomed timeline | move the part shown along the night |
 | a tap on the line above the Start button | the whole line (what the start will do, cut to two lines); another tap cuts it again |
 
 The Viewer has its own layout on a phone. Held upright, the image stays at the top of the screen with the playback

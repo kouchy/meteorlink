@@ -18,7 +18,7 @@ Campaign, and the page of a session in MeteorLink Catalog.
 2. Press ++space++ to play. ++arrow-left++ and ++arrow-right++ move one frame at a time.
 3. Slow it down with **Speed**, down to ×0.25.
 
-The list **Objects on this timeline** holds every meteor: click a line to go to it. **Show ▾** chooses the kinds of
+**Objects list** holds every meteor: click a line to go to it. **Show ▾** chooses the kinds of
 objects listed, **Columns ▾** the columns.
 
 !!! tip "The keys do nothing?"
@@ -42,6 +42,7 @@ image, with three buttons beside its title:
 |---|---|
 | go to a moment | click, or drag along the night |
 | zoom | the wheel, or ++arrow-up++ / ++arrow-down++ |
+| move along a zoomed timeline | drag the frame of the strip under it, which shows the whole night; a click on the strip goes there. The playhead stays where it is |
 | see the whole night again | double-click, or ++d++ |
 
 It has two lanes. The legend under the timeline gives the colours.

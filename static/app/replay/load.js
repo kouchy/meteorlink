@@ -46,7 +46,7 @@ export async function rLoadInfo(reset) {
     Object.assign(I, m);
   }
   if (I.moved && !reset) gtRenumbered();
-  const grew = R.info && I.total > R.info.total;
+  const was = R.info ? R.info.total : 0;   // (where the night ended for the page until now)
   R.info = I;
   // the list is rebuilt from the server (every 5 s during a night): the FMDT track being selected is a NEW object now,
   // find it again by its name (launch, run, track id), else it would look unselected after a few seconds
@@ -56,8 +56,10 @@ export async function rLoadInfo(reset) {
   }
   if (reset) {
     R.v0 = 0; R.v1 = Math.max(1, I.total); R.follow = !!I.live; R.g = I.live ? I.total - 1 : 0;
-  } else if (R.v1 >= (grew ? R.info.total : I.total) - 1 || R.follow) {
-    R.v1 = Math.max(R.v1, I.total);   // keep the newest frames in view
+  } else if (R.v1 >= was - 1) {
+    // keep the newest frames in view, when the part shown reached the end of the night: one moved elsewhere (the
+    // strip under the timeline) stays where it is, the night followed or not
+    R.v1 = Math.max(R.v1, I.total);
   }
   $('#r_live').style.display = I.live ? '' : 'none';
   $('#r_periodL').style.display = '';   // live (the newest frame) or playback (a frame every that long): overlays.js rPeriod

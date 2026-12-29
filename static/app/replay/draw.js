@@ -143,7 +143,34 @@ function rDrawTimelineNow() {
   }
   up.timelineOver(x, X, h);
   x.fillStyle = PAL.playhead; x.fillRect(X(R.g) - 1, 0, 2, h);   // playhead
+  rDrawMap(I, DM, TG);
   if (span < I.total && h >= US(60)) { x.fillStyle = PAL.tlText; x.font = US(10) + 'px sans-serif'; const zt = `zoom ${fmtDur(rSecs(Math.max(0, Math.round(R.v0)), Math.min(I.total - 1, Math.round(R.v1))))} · double-click or d: all`; x.fillText(zt, w - x.measureText(zt).width - 8, US(11)); }
+}
+// Under a timeline that is zoomed: the whole night on a thin strip (the meteors FMDT found above, the labels below,
+// the playhead), and a frame around the part the timeline shows, which is dragged to move along the night
+// (navigate.js). Hidden while the timeline shows everything.
+export const MAP_MIN = 12;   // the frame is never narrower than that (px): it must be caught with a finger
+export function mapWin(w, total) {   // [left, width] of the frame on a strip w wide
+  const ww = Math.max(MAP_MIN, (R.v1 - R.v0) / total * w);
+  return [Math.max(0, Math.min(w - ww, R.v0 / total * w - (ww - (R.v1 - R.v0) / total * w) / 2)), ww];
+}
+function rDrawMap(I, DM, TG) {
+  const c = $('#r_map'); if (!c) return;
+  const total = Math.max(1, I.total), zoomed = R.v1 - R.v0 < total - 0.5;
+  if (c.hidden === zoomed) c.hidden = !zoomed;
+  if (!zoomed) return;
+  const dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+  if (w < 40 || h < 6) return;
+  c.width = w * dpr; c.height = h * dpr;
+  const x = c.getContext('2d'); x.scale(dpr, dpr);
+  x.fillStyle = PAL.bandA; x.fillRect(0, 0, w, h);
+  const X = g => g / total * w, half = Math.floor(h / 2);
+  x.fillStyle = FKC.meteor; DM.forEach(t => x.fillRect(X(t.gbeg), 1, Math.max(1.5, X(t.gend + 1) - X(t.gbeg)), half - 1));
+  TG.forEach(e => { x.fillStyle = GTC[e.class] || GTC.plane; x.fillRect(X(e.gbeg), half, Math.max(1.5, X(e.gend + 1) - X(e.gbeg)), h - half - 1); });
+  x.fillStyle = PAL.playhead; x.fillRect(X(R.g) - 0.75, 0, 1.5, h);
+  const [x0, ww] = mapWin(w, total);
+  x.fillStyle = 'rgba(128, 160, 255, .22)'; x.fillRect(x0, 0, ww, h);
+  x.strokeStyle = PAL.select; x.lineWidth = 1.5; x.strokeRect(x0 + 0.75, 0.75, ww - 1.5, h - 1.5);
 }
 // In place of a frame whose images were not kept (R.gone: its number): a picture that says so, of the size of the
 // images of the night, so that nobody takes the image of before for this frame.

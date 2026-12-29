@@ -2,7 +2,7 @@ import {$, api, OV, setDis, sleep, ST} from '../base/core.js';
 import {up} from '../base/hooks.js';
 import {every} from '../base/refresh.js';
 import {store} from '../base/theme.js';
-import {rDrawImage, rDrawTimeline, rOthers, tlGeo} from './draw.js';
+import {mapWin, rDrawImage, rDrawTimeline, rOthers, tlGeo} from './draw.js';
 import {
   GT, gtAdd, gtArm, gtBar, gtDelete, gtEntries, gtHas, gtLabelTrack, gtLoad, gtOf, gtReviewNext, gtSame, gtSave,
   gtSelect, gtSelectTrack, gtSetFrame, gtStep, gtToggleLink, rActions, rLoadSources, rRows, rSelect, rSrcValue,
@@ -201,6 +201,26 @@ export function init() {
         (hl ? ` · before frame ${hl[0]}: ` + (hl[1] >= 0.05 ? `nothing recorded for ${rSpan(hl[1])}` : 'no time missing') + (hl[2] ? ', the recording was started again' : '') : '');
     };
     window.addEventListener('resize', rDrawTimeline);
+    // the strip of the whole night, under a timeline that is zoomed: its frame is dragged (mouse or finger) to move
+    // the part shown; a press outside the frame first brings the part shown there. The playhead does not move.
+    const m = $('#r_map'); let pan = null;
+    // (s: how many frames are shown, the same during a whole drag: a night that grows meanwhile does not change the zoom)
+    const panTo = (v0, s) => { const total = Math.max(1, rTotal()); s = Math.min(total, s); R.v0 = Math.max(0, Math.min(total - s, v0)); R.v1 = R.v0 + s; rDrawTimeline(); };
+    m.addEventListener('pointerdown', e => {
+      if (!R.info || pan || (e.pointerType === 'mouse' && e.button !== 0)) return;   // (one finger at a time)
+      const r = m.getBoundingClientRect(), total = Math.max(1, rTotal()), px = e.clientX - r.left, [x0, ww] = mapWin(r.width, total), s = R.v1 - R.v0;
+      panTo(px < x0 || px > x0 + ww ? px / r.width * total - s / 2 : R.v0, s);   // (outside the frame: there first; always inside the night)
+      pan = {id: e.pointerId, x: e.clientX, v0: R.v0, s, k: total / r.width}; m.classList.add('on'); e.preventDefault();
+      if (e.pointerType === 'touch') e.stopPropagation();   // (no bubble of explanation after a long press: this is a drag)
+      try { m.setPointerCapture(e.pointerId); } catch (_) { /* (the pointer is gone already) */ }
+    });
+    const panEnd = e => { if (!pan || e.pointerId !== pan.id) return; pan = null; m.classList.remove('on'); };
+    m.addEventListener('pointermove', e => {
+      if (!pan || e.pointerId !== pan.id) return;
+      if (e.pointerType === 'mouse' && !(e.buttons & 1)) return panEnd(e);   // (the button was let go where no event told it)
+      panTo(pan.v0 + (e.clientX - pan.x) * pan.k, pan.s);
+    });
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev => m.addEventListener(ev, panEnd));
   })();
   $('#r_wheel').onclick = () => { store('r_wheel', rWheelOn() ? '0' : '1'); rWheelShow(); rDrawTimeline(); };
   rWheelShow();

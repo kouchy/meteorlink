@@ -373,6 +373,10 @@ button.btn.primary.kflash { background: var(--accent); border-color: var(--accen
    whole page, where the browser cannot put an element in full screen. */
 #r_imgBox.fspage { position: fixed !important; inset: 0; z-index: 900; width: 100vw !important; height: 100dvh !important; max-width: none !important;
   border: 0 !important; border-radius: 0 !important; resize: none; }
+/* the strip of the whole night under a zoomed timeline (draw.js): its frame is dragged */
+#r_map { display: block; width: 100%; height: 18px; margin-top: 3px; border: 1px solid var(--line); border-radius: 4px; cursor: grab; touch-action: none; }
+#r_map.on { cursor: grabbing; }
+#r_map[hidden], #tl_bar.notl #r_map { display: none !important; }
 #r_fsBar { position: absolute; left: 0; right: 7.4rem; bottom: 0;   /* (at its right: the buttons that hide it and leave) */
   z-index: 2; display: flex; flex-wrap: nowrap; align-items: center; gap: var(--sp-2);
   margin: 0; padding: 3px var(--sp-2); background: rgba(0, 0, 0, .66); border-radius: 0 var(--r-md) 0 0; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
