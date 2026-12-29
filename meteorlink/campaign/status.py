@@ -856,6 +856,30 @@ def camera_status(now, night, procs, state, fl, disks, internal, many, alert):
     return b
 
 
+def keeper_alerts(b, running, paused_fmdt, alert):
+    """The alerts of FMDT stopped on purpose and of what a night that keeps the meteors only removed without analysis.
+    b: the block of the camera (its "_plan", "_run", "disk", "_keep", "keeper"); alert(level, text, key=)."""
+    kr0 = b["_run"].get("keeper") if isinstance(b["_run"].get("keeper"), dict) else {}
+    removes = bool(running and keepmode.by_start(b["_plan"]) and kr0.get("pid") and kr0.get("mode") == "meteors")
+    if paused_fmdt and removes:
+        # Meteors only: what FMDT has not looked at is never removed while it is stopped on purpose, so the disk fills
+        # at the rate of the camera (the hours left shown for the disk count on the images being removed)
+        rate, free = b["disk"].get("rate_gb_h"), b["disk"].get("free_gb")
+        left = " (about %s left at this rate)" % fmt_left(max(0.0, free - b["_keep"]) / rate) if rate and free is not None else ""
+        alert("warn", "FMDT stopped from the dashboard: no detection, and in Meteors only NOTHING recorded meanwhile is removed: the disk "
+              "fills at the rate of the camera%s; Start FMDT in Monitor (those images then get a second look of FMDT)" % left, key="fmdt-paused")
+    elif paused_fmdt:
+        alert("warn", "FMDT stopped from the dashboard: no detection (the raw recording goes on); Start FMDT in Monitor",
+              key="fmdt-paused")
+    ks = (b.get("keeper") or {}).get("state") if isinstance(b.get("keeper"), dict) else None
+    if removes and isinstance(ks, dict) and ks.get("pid") == kr0.get("pid") and type(ks.get("unanalysed")) is int and ks["unanalysed"] > 0:
+        fps = ks.get("fps") if type(ks.get("fps")) in (int, float) and ks["fps"] > 0 else None
+        alert("error", "Meteors only: %s REMOVED WITHOUT ANALYSIS: FMDT did not look at them, and no second look of FMDT read "
+              "them before they left the buffer" % (("%d s of images" % round(ks["unanalysed"] / fps) if ks["unanalysed"] < 60 * fps else "%s of images" % fmt_left(ks["unanalysed"] / fps / 3600.0))
+                 if fps else "%d images" % ks["unanalysed"]),
+              key="keep-unanalysed")
+
+
 def camera_alerts(now, b, many, alert0):
     """The alerts of the night of one camera; with several cameras shown, each says its camera, and its key the runner
     (a failure of a night keeps its key: its id names the runner already)."""
@@ -877,25 +901,7 @@ def camera_alerts(now, b, many, alert0):
     if "fmdt" in b:
         b["fmdt"].update(paused=paused_fmdt, state=fstate, enabled=night.get("fmdt_enabled"), why_off=night.get("fmdt_why_off"),
                          error=night.get("fmdt_error"), preset=night.get("fmdt_preset"))
-    kr0 = b["_run"].get("keeper") if isinstance(b["_run"].get("keeper"), dict) else {}
-    removes = bool(running and keepmode.by_start(b["_plan"]) and kr0.get("pid") and kr0.get("mode") == "meteors")
-    if paused_fmdt and removes:
-        # Meteors only: what FMDT has not looked at is never removed while it is stopped on purpose, so the disk fills
-        # at the rate of the camera (the hours left shown for the disk count on the images being removed)
-        rate, free = disk.get("rate_gb_h"), disk.get("free_gb")
-        left = " (about %s left at this rate)" % fmt_left(max(0.0, free - b["_keep"]) / rate) if rate and free is not None else ""
-        alert("warn", "FMDT stopped from the dashboard: no detection, and in Meteors only NOTHING recorded meanwhile is removed: the disk "
-              "fills at the rate of the camera%s; Start FMDT in Monitor (those images then get a second look of FMDT)" % left, key="fmdt-paused")
-    elif paused_fmdt:
-        alert("warn", "FMDT stopped from the dashboard: no detection (the raw recording goes on); Start FMDT in Monitor",
-              key="fmdt-paused")
-    ks = (b.get("keeper") or {}).get("state") if isinstance(b.get("keeper"), dict) else None
-    if removes and isinstance(ks, dict) and ks.get("pid") == kr0.get("pid") and type(ks.get("unanalysed")) is int and ks["unanalysed"] > 0:
-        fps = ks.get("fps") if type(ks.get("fps")) in (int, float) and ks["fps"] > 0 else None
-        alert("error", "Meteors only: %s REMOVED WITHOUT ANALYSIS: FMDT did not look at them, and no second look of FMDT read "
-              "them before they left the buffer" % (("%d s of images" % round(ks["unanalysed"] / fps) if ks["unanalysed"] < 60 * fps else "%s of images" % fmt_left(ks["unanalysed"] / fps / 3600.0))
-                 if fps else "%d images" % ks["unanalysed"]),
-              key="keep-unanalysed")
+    keeper_alerts(b, running, paused_fmdt, alert)
     if running and fstate == "given_up":
         eid = night.get("fmdt_error_id") or "fmdt-given-up"
         alert("warn" if eid in acked else "error", night.get("fmdt_error") or "FMDT given up", key="night-failed|" + eid)
