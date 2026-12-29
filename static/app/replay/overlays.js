@@ -6,7 +6,7 @@ import {rMeteorNav} from './navigate.js';
 import {R, rDetected, rExpected, rFps, rGone, rHolesIn, rQuery, rReadOnly, rSecs, rSpan, rTotal, utcStr} from './source.js';
 
 // what is drawn over the image: kept from one visit to the next
-export function ovHide(v) { OV.hide = v; const b = $('#r_ovhide'); b.textContent = v ? 'Show (h)' : 'Hide (h)'; b.classList.toggle('primary', v); rDrawImage(); }
+export function ovHide(v) { OV.hide = v; const b = $('#r_ovhide'); b.firstChild.textContent = v ? 'Show' : 'Hide'; /* (its key is in a span of its own: not shown on a phone) */ b.classList.toggle('primary', v); rDrawImage(); }
 export function rFitCanvas() {   // the image fills its frame, whatever the size of the frame, and keeps its proportions
   const b = $('#r_imgBox'), c = $('#r_img'), ar = c.width / c.height; if (!b.clientWidth || !ar) return;
   const w = Math.floor(Math.min(b.clientWidth, b.clientHeight * ar));

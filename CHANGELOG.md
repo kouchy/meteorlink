@@ -202,6 +202,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- **Viewer on a phone: the block of the image says Preview** at its top left, as the other blocks say their name,
+  folded or not. The button that hides the drawings says *Hide* there, without its key.
 - **Viewer under a finger: a tap on the image plays or pauses outside the full screen too**, and the tab has an
   introduction of its own on a phone (the gestures instead of the keys). The button that shows the tools of the full
   screen is named **toolbar**.

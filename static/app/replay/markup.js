@@ -71,7 +71,7 @@ const HTML = `
           </div>
         </div>
       </span>
-      <button class="btn rnav" type="button" id="r_ovhide" title="Hide / show every drawing (key h)">Hide (h)</button>
+      <button class="btn rnav" type="button" id="r_ovhide" title="Hide / show every drawing (key h)">Hide<span class="keyhint"> (h)</span></button>
     </span>
     <div id="r_srcbar" class="srcbar">Source: —</div>
   </div>

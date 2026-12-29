@@ -51,6 +51,7 @@
   main { padding: var(--sp-2) var(--sp-1) var(--sp-2); }
   section.tab { padding: var(--sp-2); border-radius: var(--r-md); }
   .intro { font-size: var(--fs-sm); }
+  .keyhint { display: none; }   /* (the key of a button: no keyboard here) */
   .intro .by-mouse { display: none; }   /* (the keys and the wheel: of no use here) */
   .intro .by-touch { display: inline; }
 
@@ -270,7 +271,6 @@
   #gt_bar .gtmore { margin-top: var(--sp-1); }
   /* a block folded to one line (static/app/replay/panels.js): its button and its title */
   main .btn.foldbtn, #gt_bar .gt-head .foldbtn, #ol_bar .ol-head .foldbtn, #tl_bar .tl-head .foldbtn { display: inline-flex !important; order: -1; flex: none; width: var(--ctl-h-sm); height: var(--ctl-h-sm); padding: 0; justify-content: center; font-size: var(--fs-lg); }
-  #r_pvBox:not(.folded) .pvtitle { display: none; }
   #r_pvBox.folded > :not(.pvhead), #r_pvBox.folded .pvhead > :not(.pvtitle):not(.foldbtn),
   #gt_bar.folded > :not(.gt-head), #gt_bar.folded .gt-head > :not(b):not(.foldbtn),
   #tl_bar.folded:not(.notl) > :not(.tl-head):not(#r_info.err), #tl_bar.folded .tl-head > :not(b):not(.foldbtn),
@@ -286,7 +286,7 @@
   #tl_bar:not(.notl):not([data-det="1"]) :is(#r_legend, #r_info:not(.err)) { display: none !important; }   /* (the details: asked for, on a phone) */
   #tab-replay #r_view:has(#r_pvBox.folded) { position: static; }   /* (it scrolls with the page; the colour of the preview stays) */
   #r_pvBox.folded .pvhead, #gt_bar.folded .gt-head, #ol_bar.folded .ol-head, #tl_bar.folded .tl-head { min-height: var(--ctl-h-sm); align-items: center; gap: var(--sp-2); overflow: visible; }
-  #r_pvBox.folded .pvtitle { margin: 0; color: var(--text-strong); font-size: var(--fs-md); letter-spacing: 0; text-transform: none; }
+  #r_pvBox .pvtitle { margin: 0 var(--sp-1) 0 0; color: var(--text-strong); font-size: var(--fs-md); letter-spacing: 0; text-transform: none; }
   main .btn.foldbtn { background: transparent; border-color: transparent; }
   /* what is said of the image shown goes with the preview */
   #r_info { margin-bottom: var(--sp-2); }
@@ -310,6 +310,7 @@
   #tab-replay.active { display: grid; grid-template-columns: minmax(0, 58fr) minmax(0, 42fr); column-gap: var(--sp-2); align-items: start; padding: var(--sp-1); }
   #tab-replay.active > * { grid-column: 2; min-width: 0; }
   #r_view { --one-column: 1; }   /* (read by the page, whatever the tab shown: static/app/replay/panels.js) */
+  .keyhint { display: none; }   /* (the key of a button: no keyboard here) */
   .intro .by-mouse { display: none; }
   .intro .by-touch { display: inline; }
   #tab-replay.active > #r_view { grid-column: 1; grid-row: 1 / span 40; position: sticky; top: 0; z-index: 4;
@@ -376,7 +377,6 @@
   #gt_bar .gtmore { margin-top: var(--sp-1); }
   /* a block folded to one line (static/app/replay/panels.js): its button and its title */
   main .btn.foldbtn, #gt_bar .gt-head .foldbtn, #ol_bar .ol-head .foldbtn, #tl_bar .tl-head .foldbtn { display: inline-flex !important; order: -1; flex: none; width: var(--ctl-h-sm); height: var(--ctl-h-sm); padding: 0; justify-content: center; font-size: var(--fs-lg); }
-  #r_pvBox:not(.folded) .pvtitle { display: none; }
   #r_pvBox.folded > :not(.pvhead), #r_pvBox.folded .pvhead > :not(.pvtitle):not(.foldbtn),
   #gt_bar.folded > :not(.gt-head), #gt_bar.folded .gt-head > :not(b):not(.foldbtn),
   #tl_bar.folded:not(.notl) > :not(.tl-head):not(#r_info.err), #tl_bar.folded .tl-head > :not(b):not(.foldbtn),
@@ -392,7 +392,7 @@
   #tl_bar:not(.notl):not([data-det="1"]) :is(#r_legend, #r_info:not(.err)) { display: none !important; }   /* (the details: asked for, on a phone) */
   #tab-replay #r_view:has(#r_pvBox.folded) { position: static; }   /* (it scrolls with the page; the colour of the preview stays) */
   #r_pvBox.folded .pvhead, #gt_bar.folded .gt-head, #ol_bar.folded .ol-head, #tl_bar.folded .tl-head { min-height: var(--ctl-h-sm); align-items: center; gap: var(--sp-2); overflow: visible; }
-  #r_pvBox.folded .pvtitle { margin: 0; color: var(--text-strong); font-size: var(--fs-md); letter-spacing: 0; text-transform: none; }
+  #r_pvBox .pvtitle { margin: 0 var(--sp-1) 0 0; color: var(--text-strong); font-size: var(--fs-md); letter-spacing: 0; text-transform: none; }
   main .btn.foldbtn { background: transparent; border-color: transparent; }
   /* what is said of the image shown goes with the preview */
   #r_info { margin-bottom: var(--sp-2); }
