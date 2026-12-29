@@ -233,8 +233,8 @@ percent of one core since the refresh before (100 %: a core kept busy), the memo
 the files the system keeps in memory. A memory that grows night after night is worth
 [reporting](https://github.com/kouchy/meteorlink/issues).
 
-Above the table, **Show** opens a menu with a box per state (*active (running)*, *active (exited)*,
-*inactive (dead)*, *failed*...), which shows or hides the services in it, with their number; the title of the
+In the top right corner of the section, **Show** opens a menu with a box per state (*active (running)*,
+*active (exited)*, *inactive (dead)*, *failed*...), which shows or hides the services in it, with their number; the title of the
 section says how many are not shown, and still counts
 the failed ones. **Click the head of a column** to sort by it: once one way, once more the other way, a third time
 the order of the list again. Sorted by CPU or memory, the lines stay where they are

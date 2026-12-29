@@ -92,7 +92,11 @@ h3.pathsH .sub { font-size: var(--fs-sm); font-weight: 400; color: var(--text-mu
 #logUnits th .dir { width: 1.2em; text-align: center; font-size: .8em; }
 #logUnits th[aria-sort=ascending] .dir::after { content: '▲'; }   /* (drawn here: the name of the column stays its text alone) */
 #logUnits th[aria-sort=descending] .dir::after { content: '▼'; }
-#logUnitsShowW { display: inline-block; position: relative; margin-bottom: var(--sp-2); }
+/* (Show: in the top right corner of the section, on the line of its title) */
+#logUnitsBox { position: relative; }
+#logUnitsBox[open] > summary { padding-right: 6rem; }
+#logUnitsShowW { display: inline-block; position: absolute; top: var(--sp-2); right: var(--sp-3); }
+#logUnitsShowBtn { height: var(--ctl-h-sm); min-height: 0; padding: 0 var(--sp-3); font-size: var(--fs-sm); }
 #logUnitsShow { gap: var(--sp-2); min-width: 15rem; }
 #logUnitsShow label.cb { font-size: var(--fs-md); gap: var(--sp-2); white-space: nowrap; }
 #logUnitsSortL { display: none; }   /* (the heads sort, on a phone too: the list is not shown) */

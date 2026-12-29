@@ -192,7 +192,7 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 - **Viewer on a phone: the rows of the list of objects are lower**, so that more of them fit on the screen; the list
   is titled *Objects list*.
 - **Logs: the states of the services shown are in a menu, Show**, as the lists of the Viewer, in place of a row of
-  boxes above the table.
+  boxes above the table. Its button is in the top right corner of the section.
 - **Logs on a phone: the table of the services and the log scroll sideways.** The services were shown as cards and
   the lines of a log were folded to the width of the screen, which made both hard to read. The table stays a table
   and a log keeps its lines; each one scrolls in its own frame.
