@@ -346,6 +346,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- **A phone on its side: the bubbles of the header scroll.** Settings and the people of the page were taller than
+  the screen there, and what was below its edge could not be reached.
 - **Viewer: going to another object no more flashes the one being left.** The image still showed the frame being
   left when the selection changed, and was drawn again at once: the object left appeared for an instant in the
   colour of its class, before the new frame came.

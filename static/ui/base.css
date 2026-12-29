@@ -273,6 +273,7 @@ tr.selrow td, tr.selrow:hover td { background: var(--sel-bg); box-shadow: inset 
 }
 @media (max-height: 500px) {   /* a low screen (a phone on its side): no room for two frames, the whole center scrolls */
   #ntfPop { overflow-y: auto !important; }
+  header .pop { max-height: calc(100dvh - var(--pop-top, 5rem) - var(--sp-2)); overflow-y: auto; overscroll-behavior: contain; }   /* (settings, people: they scroll too) */
   #ntfPop > #ntfActive, #ntfPop > #ntfList { flex: none; min-height: 0; max-height: none; overflow: visible; }
 }
 #ntfList .ni { border-bottom-color: var(--border); }
