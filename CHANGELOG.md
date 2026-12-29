@@ -14,7 +14,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 - **The minutes FMDT was away are given to FMDT again.** In a night that has a keeper, the keeper gives
   each long hole FMDT did not look at (it crashed, it was stopped, it could not follow) to a second look of FMDT
   (`tools/catchup.py`): the frames are read again from the segments, converted to 8 bits as the camera driver did,
-  at the lowest priority and one passage at a time, 10 minutes of frames at most each. What it finds is kept as
+  one passage at a time, 10 minutes of frames at most each, only when nothing else wants a processor (the idle
+  class of the scheduler) and on one processor. What it finds is kept as
   what the first look finds, and only then may the images of those segments go. A passage that fails changes
   nothing: the segments stay, as before. At the end of a launch the last turn of the keeper waits for the passages.
   The folder of a camera gets `fmdt/catchup/`, and each run of FMDT an `args.json` (FMDT and its options, as a list).

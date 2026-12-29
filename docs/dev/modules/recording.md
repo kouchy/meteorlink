@@ -465,7 +465,10 @@ after its segment went is counted (`events_wrong`), and what it held is lost.
 
 `catchup.py` is a program of its own too, `python3 tools/catchup.py RUN_FOLDER [--with-parent PID]`. FMDT is sometimes away while a
 night records; the frames it did not look at are still in the segments. One passage gives a list of them to a run of
-FMDT of its own, at the lowest priority, beside the run that follows the camera. **It removes nothing** and writes
+FMDT of its own, beside the run that follows the camera and out of its way: nice 19, the idle class of the scheduler
+(it runs only when nothing else wants a processor) and one processor only, the last one the program may use. On a
+Raspberry Pi 5 a passage at nice 19 alone made the FMDT that follows the camera miss frames; this way it misses none,
+and the passage reads about 13 frames per second there (half the rate of the camera). **It removes nothing** and writes
 only its own folder and the logs of its FMDT. The keeper starts it for the long holes (below). With `--with-parent`
 it stops by itself once it is no more the child of that process.
 
