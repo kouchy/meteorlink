@@ -10,7 +10,7 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 - **Viewer on a phone held on its side: the width of the image is yours, and one column if you like.** A grip
   between the image and the rest is dragged to give the image 30 to 75 % of the width (two taps: the usual width);
-  **1 col** in the bar of the image puts everything in one column, as upright. Both are kept in the browser.
+  a pair of buttons in the bar of the image picks two columns or one, as upright. Both are kept in the browser.
 - **A second look of FMDT, as a program of its own** (`tools/catchup.py`): frames of the segments of a launch are
   given again to a run of FMDT at low priority, converted to 8 bits as the camera driver does, and the folder of
   that run is read as the one of any run. It removes nothing. Nothing starts it yet: the keeper of a night will,

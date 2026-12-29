@@ -241,11 +241,11 @@ export function init() {
   (() => {
     const tab = $('#tab-replay'), grip = $('#r_lsGrip'), cols = $('#r_lsCols');
     const width = v => { if (v == null) tab.style.removeProperty('--ls-w'); else tab.style.setProperty('--ls-w', v + '%'); };
-    const one = (on, init) => { tab.classList.toggle('ls-one', on); cols.textContent = on ? '2 col' : '1 col'; cols.setAttribute('aria-pressed', String(on));
+    const one = (on, init) => { tab.classList.toggle('ls-one', on); cols.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.cols === '1') === on)));
       if (!init) { store('r_ls_one', on ? '1' : '0'); dockLayout(); rFitCanvas(); } };
     const w0 = parseFloat(store('r_ls_w')); if (w0 >= 30 && w0 <= 75) width(w0);
     one(store('r_ls_one') === '1', true);
-    cols.onclick = e => { e.stopPropagation(); one(!tab.classList.contains('ls-one')); };
+    cols.onclick = e => { e.stopPropagation(); const b = e.target.closest('button'); if (b) one(b.dataset.cols === '1'); };
     let drag = null, tap = 0;
     grip.addEventListener('pointerdown', e => { e.preventDefault(); try { grip.setPointerCapture(e.pointerId); } catch (x) {} grip.classList.add('on'); drag = {x: e.clientX, v: null}; });
     grip.addEventListener('pointermove', e => { if (!drag || (drag.v == null && Math.abs(e.clientX - drag.x) < 4)) return;

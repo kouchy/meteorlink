@@ -74,7 +74,7 @@ const HTML = `
       </span>
       <button class="btn rnav" type="button" id="r_ovhide" title="Hide / show every drawing (key h)">Hide<span class="keyhint"> (h)</span></button>
     </span>
-    <button class="btn" type="button" id="r_lsCols" aria-pressed="false" title="One column, as when the phone is upright, or the image beside the rest">1 col</button>
+    <span class="seg" id="r_lsCols" role="group" aria-label="Columns"><button type="button" data-cols="2" aria-pressed="true" aria-label="Two columns" title="The image beside the rest"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg></button><button type="button" data-cols="1" aria-pressed="false" aria-label="One column" title="One column, as when the phone is upright"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/></svg></button></span>
     <div id="r_srcbar" class="srcbar">Source: —</div>
   </div>
   <div id="r_load" class="loadbar" style="display:none"><div class="track"><i></i></div><span></span></div>

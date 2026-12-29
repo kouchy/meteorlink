@@ -422,6 +422,8 @@
   /* one column, chosen with the button of the bar of the image: as when the phone is upright, the image stays at the top
      and the blocks pass under it (a strip is left to them: fold the preview for more) */
   #r_lsCols { display: inline-flex; }
+  #r_lsCols button { padding: 0 var(--sp-2); }
+  #r_lsCols svg { display: block; width: 1.15em; height: 1.15em; }
   #tab-replay.active.ls-one { grid-template-columns: minmax(0, 1fr); }
   #tab-replay.active.ls-one > * { grid-column: 1; }
   #tab-replay.active.ls-one > #r_srcRow { grid-row: 1; }
