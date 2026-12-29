@@ -125,6 +125,29 @@ def main():
         log = open(os.path.join(L.p.acquisition, "night_runner.log"), encoding="utf-8", errors="replace").read()
         check("the log of the night says who asked", "asked from Monitor" in log, log[-300:])
         disks.read_only = real
+
+        # a keeper asked to remove what was left that was refused a segment (the labels changed during its turn):
+        # the images of that segment are still there, so the buffer is not told as removed
+        from meteorlink.recording import keeper
+        ev = os.path.join(base, "journal")
+        os.makedirs(ev)
+        started = {"keeper": "started", "launch": 1, "mode": "meteors", "drain": True, "margin_s": 2, "hole_s": 30, "buffer_s": 60}
+        ended = {"keeper": "ended", "launch": 1, "ok": True, "over": True, "removed": 3, "kept_back": 2}
+
+        def facts(**more):
+            with open(os.path.join(ev, keeper.JOURNAL), "w") as f:
+                f.write(json.dumps(started) + "\n" + json.dumps(dict(ended, **more)) + "\n")
+            return keeper.journal_facts(ev)[:2], keepleft._tried(ev, 1)
+        check("a last turn that removed everything it could: the buffer is removed", facts() == (({1: True}, {1: True}), None), facts())
+        got = facts(refused=1)
+        check("a segment refused to it: its events are written, the buffer is NOT removed", got[0] == ({1: True}, {1: False}), got)
+        check("... and Monitor says why", got[1] == "1 segment(s) still hold their images: see the journal of the keeper", got)
+        got = facts(refused=2, refused_why="the labels of the night changed during the turn")
+        check("... with what the keeper said of it", got[1] == "2 segment(s) still hold their images: the labels of the night changed during the turn", got)
+        got = facts(would_remove=4)
+        check("a last turn stopped before it removed: NOT removed", got == (({1: True}, {1: False}), "it was stopped before it removed everything"), got)
+        check("refused 0 counts as none", facts(refused=0) == (({1: True}, {1: True}), None), facts(refused=0))
+        check("a why wins over the segments refused", facts(refused=2, why="the disk is full")[1] == "the disk is full")
     finally:
         shutil.rmtree(base, ignore_errors=True)
     print("\n%d failed" % len(FAILED) if FAILED else "\nall passed")

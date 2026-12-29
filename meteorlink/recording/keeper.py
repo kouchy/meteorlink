@@ -76,7 +76,7 @@ HOPELESS_S = 120.0      # a launch of which nothing can be done: the program end
 ROOM_LEFT = 256 << 20   # an event is written only when the disk keeps that much free after it
 LOCK_WAIT_S = 120       # with --give-up (the last turn handed over): the lock of the keeper before is waited for that long
 END_MARKS = (b"End of the program", b"Tracks statistics")   # what FMDT prints when it ends by itself (tracks.txt)
-ENDED = ("ok", "over", "why", "frames", "kept_frames", "would_remove", "removed", "kept_back", "missing", "unread", "events_wrong")   # of an "ended" line
+ENDED = ("ok", "over", "why", "frames", "kept_frames", "would_remove", "removed", "kept_back", "refused", "refused_why", "missing", "unread", "events_wrong")   # of an "ended" line
 
 
 def iso(t=None):
@@ -796,7 +796,7 @@ class Keeper:
 
     def _step(self):
         out = {"launch": self.n, "ok": False, "over": False, "events": 0, "segments": len(self.order), "would_remove": 0,
-               "kept_back": 0, "missing": 0, "unread": 0}
+               "kept_back": 0, "refused": 0, "missing": 0, "unread": 0}   # refused: nothing against them, and not removed
         if self.have is None:   # (before the launches are read: it takes time, and what is read must be of one moment)
             self.have = self._known_events()
             if self.have is None:
@@ -971,14 +971,23 @@ class Keeper:
             if not why and self.remove and rec.get("mode") == launches.METEORS and (self.drain if over else self.live) and not self.stopping:
                 if s.refused and time.monotonic() - s.refused[0] < RETRY_S:
                     why.append(s.refused[1])   # (tried again later: each try reads its events again)
+                    out["refused"] += 1
+                    out.setdefault("refused_why", s.refused[1])
                 else:
                     stays = self._take_away(s, need_iv, (labels, labels_problem, held_in))
                     if stays is None:
                         out["removed"] += 1
                         continue
                     s.refused, refused = (time.monotonic(), stays), True
+                    out["refused"] += 1
+                    out.setdefault("refused_why", stays)
                     why.append(stays)
                     self.once("segment %s is not removed: %s" % (s.stem, stays))
+            elif (labels_problem and why == [labels_problem] and over and self.drain and self.remove
+                  and rec.get("mode") == launches.METEORS):
+                # the labels alone hold it back, and they cannot be told now: not "nothing is left to remove"
+                out["refused"] += 1
+                out.setdefault("refused_why", labels_problem)
             verdict = tuple(why)
             out["would_remove" if not why else "kept_back"] += 1
             if verdict != s.said and (not why or over or refused or s.said == ()):
@@ -995,7 +1004,8 @@ class Keeper:
 def journal_facts(ev):
     """What the journal of the keepers of a night says of its launches: (done, drained, own), each by launch number.
     done: its LAST "ended" line says ok, over, nothing missing, nothing unread and no why. drained: that last keeper
-    also removed what was left of the buffer (--mode meteors --drain). own: [margin_s, hole_s, buffer_s] its own
+    also removed what was left of the buffer (--mode meteors --drain), and no segment it had nothing against was
+    refused to it (the labels changed during its turn: its images are still there). own: [margin_s, hole_s, buffer_s] its own
     keepers were started with; of several, what keeps the most: the widest margin and buffer, the SHORTEST hole (a
     longer hole than that keeps its segments whole; a keeper run by hand since, with other values, takes nothing
     away). OSError when the journal cannot be read."""
@@ -1017,7 +1027,10 @@ def journal_facts(ev):
             elif x.get("keeper") == "ended":
                 done[x["launch"]] = bool(x.get("ok") and x.get("over") and not x.get("why") and not x.get("missing")
                                          and not x.get("unread"))
-                drained[x["launch"]] = done[x["launch"]] and bool(cur.get(x["launch"]))
+                # (a segment it could not remove this time still holds its images: what is left is not removed yet)
+                # (nor one it was stopped before removing: would_remove, which a turn that removes brings to 0)
+                drained[x["launch"]] = (done[x["launch"]] and bool(cur.get(x["launch"])) and not x.get("refused")
+                                        and not x.get("would_remove"))
     return done, drained, own
 
 
@@ -1159,9 +1172,9 @@ def main(argv=None):
         """The state file: what this turn found, written when it changed and every 30 s. Never in the way."""
         try:
             now = {x: (len(v) if isinstance(v, (list, tuple)) else v) for x, v in got.items()
-                   if x in ("launch", "ok", "over", "why", "hopeless", "events", "segments", "would_remove", "removed", "kept_back", "missing", "events_wrong",
+                   if x in ("launch", "ok", "over", "why", "hopeless", "events", "segments", "would_remove", "removed", "kept_back", "refused", "missing", "events_wrong",
                             "unread", "frames", "kept_frames", "holes_short", "holes_long", "runs")}
-            now.update(mode=a.mode, pid=os.getpid(), fps=k.fps)
+            now.update(mode=a.mode, drain=bool(a.drain), pid=os.getpid(), fps=k.fps)   # drain: it removes what is left of the buffer
             if now == told[0] and time.monotonic() - told[1] < 30:
                 return
             with host.writing(k.ev):
@@ -1191,6 +1204,9 @@ def main(argv=None):
                 return end(dict(got, why="stopped"), 1)
             if got.get("over") and got.get("ok"):
                 got = k.step()   # (once more: what the end of the launch settled is written)
+                if Keeper.stopping:   # (asked to end during this one: it removed nothing more, and is not told as done)
+                    say("asked to end: no further event is written by this program")
+                    return end(dict(got, why="stopped"), 1)
                 if (got.get("unread") or got.get("missing")) and tries < 5 and not a.once:
                     tries += 1   # a file that could not be read, an event that could not be written: asked again
                     nap()

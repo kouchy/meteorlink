@@ -382,6 +382,7 @@ class Runner:
         self.packer = None         # the packing running (one at a time, at a low priority), and its run
         self.keeper = None         # the keeper of this launch: one that removes when Start asked for the meteors only, a witness (it removes nothing) for the night of a trial key
         self.keeper_mode = "witness"   # "meteors" while a keeper that removes runs for this launch
+        self.keeper_last = None        # once the launch is over, what its last turn, handed over, does: "removes" what is left of the buffer, or "keeps" it
         self.keep_why = None           # why this launch, asked for the meteors only, removes nothing (said once)
         self.keeper_tries, self.keeper_next, self.keeper_off = 0, None, None   # its restarts; when the next; why none any more
         self.keeper_cmd, self.keeper_busy = None, 0   # its command, once it was started; how often the folder had another keeper
@@ -1376,6 +1377,7 @@ class Runner:
         # for the last turn, end_keeper)
         removes = self.keep_removes()
         self.keeper_mode = launches.METEORS if removes else "witness"
+        self.keeper_last = None
         # (not in keeper_cmd: the last turn handed over at the end of the launch says its own mode)
         mode = ["--mode", launches.METEORS, "--with-parent", str(os.getpid())] if removes else []   # (this runner gone: it removes nothing more)
         self.keeper_tries += 1
@@ -1404,7 +1406,7 @@ class Runner:
     def keeper_state(self):
         k = self.keeper
         return {"mode": self.keeper_mode, "pid": k.pid if k is not None and k.poll() is None else None, "starts": self.keeper_tries,
-                "off": self.keeper_off}
+                "off": self.keeper_off, "last": self.keeper_last, "n": (self.launch_rec or {}).get("n")}   # n: the launch it follows
 
     def end_keeper(self, out, quick, drain=False):
         """_end_keeper(), then the night that kept its buffer is noted for Monitor, which offers to remove it once
@@ -1443,8 +1445,10 @@ class Runner:
             if cmd is None or (self.keeper_off and k is None):   # never started, or given up: nothing to finish
                 return
             by_hand = self.keeper_by_hand(out)
+            self.keeper_last = None if quick else "keeps"
             if self.keep_removes():
                 if drain and not quick:
+                    self.keeper_last = "removes"
                     cmd += ["--mode", launches.METEORS, "--drain"]
                     self.say("(II) keeper: the night reached its end: its last turn also removes what is left of the buffer")
                 else:

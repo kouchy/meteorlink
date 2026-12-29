@@ -156,9 +156,13 @@ home, to change before a night in the field. These ask you to act:
   last events written. The **Keeper** tile says **REMOVES** while the program that removes the images runs, how many
   segments went, and how far behind the camera it is. An alert says so when nothing is removed although it was asked
   (the keeper stopped, a condition of the mode that no longer holds): the night is then recorded in full, and the
-  disk fills at the rate of the camera. With this mode the hours left on the disk are an estimate.
+  disk fills at the rate of the camera. With this mode the hours left on the disk are an estimate. Once the night
+  is over, the tile says what the last turn of the keeper left: **done** when what was left of the buffer is
+  removed, how many segments had their images removed, *the buffer is kept* for a night that did not reach its end,
+  and a warning for images not written, segments not read, or segments that could not be removed.
 - **Buffer left**, when a night that keeps the meteors only did not reach its end (stopped by hand, a camera that
-  failed, the machine shut down): such a night keeps what was left of its buffer. Each night in that case is listed
+  failed, the machine shut down): such a night keeps what was left of its buffer. A night that reached its end may be
+  listed too, when its last turn could not remove a segment (its labels changed meanwhile). Each night in that case is listed
   with how many segments still hold their images: the one shown, and the last 20 of before that Campaign saw end
   that way. **Remove what is left** (operator) has the keeper write the last events of the night, then remove the
   images that hold nothing to keep, with the widest margin the night was followed with. The meteors, the labels and

@@ -268,17 +268,21 @@ export function render(s) {
     const r = K.runner || {}, st = K.state || {}, fr = st.frames || {};
     const mine = r.pid != null && st.pid === r.pid, live = mine && st.age_s != null && st.age_s < 120, stuck = mine && !live && n.running;
     const lag = live && st.fps > 0 && fr.pending != null ? fr.pending / st.fps : null;
+    // once the night is over its last turn, handed over by the runner, says what it left: shown as long as this night is
+    // (the state file is the one of the keeper that ran last: of this launch, else it says nothing of this end)
+    const fin = r.pid == null && !n.running && !!st.over && (r.n == null || st.launch === r.n), told = live || fin;
     const off = K.error || K.key_problem || K.why || r.off;
-    tD.push(tile('Keeper', K.error ? 'error' : r.pid != null ? (r.mode === 'meteors' ? 'REMOVES' : 'witness') : r.off ? 'stopped' : K.mode === 'witness' || K.mode === 'meteors' ? 'waiting' : K.key ? 'trial key' : 'not started',
+    tD.push(tile('Keeper', K.error ? 'error' : r.pid != null ? (r.mode === 'meteors' ? 'REMOVES' : 'witness') : fin && st.drain && st.mode === 'meteors' && st.ok && !st.why && !st.missing && !st.unread && !st.refused && !st.would_remove ? 'done' : r.off ? 'stopped' : K.mode === 'witness' || K.mode === 'meteors' ? 'waiting' : K.key ? 'trial key' : 'not started',
       [K.n_events != null ? `${K.n_events} event${K.n_events === 1 ? '' : 's'}` : '',
-       live && st.would_remove != null ? `<span title="Segments that can go: in witness mode nothing is removed; with Meteors only, what is left when the night reaches its end is removed by the last turn of the keeper.">would remove ${st.would_remove} of ${st.segments}</span>` : '',
-       live && st.removed ? `<span title="Segments whose images were removed: their frames to keep are in the events">removed ${st.removed} of ${st.segments}</span>` : '',
-       live && st.events_wrong ? `${st.events_wrong} event${st.events_wrong === 1 ? '' : 's'} damaged` : '',
+       (live ? st.would_remove != null : fin && st.would_remove > 0) ? `<span title="Segments that can go: in witness mode nothing is removed; with Meteors only, what is left when the night reaches its end is removed by the last turn of the keeper.">would remove ${st.would_remove} of ${st.segments}</span>` : '',
+       told && st.removed ? `<span title="Segments whose images were removed: their frames to keep are in the events">removed ${st.removed} of ${st.segments}</span>` : '',
+       told && st.refused ? `<span title="Nothing was against removing them, and they were not removed (the labels changed meanwhile, most of the time): they still hold their images">${st.refused} segment${st.refused === 1 ? '' : 's'} not removed</span>` : '',
+       told && st.events_wrong ? `${st.events_wrong} event${st.events_wrong === 1 ? '' : 's'} damaged` : '',
        lag != null ? `<span title="Recorded and not decided yet: FMDT and the margins come first">${num(lag)} s behind</span>` : '',
-       live && st.over && st.missing ? `${st.missing} image${st.missing === 1 ? '' : 's'} not written` : '', live && st.over && st.unread ? `${st.unread} segment${st.unread === 1 ? '' : 's'} not read` : '',
+       told && st.over && st.missing ? `${st.missing} image${st.missing === 1 ? '' : 's'} not written` : '', told && st.over && st.unread ? `${st.unread} segment${st.unread === 1 ? '' : 's'} not read` : '',
        stuck ? `no news for ${num(st.age_s)} s` : '',
-       esc(off || (live && st.why) || ''), r.starts > 1 ? `started ${r.starts} times` : ''].filter(Boolean).join(' · '),
-      K.error || K.key_problem || stuck || (live && st.events_wrong) || (live && st.over && (st.missing || st.unread)) ? 'warn' : r.pid != null ? 'ok' : ''));
+       fin && r.last === 'keeps' && K.mode === 'meteors' && !st.drain ? 'the buffer is kept' : '', esc((fin && st.why) || off || (live && st.why) || ''), r.starts > 1 ? `started ${r.starts} times` : ''].filter(Boolean).join(' · '),
+      K.error || K.key_problem || stuck || (told && st.refused) || (told && st.events_wrong) || (told && st.over && (st.missing || st.unread)) ? 'warn' : r.pid != null ? 'ok' : ''));
   }
   $('#keepBox').hidden = !K;
   if (K) {

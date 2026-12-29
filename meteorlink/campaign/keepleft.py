@@ -143,6 +143,10 @@ def _tried(ev, n):
                 elif x.get("keeper") == "ended" and asked:
                     ok = x.get("ok") and x.get("over") and not x.get("why") and not x.get("missing") and not x.get("unread")
                     why = None if ok else str(x.get("why") or ("the launch is not over" if not x.get("over") else "see the journal of the keeper"))[:200]
+                    if ok and x.get("refused"):   # (the labels changed during its turn, most of the time: the next try settles it)
+                        why = ("%d segment(s) still hold their images: %s" % (x["refused"], x.get("refused_why") or "see the journal of the keeper"))[:200]
+                    elif ok and x.get("would_remove"):
+                        why = "it was stopped before it removed everything"
     except OSError:
         return None
     return why
