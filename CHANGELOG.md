@@ -335,6 +335,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- **Viewer on a touch screen: a tap right after a swipe starts the playback.** In full screen, a finger across the
+  image then a quick tap went to the next meteor and did not play it: a browser gives no press for a touch that
+  follows another so closely. The tap is now read from the touch itself.
 - **Monitor, buffer left by a night of meteors only: a removal that was refused a segment** (its labels changed
   during the turn), or that was stopped before it removed everything, was told as done, and the line left Monitor
   while images were still there. The line now stays and says why.

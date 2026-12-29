@@ -537,20 +537,29 @@ export function init() {
     c.addEventListener('pointerdown', ev => { finger = ev.pointerType === 'touch'; });   // (said before the press the browser makes of a tap)
     // one finger across the image: to the left the next meteor (as a page is turned), to the right the one before. Quick, long enough and
     // mostly sideways (up and down the page scrolls); not while a point of an object waits for its place
-    let swipe = null;
+    // A tap that follows such a swipe at once starts the playback of the meteor it went to, in full screen: a browser gives no press
+    // for a touch that comes so soon after another (it waits to see a gesture of several), so the tap is read here, from the touch
+    // itself, and the press of it, should the browser give one after all, is left alone (jumped, tapped: when, ms)
+    const TAP_AFTER = 700, fsFree = () => $('#r_imgBox').classList.contains('fs') && !$('#r_imgBox').querySelector('.pop:not([hidden])');
+    let swipe = null, jumped = -1e9, tapped = -1e9;
     c.addEventListener('touchstart', e => { swipe = e.touches.length === 1 ? {x: e.touches[0].clientX, y: e.touches[0].clientY, t: performance.now()} : null; }, {passive: true});
     c.addEventListener('touchcancel', () => { swipe = null; }, {passive: true});
     c.addEventListener('touchend', e => {
       const s = swipe; swipe = null; if (!s || e.touches.length || GT.arm) return;
-      const t = e.changedTouches[0], dx = t.clientX - s.x, dy = t.clientY - s.y;
-      if (performance.now() - s.t > 1000 || Math.abs(dx) < 50 || Math.abs(dx) < 2 * Math.abs(dy)) return;
-      const b = $(dx < 0 ? '#r_nextm' : '#r_prevm'); if (b && !b.disabled) b.click();
+      const t = e.changedTouches[0], dx = t.clientX - s.x, dy = t.clientY - s.y, now = performance.now();
+      if (now - s.t < 500 && Math.hypot(dx, dy) < 12) {   // a tap
+        if (now - jumped < TAP_AFTER && fsFree() && R.src && R.src.kind !== 'preview') { jumped = -1e9; tapped = now; if (!R.playing) $('#r_play').click(); }
+        return;
+      }
+      if (now - s.t > 1000 || Math.abs(dx) < 50 || Math.abs(dx) < 2 * Math.abs(dy)) return;
+      const b = $(dx < 0 ? '#r_nextm' : '#r_prevm'); if (b && !b.disabled) { b.click(); jumped = now; }
     }, {passive: true});
     // in pixels of the image (the canvas may hold more: a small image is drawn larger, draw.js); k: of the image per pixel of the screen
     const IW = () => R.meta ? R.meta.w : c.width, IH = () => R.meta ? R.meta.h : c.height;
     const at = ev => { const r = c.getBoundingClientRect(); return [(ev.clientX - r.left) / r.width * IW(), (ev.clientY - r.top) / r.height * IH(), IW() / r.width]; };
     c.addEventListener('mousedown', ev => {
       if (!R.meta || !R.info || R.src.kind === 'preview') return;
+      if (finger && performance.now() - tapped < TAP_AFTER) return;   // (the press of the tap that started the playback just now)
       const [x, y, k] = at(ev);
       const e = rReadOnly() ? null : GT.sel;   // read only: a click selects, nothing is moved
       const near = (px, py) => px != null && Math.hypot(px - x, py - y) <= 14 * k;
