@@ -70,8 +70,8 @@ except ImportError:
 VERSION = 1
 JOB, STATE, INDEX = "job.json", "state.json", "index.csv"
 INDEX_HEADER = b"FMDT_Session,FMDT_Frame,Frame_Index,Hardware_BlockID,Local_UT,Camera_Timestamp,FMDT_Black\n"   # as the drivers write it
-OPEN_S = 60.0      # FMDT must open its input within that long
-STUCK_S = 120.0    # ... and a reader that takes nothing for that long is killed
+OPEN_S = 600.0     # FMDT must open its input within that long (it runs in the idle class: slow beside a busy machine)
+STUCK_S = 600.0    # ... and a reader that takes nothing for that long is killed
 END_S = 600.0      # once its input is closed, FMDT has that long to write its tracks and end
 SLICE_S = 0.2
 FRAMES_MAX = 1 << 22   # frames of one passage, at most (two days at 25 frames a second)
@@ -487,9 +487,10 @@ class Passage:
 
 def _aside():
     """This program and the FMDT it starts keep out of the way of the night that records: the idle class of the
-    scheduler (they run only when nothing else wants a processor: nice 19 still takes a share), and one processor
-    only, the last of those this program may use (the others are left whole to the driver and to the FMDT that
-    follows the camera). Where the system has neither, nothing: the low priority stays."""
+    scheduler (next to nothing of a processor something else wants: nice 19 still takes a share), and one processor
+    only, the second of those this program may use (the others are left whole to the driver and to the FMDT that
+    follows the camera; not the first, where the system does its own work, nor the last, the first one given to a
+    camera as its own). Where the system has neither, nothing: the low priority stays."""
     try:
         os.sched_setscheduler(0, os.SCHED_IDLE, os.sched_param(0))
     except (AttributeError, OSError):
@@ -497,7 +498,7 @@ def _aside():
     try:
         may = sorted(os.sched_getaffinity(0))
         if len(may) > 1:
-            os.sched_setaffinity(0, {may[-1]})
+            os.sched_setaffinity(0, {may[1]})
     except (AttributeError, OSError):
         pass
 

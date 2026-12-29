@@ -967,6 +967,12 @@ class Keeper:
         except (OSError, logz.LogzError, ValueError) as e:
             self.once("the logs of second look %d of FMDT are not packed: %s" % (p.k, str(e)[:200] or type(e).__name__))
 
+    def progress(self):
+        """How far the second look that runs is (the frames its state file says it gave), None when none runs."""
+        if self.child is None:
+            return None
+        return self._pass_files(self.child[1]).get("frames")
+
     def stop_pass(self):
         """The second look that runs is asked to stop (this keeper ends). It writes its own state, and ends by itself
         once this keeper is gone when it is not waited for long enough."""
@@ -1562,7 +1568,7 @@ def main(argv=None):
     # while a turn writes events (minutes, when they are large): what the last turn found, said again with its time
     k.beat = lambda: publish(dict(last, t_beat=time.monotonic()))
 
-    bad, lost, tries, caught = 0, None, 0, [0]
+    bad, lost, tries, caught = 0, None, 0, [0, None]
     while True:
         if Keeper.stopping:   # (asked to end between two turns)
             say("asked to end")
@@ -1593,8 +1599,12 @@ def main(argv=None):
                 return end({"ok": False, "why": "the turns fail (%s)" % type(e).__name__}, 1)
             nap()
             continue
-        if got.get("caught", 0) > caught[0]:   # (a second look was read: the last turn goes on as long as they come)
-            caught[0], t0 = got["caught"], time.monotonic()
+        far = k.progress()
+        if got.get("caught", 0) > caught[0] or (far is not None and far != caught[1]):
+            # a second look was read, or the one that runs gave more frames: the last turn goes on as long as they
+            # come (one passage may take longer than --give-up: it runs only when the machine has nothing else to do)
+            caught[0], t0 = got.get("caught", 0), time.monotonic()
+        caught[1] = far
         if got.get("over") and got.get("catching") and newer():
             # the second looks may take hours: the night was started again in this folder, and the keeper of the new
             # launch cannot work while this one holds the lock. They are left for later (asked again by who comes next)

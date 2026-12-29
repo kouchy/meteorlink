@@ -466,7 +466,7 @@ after its segment went is counted (`events_wrong`), and what it held is lost.
 `catchup.py` is a program of its own too, `python3 tools/catchup.py RUN_FOLDER [--with-parent PID]`. FMDT is sometimes away while a
 night records; the frames it did not look at are still in the segments. One passage gives a list of them to a run of
 FMDT of its own, beside the run that follows the camera and out of its way: nice 19, the idle class of the scheduler
-(it runs only when nothing else wants a processor) and one processor only, the last one the program may use. On a
+(next to nothing of a processor something else wants) and one processor only, the second the program may use. On a
 Raspberry Pi 5 a passage at nice 19 alone made the FMDT that follows the camera miss frames; this way it misses none,
 and the passage reads about 13 frames per second there (half the rate of the camera). **It removes nothing** and writes
 only its own folder and the logs of its FMDT. The keeper starts it for the long holes (below). With `--with-parent`
@@ -494,7 +494,7 @@ it stops by itself once it is no more the child of that process.
   with code 2 (0: `ended`, 1: `failed`).
 - **FMDT is never waited for without end.** The frames go through a FIFO made in the temporary folder of the
   system (not every disk of a night can hold one), opened without blocking. An FMDT that does not open it within
-  60 s, or takes nothing for 120 s, is killed, and the passage is `failed`; so is any error in the middle (a disk
+  10 minutes, or takes nothing for 10 minutes, is killed, and the passage is `failed`; so is any error in the middle (a disk
   that is full). Once its input is closed FMDT has 10 minutes to write its tracks. On SIGTERM the program ends
   FMDT first.
 
@@ -518,8 +518,8 @@ what is left of a buffer), a keeper gives each **long hole** to a second look, a
   `running` by a keeper that is gone is left alone, and counts for nothing.
 - **The end of a launch.** The keeper of the launch is stopped with the driver, and its passage with it. The last
   turn asks again, and does not end while passages are to come: a turn tells `catching` (how many) and `caught`
-  (passages read), both in `keeper_state.json`. Each passage read of its own launch gives it its `--give-up` time
-  again. Once a launch started after this one in the folder and its driver may still live (the night was tried again), it ends at once and leaves
+  (passages read), both in `keeper_state.json`. Each passage read of its own launch, and each frame the passage
+  that runs gives, gives it its `--give-up` time again. Once a launch started after this one in the folder and its driver may still live (the night was tried again), it ends at once and leaves
   them for later: the keeper of the new launch waits for its lock. A program
   that ends before them (`--once`, `--give-up`) says `the second looks of FMDT are not finished` as its `why`: the
   launch is not told as done, and what is left of its buffer can be asked again.
