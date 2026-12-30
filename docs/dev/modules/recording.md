@@ -517,7 +517,7 @@ what is left of a buffer), a keeper gives each **long hole** to a second look, a
   the frames no passage can read (`CATCHUP_TRIES` passages asked for them failed, or none can ever be asked), once it
   left the buffer or the launch is over; and, while the launch goes on, any frame of a long hole that left the buffer.
   Each gets a line `unanalysed` in the journal, `keeper_state.json` counts them (`unanalysed`), and Monitor raises
-  an alert. Never the frames of a passage that runs or is to be read.
+  an alert while the night records with its keeper (the last turn and a keeper asked later only write the journal). Never the frames of a passage that runs or is to be read.
 - **FMDT stopped on purpose** (`detection.state` is `paused` in the record of the launch): nothing is given up
   during those turns, and every frame from the first one FMDT did not get to its next row is `spared`: while the launch goes
   on such a frame is never given up, whatever the passages did (an FMDT that fails now says nothing of it). The
@@ -537,7 +537,7 @@ what is left of a buffer), a keeper gives each **long hole** to a second look, a
   that ends before them (`--once`, `--give-up`) says `the second looks of FMDT are not finished` as its `why`: the
   launch is not told as done, and what is left of its buffer can be asked again.
 - **Without what a second look needs** (no `args.json`, a session file that does not tell the conversion), none is
-  asked, it is said once, and nothing is waited for. A cause that may pass (a file that cannot be read now, a
+  asked, it is said once, and, once the launch is over, nothing is waited for. A cause that may pass (a file that cannot be read now, a
   folder that cannot be made) is asked again `CATCHUP_AGAIN_S` later.
 
 ### Three ways to the pixels

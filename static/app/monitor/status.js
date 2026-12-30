@@ -107,7 +107,7 @@ function keepLeft(L) {
   $('#keepLeftRows').querySelectorAll('[data-kl]').forEach(b => { b.onclick = () => busy(b, async () => {
     const x = L[+b.dataset.kl];
     if (!await ask({title: 'Remove what is left of the buffer?', yes: 'Remove', danger: true,
-      html: `<span class="mono">${esc(x.out)}</span><br>The keeper writes the last events of this night, then <b>removes the images</b> of the segments that hold nothing to keep (${x.segments} segment${x.segments === 1 ? '' : 's'} still hold images). The meteors with their margin, the labels and what FMDT did not look at are kept, so some segments may stay. This cannot be undone.`})) return;
+      html: `<span class="mono">${esc(x.out)}</span><br>The keeper writes the last events of this night, then <b>removes the images</b> of the segments that hold nothing to keep (${x.segments} segment${x.segments === 1 ? '' : 's'} still hold images). The meteors with their margin and the labels are kept, so some segments may stay. What FMDT did not look at gets a second look first: images no second look can read are removed too. This cannot be undone.`})) return;
     const r = await api('/api/keeper/drain', {out: x.out});
     if (r.error) notify('error', 'Not removed: ' + r.error); else notify('ok', 'The keeper works: this line goes when it is done');
     KL = ''; setTimeout(poll, 2000);

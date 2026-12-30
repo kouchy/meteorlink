@@ -166,8 +166,9 @@ home, to change before a night in the field. These ask you to act:
   with how many segments still hold their images: the one shown, and the last 20 nights of that kind
   that Campaign saw start. The next start of the same camera in another folder empties it
   without asking ([Start](start.md#keep-the-full-recording-or-the-meteors-only)). **Remove what is left** (operator) has the keeper write the last events of the night, then remove the
-  images that hold nothing to keep, with the widest margin the night was followed with. The meteors, the labels and
-  what FMDT did not look at stay, so some segments may keep their images. The line goes when the keeper has ended;
+  images that hold nothing to keep, with the widest margin the night was followed with. The meteors and the labels
+  stay, so some segments may keep their images. What FMDT did not look at gets a second look first; the images no
+  second look could read are removed too, and the journal of the keeper names them. The line goes when the keeper has ended;
   when it says it could not finish, the line says why and offers **Try again**. Nothing is removed from a folder that is
   read only, nor while the camera driver of that night may still run.
 

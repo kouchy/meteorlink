@@ -190,8 +190,9 @@ any meteor. The tile **Keeper** of Monitor says when one runs.
   looks go on with the images of the buffer, ten minutes at a time. On a small machine they are slower than the
   camera.
 - **Images that leave the buffer without any look of FMDT are removed**: when FMDT stayed away longer than the buffer
-  holds and the second looks did not keep up, or when no second look could read them. Monitor raises an alert
-  (**removed without analysis**) and the journal of the keeper (`events/keeper.jsonl`) names the frames. The images
+  holds and the second looks did not keep up, or when no second look could read them. While the night records, Monitor raises an
+  alert (**removed without analysis**); afterwards the Keeper tile of the night shown counts them. The journal of
+  the keeper (`events/keeper.jsonl`) always names the frames. The images
   recorded while FMDT was stopped from Monitor are never removed so while the night records: they wait. Once the
   night is over, those no second look could read (two tries failed, or none can be started) are removed too.
 
@@ -201,8 +202,8 @@ buffer**. Monitor then lists it under **Buffer left**, with the button **Remove 
 ([Watch the night](watch.md)); the log of the night also gives the command that empties it (not after a power cut,
 where nothing could be written), and a night started again in the same folder that reaches its end empties it too.
 **The next start of the same camera in another folder empties it without asking**, whatever its mode, once that
-camera records (a keeper still at work in the old night, or a disk that does not answer, is asked again for half
-an hour): a camera does not pile up buffers night after night. Look at a buffer left, or copy it,
+camera records (a keeper still at work in the old night, or a disk that does not answer, is asked again for about
+25 minutes): a camera does not pile up buffers night after night. Look at a buffer left, or copy it,
 before that camera is started again.
 
 The mode is refused, and the line beside the button says why, when:
