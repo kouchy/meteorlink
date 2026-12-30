@@ -256,11 +256,12 @@ class _Pass:
     keeper), "ended" (it went to its end: to be read), "read" (its frames and its tracks count), "failed" (it counts
     for nothing), "left" (not ended, and not a child of this keeper: nothing is told of it). hole: the first and the
     last Frame_Index of the hole it was asked for. counts: it is one of the tries of its hole."""
-    __slots__ = ("k", "dir", "hole", "state", "why", "job", "frames", "run", "session", "counts", "packed", "mine", "waits", "t")
+    __slots__ = ("k", "dir", "hole", "state", "why", "job", "frames", "run", "session", "counts", "packed", "mine", "tell", "waits", "t")
 
     def __init__(self, k, d):
         self.k, self.dir, self.hole, self.state, self.why, self.job, self.frames = k, d, None, "left", None, None, 0
         self.run, self.session, self.counts, self.packed, self.mine = None, None, False, False, False
+        self.tell = False   # found ended by a keeper that did not ask for it, and no journal line says how it was read
         self.waits, self.t = 0, None   # turns it was not read at; when it failed (the clock of this program)
 
 
@@ -881,12 +882,19 @@ class Keeper:
             names = []
         except OSError:
             return False
+        try:
+            said = journal_passes(self.ev, self.n)
+        except OSError:
+            said = None   # (nothing is said twice for a journal that cannot be read now)
         self.passes = {}
         for name in names:
             tail = name[len(pre):] if name.startswith(pre) else ""
             if tail.isdigit() and str(int(tail)) == tail:
                 p = self.passes[int(tail)] = _Pass(int(tail), os.path.join(self.paths.catchup, name))
                 self._pass_over(p)
+                p.tell = said is not None and p.k not in said   # (the keeper that asked for it ended before it could read it)
+                if p.tell and p.state == "failed" and p.counts:   # (a try of its hole: what it may have frames given up for is said)
+                    self._pass_said(p)
         return True
 
     def _expected(self, p):
@@ -952,7 +960,8 @@ class Keeper:
     def _pass_said(self, p):
         if p.state == "failed" and p.mine and p.t is None:
             p.t = time.monotonic()
-        if p.mine:
+        if p.mine or p.tell:
+            p.tell = False
             self.journal(catchup=p.k, state=p.state, hole=p.hole, frames=p.frames, **({"why": p.why} if p.why else {}),
                          **({"kept": len(p.run.kept)} if p.state == "read" else {}))
         if p.state == "failed":
@@ -1509,6 +1518,26 @@ def journal_frames(ev, n):
             if isinstance(s, list):
                 spared += [v for v in s if ok(v)]
     return keep.merge(lost), keep.merge(spared)
+
+
+def journal_passes(ev, n):
+    """The second looks of launch n the journal has a "read" or a "failed" line of. OSError when it cannot be read."""
+    out = set()
+    try:
+        f = open(os.path.join(ev, JOURNAL), "rb")
+    except FileNotFoundError:
+        return out
+    with f:
+        for line in f:
+            if b'"catchup"' not in line:
+                continue
+            try:
+                x = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(x, dict) and x.get("launch") == n and x.get("state") in ("read", "failed") and type(x.get("catchup")) is int:
+                out.add(x["catchup"])
+    return out
 
 
 def journal_facts(ev):

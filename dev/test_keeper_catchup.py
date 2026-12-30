@@ -320,6 +320,28 @@ def test_stop(base):
           got.get("caught") == 1 and passes(L) == ["L1_c1", "L1_c2"] and got["holes_long"] == 0, (got, passes(L)))
 
 
+def test_read_by_another(base):
+    """A second look that ends after the keeper that asked for it: the next keeper reads it, and says so once."""
+    L = night(base, "other")
+    k = keeper_of(L)
+    k.step()
+    t0 = time.monotonic()
+    while state_of(L, "L1_c1").get("state") != "ended" and time.monotonic() - t0 < 60:   # (its keeper takes no turn meanwhile)
+        time.sleep(0.1)
+    k.flush()
+    k2 = keeper_of(L)
+    got = until(k2, lambda g: g.get("caught") == 1)
+    k2.flush()
+    j = lines(L, catchup=1)
+    check("a second look its keeper did not see end is read by the next one, and the journal says it",
+          got.get("caught") == 1 and [x["state"] for x in j] == ["started", "read"] and j[1]["hole"] == j[0]["hole"] and j[1].get("kept", 0) >= 1, (got, j))
+    k3 = keeper_of(L)
+    until(k3, lambda g: g.get("caught") == 1)
+    k3.step()
+    k3.flush()
+    check("... once: a third keeper reads it again without a line more", [x["state"] for x in lines(L, catchup=1)] == ["started", "read"], lines(L, catchup=1))
+
+
 def test_program(base):
     L = night(base, "prog")
     finish(L)
@@ -470,7 +492,7 @@ def test_unlooked(base):
 def main():
     base = tempfile.mkdtemp(prefix="keeper-catchup-")
     try:
-        for t in (test_second_look, test_parts, test_fails, test_index, test_lap, test_cannot, test_stop, test_program, test_removes, test_unlooked):
+        for t in (test_second_look, test_parts, test_fails, test_index, test_lap, test_cannot, test_stop, test_read_by_another, test_program, test_removes, test_unlooked):
             print(t.__name__)
             t(base)
     finally:
