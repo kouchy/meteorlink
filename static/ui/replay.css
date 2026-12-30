@@ -173,6 +173,14 @@
 #gt_bar.side .gtends .acts { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); margin-bottom: var(--sp-2); }
 #gt_bar.side .gtends .acts:last-child { margin-bottom: 0; }
 #gt_bar.side .gtends .acts .btn { padding: 0 var(--sp-1); }
+/* a side panel wide enough: the first and the last frame of a label side by side, each with its buttons under it */
+#gt_bar.side { container: gtside / inline-size; }
+@container gtside (min-width: 32rem) {
+  #gt_bar.side .gtends { grid-template-columns: auto auto minmax(0, 1fr) auto auto minmax(0, 1fr); gap: var(--sp-1) var(--sp-2); }
+  #gt_bar.side .gtends > :nth-child(1) { grid-area: 1 / 1; } #gt_bar.side .gtends > :nth-child(2) { grid-area: 1 / 2; } #gt_bar.side .gtends > :nth-child(3) { grid-area: 1 / 3; }
+  #gt_bar.side .gtends > :nth-child(5) { grid-area: 1 / 4; padding-left: var(--sp-3); } #gt_bar.side .gtends > :nth-child(6) { grid-area: 1 / 5; } #gt_bar.side .gtends > :nth-child(7) { grid-area: 1 / 6; }
+  #gt_bar.side .gtends > :nth-child(4) { grid-area: 2 / 1 / 3 / 4; margin-bottom: 0; } #gt_bar.side .gtends > :nth-child(8) { grid-area: 2 / 4 / 3 / 7; padding-left: var(--sp-3); }
+}
 #gt_bar.side .gttracks #gt_link { margin-left: 0; }
 .gtcls { white-space: nowrap; }
 .gtclasses { grid-template-columns: repeat(auto-fill, minmax(9.8rem, 1fr)); }

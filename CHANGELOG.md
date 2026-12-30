@@ -11,6 +11,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 - **Start: Keep is section 3, before the camera and the detection, and Meteors only rules out “No detection”.** What
   stays on the disk decides whether FMDT is needed: with **Meteors only**, **No detection** is unticked and greyed,
   with the reason, for every camera of the start. Camera is now section 4, Detection section 5.
+- **Viewer, labels at a side: the first and the last frame of a label side by side** when the panel is wide
+  enough for them, each with its buttons under it: the card is two lines shorter.
 - **Viewer, Objects list: Show, Columns and Stats are at the right of the title**, before the buttons that move the
   panel, as in the panel of the labels; at a side they no longer take a line of their own when the panel is wide
   enough.
