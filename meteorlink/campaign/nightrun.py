@@ -85,6 +85,7 @@ EARLY_LINES = 40           # messages of the runner kept for night_runner.log wh
 DISK_WAIT_S = 900          # on a resume: time left to the disk of the night to be mounted (Campaign mounts it at its start)
 CAMERA_WAIT_S = 300        # on a resume: time left to the camera to be seen by its driver (USB after a restart)
 WAIT_STEP_S = 5
+LEFT_TRIES, LEFT_AGAIN_S = 6, 300   # the buffers earlier nights of the camera left: asked that many times, that far apart
 CORES_S = 5                # how often the cores taken by the cameras are looked at (cores.py)
 DRIVER_UP_S = 8            # the driver has lived this long: the night is "running" (a refusal comes before)
 SIGNAL_AFTER_S = 5         # SIGUSR1 to a driver only once it has lived this long (its handlers installed)
@@ -351,6 +352,7 @@ def fmdt_args(preset, live):
 class Runner:
     def __init__(self, state_dir, rid=None):
         self.rid, self.state_dir = rid, state_dir
+        self.left_said = []        # what the thread that empties the buffers left by earlier nights has to say
         self.core = None           # the processors dedicated to the camera of this night (cores.py)
         self.cpus = None           # those of everything else, as last applied
         self.core_next = 0.0
@@ -1407,6 +1409,28 @@ class Runner:
             self.say("(WW) keeper: %s: NOTHING IS REMOVED during this launch, it is recorded in full" % why)
         return not why
 
+    def empty_left(self, out):
+        """Once the camera records: what earlier nights of THIS camera left of their buffer (nights that kept the meteors
+        only and did not reach their end) is removed, whatever the mode of this night: never more than one buffer is
+        kept for a camera. Never in the way of the night."""
+        import threading
+        p = self.plan
+        key = "%s:%s" % ((p.get("driver") or {}).get("name"), public_id(p.get("camera")))
+
+        def work():   # (it asks the disks of those nights, which may hang: never in the loop that watches the driver)
+            try:
+                from meteorlink.campaign import keepleft
+                done = []
+                for i in range(LEFT_TRIES):   # a keeper still at work there, a disk that cannot tell now: asked again
+                    more, again = keepleft.empty_for(key, out, self.state_dir, self.left_said.append, last=i == LEFT_TRIES - 1, skip=tuple(done))
+                    done += more
+                    if not again:
+                        return
+                    time.sleep(LEFT_AGAIN_S)
+            except Exception as e:   # noqa: BLE001
+                self.left_said.append("(WW) keeper: the buffers left by earlier nights were not looked at (%s)" % e)
+        threading.Thread(target=work, name="empty-left", daemon=True).start()
+
     def keeper_state(self):
         k = self.keeper
         return {"mode": self.keeper_mode, "pid": k.pid if k is not None and k.poll() is None else None, "starts": self.keeper_tries,
@@ -1724,6 +1748,9 @@ class Runner:
             if not up and stop_sent is None and now - self.driver_t0 >= DRIVER_UP_S:
                 up = self.up = True
                 self.save(status="running")
+                self.empty_left(out)
+            while self.left_said:   # (what the thread of empty_left has to say: said from here)
+                self.say(self.left_said.pop(0))
             if self.term and stop_sent is None and now - self.driver_t0 >= 1.0:
                 stop_sent = now
                 self.stopping = True

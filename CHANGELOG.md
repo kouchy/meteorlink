@@ -19,6 +19,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
   what the first look finds, and only then may the images of those segments go. At the end of a launch the last
   turn of the keeper waits for the passages.
   The folder of a camera gets `fmdt/catchup/`, and each run of FMDT an `args.json` (FMDT and its options, as a list).
+- **Meteors only: the next start of a camera empties the buffer its earlier night left.** A night that did not
+  reach its end keeps its buffer; once the same camera records again in another folder (any mode) the keeper is run once
+  more on that night, as the button **Remove what is left** of Monitor does, with the same refusals.
 - **Meteors only: what leaves the buffer without any look of FMDT is removed, and said.** Images of a long hole
   that no second look could read, or that left the buffer before one reached them (FMDT away longer than the buffer
   holds), no longer hold their segments for ever: they go, with a line `unanalysed` in the journal of the keeper and
@@ -359,6 +362,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- **Nights started without systemd: the console of the night runners no longer grows for ever.**
+  `runner_console.log` got a few lines at each start and was never cut; a start now keeps its last half once it is
+  past 1 MB.
 - **Viewer on a phone held on its side: the sheet of the sources takes the screen.** It opened under its button,
   where a low screen has no room: most of it was below the edge.
 - **The bell keeps its colour when the notification center is open**: red with an error active, yellow with a

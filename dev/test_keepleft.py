@@ -109,6 +109,46 @@ def main():
         check("a night in a folder that is read only is refused, and nothing of it goes", code == 409 and "closed for the test" in r["error"]
               and keepleft.left(L.folder) == got, (code, r))
         closed.clear()
+        # a later launch of the same camera empties it (and only of that camera, and never its own folder)
+        said = []
+        check("a night that does not say its camera is left to the button", keepleft.camera_of(L.folder) is None
+              and keepleft.empty_for("demo:cam1", None, state, said.append) == ([], False) and said == [], said)
+        os.makedirs(L.p.config, exist_ok=True)
+        with open(os.path.join(L.p.config, "camera.json"), "w") as f:
+            json.dump({"camera_key": "demo:cam1"}, f)
+        real_drain, asked = keepleft.drain, []
+        keepleft.drain = lambda p, state_dir=None, who="": (asked.append((p, state_dir, who)), (200, {"ok": True}))[1]
+        try:
+            check("the launch of another camera leaves it", keepleft.empty_for("demo:cam2", None, state, said.append) == ([], False) and asked == [], asked)
+            check("the night that starts in this very folder leaves it to its own keeper", keepleft.empty_for("demo:cam1", L.folder, state, said.append) == ([], False)
+                  and asked == [], asked)
+            check("no camera told: nothing", keepleft.empty_for(None, None, state) == ([], False) and keepleft.empty_for("", None, state) == ([], False) and asked == [])
+            got1 = keepleft.empty_for("demo:cam1", os.path.join(base, "tonight"), state, said.append)
+            check("a later launch of the same camera asks for it to be emptied, and says so", got1 == ([L.folder], False) and len(asked) == 1
+                  and asked[0][0] == {"out": L.folder} and asked[0][1] == state and "later launch" in asked[0][2] and len(said) == 1 and "a keeper removes" in said[0], (got1, asked, said))
+            asked.clear()
+            check("... not a night a keeper was started for at an earlier try", keepleft.empty_for("demo:cam1", None, state, said.append, skip=(L.folder,)) == ([], False)
+                  and asked == [], asked)
+            gone = os.path.join(base, "unplugged", "night")
+            keepleft.note(gone, state, prune=False)
+            check("... a night whose disk is not there may be asked again later", keepleft.empty_for("demo:cam9", None, state, said.append) == ([], True) and asked == [], asked)
+            keepleft.note(L.folder, state, prune=False)
+            with open(keepleft._file(state), "w") as f:
+                json.dump([L.folder], f)
+            keepleft.drain = lambda p, state_dir=None, who="": (409, {"error": "closed for the test"})
+            said.clear()
+            check("... a refusal is said, nothing is told as done, and it may be asked again", keepleft.empty_for("demo:cam1", None, state, said.append) == ([], True)
+                  and len(said) == 1 and "stays (closed for the test)" in said[0], said)
+            said.clear()
+            check("... not said when it will be asked again", keepleft.empty_for("demo:cam1", None, state, said.append, last=False) == ([], True) and said == [], said)
+
+            def boom(p, state_dir=None, who=""):
+                raise RuntimeError("boom")
+            keepleft.drain = boom
+            said.clear()
+            check("... a failure never reaches the night", keepleft.empty_for("demo:cam1", None, state, said.append) == ([], True) and len(said) == 1 and "boom" in said[0], said)
+        finally:
+            keepleft.drain = real_drain
         before = set(L.images())
         code, r = keepleft.drain({"out": L.folder})
         t0 = time.time()

@@ -200,6 +200,10 @@ end. A night that ends otherwise (stopped by hand, a camera that failed, the mac
 buffer**. Monitor then lists it under **Buffer left**, with the button **Remove what is left**
 ([Watch the night](watch.md)); the log of the night also gives the command that empties it (not after a power cut,
 where nothing could be written), and a night started again in the same folder that reaches its end empties it too.
+**The next start of the same camera in another folder empties it without asking**, whatever its mode, once that
+camera records (a keeper still at work in the old night, or a disk that does not answer, is asked again for half
+an hour): a camera does not pile up buffers night after night. Look at a buffer left, or copy it,
+before that camera is started again.
 
 The mode is refused, and the line beside the button says why, when:
 

@@ -12,6 +12,8 @@ which nights are in that case, and removes what is left when someone asks for it
                     MAX nights: a file that never grows)
     listing(shown)  for Monitor: the nights noted and the nights shown that still have something left
     drain(p)        /api/keeper/drain: run the keeper once more on such a night, with --mode meteors --drain
+    empty_for(key)  the night runner, when a camera is launched again: the same for the nights noted of that camera
+                    (never more than one buffer kept for a camera)
 
 Only a night listed can be emptied: never a path that is merely sent. The keeper itself asks the record of each launch
 again, and removes nothing from a folder that is read only.
@@ -186,10 +188,63 @@ def listing(shown=(), recording=(), state_dir=None):
     return out[:MAX]
 
 
+def camera_of(out):
+    """The key of the camera that recorded the night in this folder (its config/camera.json), None when it does not
+    say it."""
+    try:
+        with open(os.path.join(layout.Paths(out).config, "camera.json"), encoding="utf-8") as f:
+            key = json.load(f).get("camera_key")
+        return key if isinstance(key, str) and key else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def empty_for(camera_key, but=None, state_dir=None, say=None, last=True, skip=()):
+    """A camera is launched again: what the nights noted of THAT camera left of their buffer is removed, as the button of
+    Monitor does (drain: the same refusals; the keeper asks each record and each folder again). `but`: the folder
+    of the night that starts (its own buffer is its own business: its keeper sees to the launches before it when
+    the night reaches its end). A night whose camera cannot be told is left.
+    Returns (the folders a keeper was started for, whether one was refused and may be asked again later); a refusal
+    is said only when `last` (the caller does not ask again). `skip`: the folders a keeper was started for at an
+    earlier try. A night whose disk is not there, or cannot tell now, may be asked again too. Never raises. It asks the disks of those nights: not
+    for a loop that must not wait (the night runner calls it from a thread of its own)."""
+    done, again = [], False
+    try:
+        if not isinstance(camera_key, str) or not camera_key:
+            return done, False
+        mine = os.path.realpath(but) if but else None
+        for o in noted(state_dir):
+            if os.path.realpath(o) == mine or o in skip:
+                continue
+            if not os.path.isdir(o):   # (its disk is not there now)
+                again = True
+                continue
+            if camera_of(o) != camera_key:
+                continue
+            known, got = _ask(o)
+            if not known:
+                again = True
+            if not got:
+                continue
+            code, r = drain({"out": o}, state_dir, "asked by a later launch of the same camera")
+            if code == 200:
+                done.append(o)
+            else:
+                again = True
+            if say and (code == 200 or last):
+                say("(II) keeper: this camera is launched again: a keeper removes what was left of the buffer of %s" % o if code == 200
+                    else "(WW) keeper: what is left of the buffer of %s stays (%s)" % (o, r.get("error")))
+    except Exception as e:   # noqa: BLE001
+        again = True
+        if say and last:
+            say("(WW) keeper: the buffers left by earlier nights were not looked at (%s: %s)" % (type(e).__name__, str(e)[:200]))
+    return done, again
+
+
 N = [0]   # (the units started by this program: a number each)
 
 
-def drain(p):
+def drain(p, state_dir=None, who="asked from Monitor"):
     """/api/keeper/drain {"out": the folder of a camera}: remove what is left of the buffer of a night that kept the
     meteors only and did not reach its end. The keeper is run once more for its last launch, with the margin, the hole
     and the buffer its own keepers were started with: it writes the events the end settled, then removes the images
@@ -202,7 +257,7 @@ def drain(p):
     from meteorlink.machine import cores
     want = os.path.abspath(str(p.get("out") or ""))
     recording = recording_outs()
-    known = [x["out"] for x in listing([n.get("out") for n, _procs, _state in current_nights()], recording)]
+    known = [x["out"] for x in listing([n.get("out") for n, _procs, _state in current_nights()], recording, state_dir)]
     if os.path.realpath(want) in [os.path.realpath(x) for x in recording if x]:
         return 409, {"error": "this night records now: its keeper removes by itself"}
     got = left(want)
@@ -227,8 +282,8 @@ def drain(p):
     log = os.path.join(layout.Paths(want).acquisition, "night_runner.log")
     try:
         with open(log, "ab") as lf:
-            lf.write(("[%s] (II) keeper: asked from Monitor to remove what is left of the buffer (launch %d, margin %g s)\n"
-                      % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), got["launch"], got["margin_s"])).encode())
+            lf.write(("[%s] (II) keeper: %s to remove what is left of the buffer (launch %d, margin %g s)\n"
+                      % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), who, got["launch"], got["margin_s"])).encode())
             lf.flush()
             if os.environ.get("INVOCATION_ID") and shutil.which("systemd-run"):   # Campaign is a systemd unit
                 N[0] += 1
