@@ -355,6 +355,45 @@ image, and the image leaves in one of two forms.
 | 5. Pack it | `frames.planes_of`, or a PNG | the compact form when the page asks `pack=zstd` or `pack=deflate` and numpy is there, else a PNG |
 | 6. Answer | `get_replay_frame` of `meteorlink/web.py` | the body, and the facts of the frame in `X-Frame-Meta`. During a night this work runs at a low priority, one image at a time for four processors (`machine/cores.py`, `Gate`): the camera comes first |
 
+### encode: a file of raw frames in a checked video
+
+`encode.py` turns one closed file of raw frames (a segment or an event, `.bin` or `.binz`) into an 8-bit H.264 video
+of the same name next to it ([the format](../../video-format.md)). It makes one video and returns its sheet: it
+**removes nothing** and keeps no register, and the raw file is only read. Nothing calls it yet.
+
+```python
+sheet = encode.encode_file(src, "high", speed="superfast", check="read")   # EncodeError: no video is left
+```
+
+| Name | What it is |
+|---|---|
+| `QUALITIES` | `lossless` (crf 0) and `high` (crf 8) |
+| `SPEEDS` | the presets of libx264 that are offered: `ultrafast`, `superfast`, `veryfast`, `fast` |
+| `CHECKS` | `count`, `read`, `compare`: each does what the ones before do |
+| `BITS` | the pixel formats that can be encoded, and their bits; `refusal(fmt)` says why another one cannot |
+| `available()` | `None`, or why no video can be encoded here (no ffmpeg, no ffprobe, no libx264) |
+| `high8(data, w, h, fmt)` | the 8 high bits of every pixel of a raw frame |
+| `Stopped` | the `EncodeError` raised when `stop()` of the caller said to end |
+
+The source must be closed and whole: a `.binz` with its footer, a `.bin` of a whole number of frames (its size and
+pixel format are given by the caller), and a `.csv` as a driver writes it with exactly one row per frame
+(`events._rows`). The order is meant to leave, after a stop at any moment, the raw file as it was and no video that
+was not checked: ffmpeg writes `<name>.mkv.part` from the frames given on its standard input; the file is synced and
+read again (from the disk where the system can drop its cache); it is checked at the level asked; the source and its
+`.csv` are looked at again (a size or a date that changed gives no video); the file is given its name, never in the
+place of a file that has it, and the folder is synced (a folder that cannot be synced is an error, and the video is
+removed). A
+`.part` of the same name found at the start is what a stop left, and is removed: one program at a time encodes in a
+folder. The folder is asked read only (`host`) before the `.part` is made, every 25 frames while ffmpeg works (it
+is then stopped, and its `.part` left as it is) and before the name is given. As `events.write`, it is for a
+program that ends, not for the server. `read` says that the file decodes whole, not that its pixels are right:
+who removes a raw file for good asks for `compare`.
+
+ffmpeg is stopped when it takes longer than `TIMEOUT_S` plus `TIMEOUT_FRAME_S` per frame. With numpy the 8 high
+bits and the comparison are several times faster; without it the same is done in plain Python. A Mono12p frame of a
+`.binz` stored split already starts with its 8 high bits: they are taken there, after the CRC-32 of the frame was
+checked.
+
 ### keeper: the events of a launch, and what could go
 
 `keeper.py` is a program of its own, started as `python3 tools/keeper.py CAMERA_FOLDER --launch N` (the tool first
