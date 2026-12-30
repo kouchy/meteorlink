@@ -198,39 +198,19 @@
   .pop.rfpspop th { letter-spacing: 0; text-transform: none; }
 }
 
-/* ---- Viewer on a phone held upright ------------------------------------------------------------------------------
-   The image, with its toolbar and the playback bar, stays at the top of the screen while the rest of the tab scrolls
-   under it (timeline, labels, list): the object being labelled is in sight when its buttons are pressed. Each bar is
-   one line. What is of no use under a finger is not shown: where a panel is docked (there is one column here), the
-   grip that moves the playback bar, the zoom of the timeline with the wheel. */
-@media (max-width: 700px) and (orientation: portrait) {
-  #r_srcRow { flex-wrap: nowrap; gap: var(--sp-1); margin-bottom: var(--sp-2); }
+/* ---- Viewer on a phone, upright or on its side: what the two have in common ---------------------------------------
+   (the rules of each are in the two blocks that follow, and win over these: they come later) */
+@media (max-width: 700px) and (orientation: portrait), (max-height: 500px) and (max-width: 1024px) and (orientation: landscape) and (pointer: coarse) {
   #r_srcRow > label { flex: 1 1 0; min-width: 0; gap: 0 !important; font-size: 0; }   /* (the word "Source": the list says what it is) */
   #r_srcRow > label select { font-size: var(--fs-sm); }
   #r_srcRow > label { display: none; }   /* (the list of the browser: the button and its sheet stand for it) */
   #r_srcBtn { display: grid; flex: 1 1 0; min-width: 0; }
-  #r_srcRow > .btn { flex: none; width: var(--ctl-h); padding: 0; }
-
-  #r_view { --one-column: 1; position: sticky; top: calc(var(--ctl-h-sm) + var(--sp-2) + 1px); z-index: 4; height: auto; min-height: 0;
-    background: var(--page); border-radius: var(--r-md); }
   #r_pvBox { padding: var(--sp-1); }
   #r_pvBox .pvhead { flex-wrap: nowrap; gap: var(--sp-1); margin-bottom: var(--sp-1); overflow-x: auto; scrollbar-width: none; }
   #r_pvBox .pvhead > *, #r_ovrow { flex: none; flex-wrap: nowrap; }
-  #r_wheel.primary, #r_tpGrip, .gt-docks, #r_splitH { display: none !important; }   /* (the zoom is shown when it is off: two fingers on the timeline need it on) */
-  #r_imgBox { flex: none; height: min(62.5vw, 40dvh); }   /* (the frame of a 16:10 image; another one is centred in it) */
-  #r_transport .transport { grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-2); margin-top: var(--sp-1); }
-  #r_transport .transport label:not(#r_pvMin) { gap: 0; font-size: 0; }   /* (refresh, Speed: the lists say what they are) */
   #r_transport .transport label:not(#r_pvMin) select { font-size: var(--fs-sm); }
-  #r_transport .transport .tgrp { grid-column: 1 / -1; grid-row: 1; justify-self: stretch; justify-content: space-between; }
-  #r_transport .transport .tgrp .btn { flex: 1 1 0; }
-  #r_transport .transport .tgrp #r_play { flex: 2 1 0; }
-  #r_transport .transport .tside { grid-row: 2; min-width: 0; }
-  /* the preview of a camera: its buttons have their own line, and what it says (no camera, ...) one more */
-  #r_transport .transport #r_pvgrp { grid-column: 1 / -1; grid-row: 1; justify-self: stretch; flex-wrap: wrap; }
   #r_transport .transport #r_pvgrp .btn { flex: 1 1 auto; min-width: 0; padding: 0 var(--sp-2); }
   #r_transport .transport .tside.end:has(#prevMsg:not(:empty)) { grid-column: 1 / -1; grid-row: 3; flex-wrap: wrap; }
-
-  #r_tl { margin-top: var(--sp-1) !important; }
   #r_legend { flex-wrap: nowrap !important; gap: var(--sp-3) !important; overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
   #r_legend > span { flex: none; }
   #r_info { padding: var(--sp-1) var(--sp-2); font-size: var(--fs-xs); }
@@ -244,8 +224,6 @@
   /* under it, one line: the video, a proposal, the file for fmdt-check */
   #gt_bar .gt-head #gt_video, #gt_bar .gt-head #gt_prop, #gt_bar .gt-head #gt_export { order: 5; flex: 1 1 auto; min-width: 0; height: var(--ctl-h-sm);
     margin-right: 0; padding: 0 var(--sp-1); justify-content: center; white-space: nowrap; font-size: var(--fs-xs); }
-  .gt-grip { display: none !important; }
-  #gt_bar .gt-head { column-gap: var(--sp-1); }
   /* the card of a label: one column (it has three under the timeline of a wide screen); no key of a keyboard */
   #gt_bar:not(.side) .gtcard { display: block; }
   #gt_bar:not(.side) .gtcard > .gtsec + .gtsec { border-left: none; border-top: 1px solid var(--border); }
@@ -295,6 +273,33 @@
   #tab-replay:has(#r_pvBox.folded) #gt_dockB { margin-top: var(--sp-2); }
   #gt_bar.folded .gt-head::after { content: none; }
 }
+
+/* ---- Viewer on a phone held upright ------------------------------------------------------------------------------
+   The image, with its toolbar and the playback bar, stays at the top of the screen while the rest of the tab scrolls
+   under it (timeline, labels, list): the object being labelled is in sight when its buttons are pressed. Each bar is
+   one line. What is of no use under a finger is not shown: where a panel is docked (there is one column here), the
+   grip that moves the playback bar, the zoom of the timeline with the wheel. */
+@media (max-width: 700px) and (orientation: portrait) {
+  #r_srcRow { flex-wrap: nowrap; gap: var(--sp-1); margin-bottom: var(--sp-2); }
+  #r_srcRow > .btn { flex: none; width: var(--ctl-h); padding: 0; }
+
+  #r_view { --one-column: 1; position: sticky; top: calc(var(--ctl-h-sm) + var(--sp-2) + 1px); z-index: 4; height: auto; min-height: 0;
+    background: var(--page); border-radius: var(--r-md); }
+  #r_wheel.primary, #r_tpGrip, .gt-docks, #r_splitH { display: none !important; }   /* (the zoom is shown when it is off: two fingers on the timeline need it on) */
+  #r_imgBox { flex: none; height: min(62.5vw, 40dvh); }   /* (the frame of a 16:10 image; another one is centred in it) */
+  #r_transport .transport { grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-2); margin-top: var(--sp-1); }
+  #r_transport .transport label:not(#r_pvMin) { gap: 0; font-size: 0; }   /* (refresh, Speed: the lists say what they are) */
+  #r_transport .transport .tgrp { grid-column: 1 / -1; grid-row: 1; justify-self: stretch; justify-content: space-between; }
+  #r_transport .transport .tgrp .btn { flex: 1 1 0; }
+  #r_transport .transport .tgrp #r_play { flex: 2 1 0; }
+  #r_transport .transport .tside { grid-row: 2; min-width: 0; }
+  /* the preview of a camera: its buttons have their own line, and what it says (no camera, ...) one more */
+  #r_transport .transport #r_pvgrp { grid-column: 1 / -1; grid-row: 1; justify-self: stretch; flex-wrap: wrap; }
+
+  #r_tl { margin-top: var(--sp-1) !important; }
+  .gt-grip { display: none !important; }
+  #gt_bar .gt-head { column-gap: var(--sp-1); }
+}
 /* a low screen held upright: a lower image, for the timeline and a label to be in sight under it */
 @media (max-width: 700px) and (orientation: portrait) and (max-height: 620px) {
   #r_imgBox { height: min(62.5vw, 30dvh); }
@@ -316,14 +321,7 @@
   #tab-replay.active > #r_view { grid-column: 1; grid-row: 1 / span 40; position: sticky; top: 0; z-index: 4;
     height: calc(100dvh - var(--vw-bottom, 0px) - 2px); min-height: 0; }
   #r_srcRow { flex-wrap: nowrap; gap: var(--sp-1); margin: 0 0 var(--sp-2); }
-  #r_srcRow > label { flex: 1 1 0; min-width: 0; gap: 0 !important; font-size: 0; }
-  #r_srcRow > label select { font-size: var(--fs-sm); }
-  #r_srcRow > label { display: none; }   /* (the list of the browser: the button and its sheet stand for it) */
-  #r_srcBtn { display: grid; flex: 1 1 0; min-width: 0; }
   #r_srcRow > .btn { flex: none; }
-  #r_pvBox { padding: var(--sp-1); }
-  #r_pvBox .pvhead { flex-wrap: nowrap; gap: var(--sp-1); margin-bottom: var(--sp-1); overflow-x: auto; scrollbar-width: none; }
-  #r_pvBox .pvhead > *, #r_ovrow { flex: none; flex-wrap: nowrap; }
   #r_wheel.primary, #r_tpGrip, #r_fps, .gt-docks, .gt-grip, #r_splitH { display: none !important; }
   /* the playback bar: one line, refresh on the left, the speed on the right, their words left out */
   #r_transport .transport { grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--sp-1); margin-top: var(--sp-1); }
@@ -331,75 +329,13 @@
   #r_transport .transport .tside { grid-row: 1; flex-wrap: nowrap; gap: var(--sp-1); }
   #prevMsg:empty { display: none; }
   #r_transport .transport label:not(#r_pvMin) { font-size: 0; gap: 0; }
-  #r_transport .transport label:not(#r_pvMin) select { font-size: var(--fs-sm); }
   #r_transport .transport #r_period { width: 4.6rem; }
   #r_transport .transport #r_speed { width: 4.2rem; }
   #r_transport .transport .tgrp .btn { flex: 1 1 0; min-width: 0; padding: 0; }
   #r_transport .transport .tgrp #r_play { flex: 0 0 auto; padding: 0 var(--sp-2); }
   /* the preview of a camera: its buttons have their own line, and what it says (no camera, ...) one more */
   #r_transport .transport #r_pvgrp { grid-column: 1 / -1; grid-row: 2; justify-self: stretch; flex-wrap: wrap; }
-  #r_transport .transport #r_pvgrp .btn { flex: 1 1 auto; min-width: 0; padding: 0 var(--sp-2); }
-  #r_transport .transport .tside.end:has(#prevMsg:not(:empty)) { grid-column: 1 / -1; grid-row: 3; flex-wrap: wrap; }
   #r_tl { margin-top: 0 !important; touch-action: pan-y; }
-  #r_legend { flex-wrap: nowrap !important; gap: var(--sp-3) !important; overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
-  #r_legend > span { flex: none; }
-  #r_info { padding: var(--sp-1) var(--sp-2); font-size: var(--fs-xs); }
-  #gt_bar, #ol_bar { padding: var(--sp-2) !important; }
-  #r_view, #r_pvBox, #gt_bar, #ol_bar, #tl_bar { border-radius: var(--r-lg) !important; }   /* (the same corners for the four blocks) */
-  #gt_bar .gt-head, #ol_bar .ol-head, #r_right .cs-head { padding-right: 0; row-gap: var(--sp-2); }
-  #gt_bar .gt-head::after { margin-right: 0; }
-  #gt_bar .gt-head > b { flex: 1 1 0; min-width: 0; margin-right: 0; white-space: nowrap; }
-  #gt_bar .gt-head #gt_add { flex: 1 1 100%; justify-content: center; }
-  #gt_bar .gt-head #gt_video, #gt_bar .gt-head #gt_prop, #gt_bar .gt-head #gt_export { order: 5; flex: 1 1 auto; min-width: 0; height: var(--ctl-h-sm);
-    margin-right: 0; padding: 0 var(--sp-1); justify-content: center; white-space: nowrap; font-size: var(--fs-xs); }
-  /* the card of a label: one column (it has three under the timeline of a wide screen) */
-  #gt_bar:not(.side) .gtcard { display: block; }
-  #gt_bar:not(.side) .gtcard > .gtsec + .gtsec { border-left: none; border-top: 1px solid var(--border); }
-  #gt_bar kbd { display: none; }
-  #gt_bar .gtclasses { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr); }   /* (the middle one: "false positive") */
-  #gt_bar .gtcls { gap: var(--sp-1); padding: 0 var(--sp-1); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; }
-  /* the first and the last frame of a label side by side: where each is, and its three buttons under it */
-  #gt_bar .gtends { grid-template-columns: auto auto minmax(0, 1fr) auto auto minmax(0, 1fr); gap: var(--sp-1); }
-  #gt_bar .gtends > :nth-child(1) { grid-area: 1 / 1; } #gt_bar .gtends > :nth-child(2) { grid-area: 1 / 2; } #gt_bar .gtends > :nth-child(3) { grid-area: 1 / 3; }
-  #gt_bar .gtends > :nth-child(5) { grid-area: 1 / 4; padding-left: var(--sp-2); } #gt_bar .gtends > :nth-child(6) { grid-area: 1 / 5; } #gt_bar .gtends > :nth-child(7) { grid-area: 1 / 6; }
-  #gt_bar .gtends > :nth-child(4) { grid-area: 2 / 1 / 3 / 4; } #gt_bar .gtends > :nth-child(8) { grid-area: 2 / 4 / 3 / 7; padding-left: var(--sp-2); }
-  #gt_bar .gtends .xy { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  #gt_bar .gtends .acts { display: flex; flex-wrap: nowrap; gap: 2px; min-width: 0; }
-  #gt_bar .gtends .acts .btn { flex: 1 1 auto; min-width: 0; padding: 0 var(--sp-1); font-size: var(--fs-xs); }
-  #gt_bar .gtends .acts ui-icon { display: none; }
-  /* less air in the card */
-  #gt_bar .gthd { padding: var(--sp-2) var(--sp-3); }   /* (the length takes what is left of the line, or the next one with the cross) */
-  #gt_bar .gthd .len { flex: 1 1 6rem; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--fs-xs); }
-  #gt_bar .gthd .btn.x { flex: none; }
-  #gt_bar .gtcard { margin-top: var(--sp-2); }
-  #gt_bar .gtsec { padding: var(--sp-2) var(--sp-3); }
-  #gt_bar .gtsec .gtk { margin-bottom: var(--sp-1); }
-  #gt_bar .gtmore { margin-top: var(--sp-1); }
-  /* a block folded to one line (static/app/replay/panels.js): its button and its title */
-  main .btn.foldbtn, #gt_bar .gt-head .foldbtn, #ol_bar .ol-head .foldbtn, #tl_bar .tl-head .foldbtn { display: inline-flex !important; order: -1; flex: none; width: var(--ctl-h-sm); height: var(--ctl-h-sm); padding: 0; justify-content: center; font-size: var(--fs-lg); }
-  #r_pvBox.folded > :not(.pvhead), #r_pvBox.folded .pvhead > :not(.pvtitle):not(.foldbtn),
-  #gt_bar.folded > :not(.gt-head), #gt_bar.folded .gt-head > :not(b):not(.foldbtn),
-  #tl_bar.folded:not(.notl) > :not(.tl-head):not(#r_info.err), #tl_bar.folded .tl-head > :not(b):not(.foldbtn),
-  #ol_bar.folded > :not(.ol-head), #ol_bar.folded .ol-head > :not(b):not(.foldbtn) { display: none !important; }
-  #r_pvBox.folded .pvhead, #gt_bar.folded .gt-head, #ol_bar.folded .ol-head, #tl_bar.folded .tl-head { margin-bottom: 0 !important; }
-  /* the four folded lines look the same: as high, the same title, and the corners of the block unfolded */
-  #r_pvBox.folded, #gt_bar.folded, #ol_bar.folded, #tl_bar.folded:not(.notl) { padding: var(--sp-1) var(--sp-2) !important; }
-  #r_pvBox.folded b, #gt_bar.folded b, #ol_bar.folded b, #tl_bar.folded b { font-weight: 600; }
-  #gt_bar.folded, #ol_bar.folded { margin-bottom: var(--sp-2) !important; }
-  #gt_bar { margin-top: 0 !important; margin-bottom: var(--sp-2) !important; }   /* (the same space between the four blocks: the one above brings it) */
-  #tl_bar:not(.notl) { padding: var(--sp-2) !important; margin-bottom: var(--sp-2); }
-  #tl_bar .tl-head > b { flex: 1 1 auto; min-width: max-content; margin-right: 0; white-space: nowrap; }
-  #tl_bar:not(.notl):not([data-det="1"]) :is(#r_legend, #r_info:not(.err)) { display: none !important; }   /* (the details: asked for, on a phone) */
-  #tab-replay #r_view:has(#r_pvBox.folded) { position: static; }   /* (it scrolls with the page; the colour of the preview stays) */
-  #r_pvBox.folded .pvhead, #gt_bar.folded .gt-head, #ol_bar.folded .ol-head, #tl_bar.folded .tl-head { min-height: var(--ctl-h-sm); align-items: center; gap: var(--sp-2); overflow: visible; }
-  #r_pvBox .pvtitle { margin: 0 var(--sp-1) 0 0; color: var(--text-strong); font-size: var(--fs-md); letter-spacing: 0; text-transform: none; }
-  main .btn.foldbtn { background: transparent; border-color: transparent; }
-  /* what is said of the image shown goes with the preview */
-  #r_info { margin-bottom: var(--sp-2); }
-  /* (the keys of a keyboard: of no use on a phone) */
-  #r_keysBtn { display: none; }
-  #tab-replay:has(#r_pvBox.folded) #gt_dockB { margin-top: var(--sp-2); }
-  #gt_bar.folded .gt-head::after { content: none; }
   #r_listBox { max-height: none; }   /* (the list scrolls with the column, not by itself) */
   #tab-replay #r_list th { background: linear-gradient(var(--surface-pop), var(--surface-pop)), var(--page); }   /* (never see-through: the rows pass under it) */
   /* the preview folded: one column, the line of the preview above the rest */
