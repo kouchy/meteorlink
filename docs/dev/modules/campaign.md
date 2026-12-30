@@ -232,7 +232,16 @@ source at its left, however often the page asks.
 So the frame rate of the tile *Camera* is the mean between the last two status lines of the driver, about 10 s, even
 on a page refreshed every second. `camera_status()` makes the block of one camera, `build_status()` calls it for each
 one shown and adds what belongs to the machine: the hours left on a disk divide its free space by the rates of **all**
-the cameras that write on it.
+the cameras that write on it (none recording on it: no hours). Each line of a disk also carries `speed`, what
+`diskspeed.py` measured of it: once when the disk is mounted (`watch_loop`, a thread of `campaign.py serve` that looks
+at the disks every 10 s), and when an operator asks (`POST /api/disks/speed`). One file is written, synced as it
+goes, read again and removed in a folder of the nights of the disk that is open for writing; never while a camera
+records (`disks.running_outs`, asked again a few times a second: a night that starts ends the measure), never in a
+folder that is read only, never on a disk found not properly unmounted (`disks.UNCLEAN`) or not looked at yet.
+The watch forgets a disk only once it is no longer mounted, and concludes nothing from a look that cannot tell
+(`lsblk` failed, the configuration cannot be read). The lock of the marks is held for the question only: the folder is noted in
+`disks.MEASURED`, which refuses to mark it read only or to unmount its disk meanwhile. Kept per disk (`disks.disk_id`) in
+`disk_speed.json` of the state folder.
 
 The next picture is the last line of the one above in detail: how `SysMonitor` turns counters into numbers. At the
 top, who sets the pace and who uses the result; at the bottom, the same readings used twice, over 10 s and over 5 s.

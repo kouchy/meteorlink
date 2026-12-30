@@ -1497,8 +1497,10 @@ def build_status(w, now):
     disk["rate_gb_h"] = rate
     for d in dl:
         d["current"] = d["mount"] == dmount
-        d["hours_left"] = max(0.0, d["free_gb"] - 20.0) / (rate or GB_PER_HOUR["Mono12p"]) if d["free_gb"] is not None else None
+        d["hours_left"] = max(0.0, d["free_gb"] - 20.0) / rate if rate and d["current"] and d["free_gb"] is not None else None
+        d["speed"] = disk_speed(d["mount"], d.get("internal")) if d.get("mounted") else None
     disk["disks"] = dl
+    disk["int_speed"] = disk_speed(HOME, True)
     if rate and cur["free_gb"] is not None:
         disk["hours_left"] = max(0.0, cur["free_gb"] - 20.0) / rate
         if night.get("end"):
@@ -2226,6 +2228,29 @@ def delete_camera_preset(w, now, p):
     if not w.cam_presets.get(str(p.get("driver") or ""), {}).pop(str(p.get("name") or ""), None):
         return 404, {"error": "no such preset"}
     return 200, {"ok": True, "presets": camera_presets_api(w)[1]["presets"]}
+
+
+DISK_SPEEDS = {}   # mount -> what was measured of each disk, as when it is mounted (meteorlink/campaign/diskspeed.py)
+
+
+def disk_speed(mount, internal):
+    """As measured when the disk was mounted (made up), until "Measure the speeds again" of Machine."""
+    return DISK_SPEEDS.setdefault(mount, dict({"read_mbs": 88.6, "write_mbs": 44.1} if internal else {"read_mbs": 405.0, "write_mbs": 371.2},
+                                              bytes=256 * 2 ** 20, when="2026-12-13T16:02:11Z"))
+
+
+def disks_speed(w, now, p):
+    if w.run:
+        return 409, {"error": "a night is recording: the disks are measured when nothing records"}
+    time.sleep(1.5)
+    out = []
+    want = p.get("mount")
+    for d in disks(w, now)[0] + ([] if any(d.get("internal") for d in disks(w, now)[0]) else [{"mount": HOME, "name": "Internal", "mounted": True, "internal": True}]):
+        if d.get("mounted") and want in (None, d["mount"]):
+            DISK_SPEEDS[d["mount"]] = dict({"read_mbs": 91.3, "write_mbs": 46.8} if d.get("internal") else {"read_mbs": 412.0, "write_mbs": 377.5},
+                                           bytes=256 * 2 ** 20, when=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)))
+            out.append({"mount": d["mount"], "name": d["name"], "speed": DISK_SPEEDS[d["mount"]]})
+    return 200, {"disks": out}
 
 
 def stop_preview(w, now, p):
@@ -3273,7 +3298,7 @@ POST_ROUTES = {
     "/api/start": start_night, "/api/start/check": lambda w, now, p: (200, {"issues": check_options(p)}), "/api/stop": stop_night,
     "/api/configure": configure_camera, "/api/camera/name": set_camera_name, "/api/preview/start": start_preview, "/api/preview/stop": stop_preview,
     "/api/camera/preset": save_camera_preset, "/api/camera/preset/delete": delete_camera_preset, "/api/mount": stor_mount_known,
-    "/api/storage/mount": stor_mount, "/api/storage/unmount": stor_unmount, "/api/storage/disk": stor_disk,
+    "/api/disks/speed": disks_speed, "/api/storage/mount": stor_mount, "/api/storage/unmount": stor_unmount, "/api/storage/disk": stor_disk,
     "/api/storage/folder": stor_folder, "/api/storage/browse": stor_browse, "/api/storage/mkdir": stor_mkdir,
     "/api/storage/timezone": stor_timezone,
     "/api/fmdt/preset": save_preset, "/api/fmdt/preset/delete": delete_preset, "/api/fmdt/apply": apply_fmdt_live,

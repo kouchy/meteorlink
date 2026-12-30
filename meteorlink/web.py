@@ -24,7 +24,7 @@ from meteorlink import roles
 from meteorlink.campaign.camera import configure_camera, set_camera_name, start_preview, stop_preview
 from meteorlink.campaign.checks import check_clock, preflight
 from meteorlink.core import CFG, HERE, STATE_DIR
-from meteorlink.campaign import campresets, checks, disks, drivers, keepleft, nightctl, presets, schedule, site
+from meteorlink.campaign import campresets, checks, disks, diskspeed, drivers, keepleft, nightctl, presets, schedule, site
 from meteorlink.campaign.fmdt import apply_fmdt_live, fmdt_pause, fmdt_retry
 from meteorlink.campaign.live import black_measure, compress_estimate, live_frame
 from meteorlink.campaign.launch import defaults, set_night_end, start_night, stop_night
@@ -549,6 +549,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/preview/start": start_preview, "/api/mount": disks.mount_known,
                   "/api/storage/mount": disks.mount_disk, "/api/storage/unmount": disks.unmount_disk,
                   "/api/storage/disk": disks.set_disk, "/api/storage/folder": disks.set_folder,
+                  "/api/disks/speed": diskspeed.measure,
                   "/api/storage/browse": disks.browse, "/api/storage/timezone": disks.set_time_zone, "/api/storage/mkdir": disks.make_dir,
                   "/api/fmdt/preset": presets.save, "/api/fmdt/preset/delete": presets.delete,
                   "/api/camera/preset": campresets.save, "/api/camera/preset/delete": campresets.delete, "/api/fmdt/apply": apply_fmdt_live,

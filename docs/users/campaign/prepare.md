@@ -69,6 +69,10 @@ In **Machine → Disks and folders**:
 
 The Viewer reads the nights of every folder of the list.
 
+When a disk that holds a folder with *write* ticked is mounted, Campaign measures once how fast it reads and writes:
+Monitor shows it in [Disk free](watch.md#disk-free-the-speeds-and-the-hours). **Measure the speeds again**, for an
+operator, does it on demand.
+
 ### A folder that is read only
 
 A folder whose *write* is not ticked is **read only**: MeteorLink writes nothing in it, makes nothing in it and removes

@@ -622,6 +622,30 @@ def _running_outs():
     return outs
 
 
+def running_outs():
+    """The folders being recorded now, for who must not take the disk from a night (diskspeed.py)."""
+    return _running_outs()
+
+
+MEASURED = []   # the folders in which the speed of a disk is measured now (diskspeed.py): a file is written there
+BEING_MEASURED = "the speed of this disk is being measured: try again in a moment"
+
+
+def lsblk_failed():
+    """Whether the last look at the external disks failed: external_disks() then gave none, which says nothing."""
+    with LOCK:
+        return bool(_EXT.get("failed"))
+
+
+def disk_id(mount, inner):
+    """What names a disk in what is kept of it (its speeds): "internal" for the disk of the home folder, the UUID
+    of an external disk mounted at `mount`, else the mount point itself."""
+    if inner:
+        return "internal"
+    at = os.path.realpath(mount)
+    return next((d["uuid"] for d in external_disks() if d["uuid"] and d["mount"] and os.path.realpath(d["mount"]) == at), mount)
+
+
 def _inside(path, folder):
     path, folder = os.path.realpath(path), os.path.realpath(folder)
     return path == folder or path.startswith(folder.rstrip("/") + "/")
@@ -662,6 +686,8 @@ def _written_now(now, removed=False):
         return (f is not None and (f["key"] in keys or any(k in keys for k in f.get("same") or []))) or _holds(p, path)
     if any(here(o) for o in _running_outs()):
         return "a night running records in this folder: stop it first"
+    if any(here(m) for m in list(MEASURED)):
+        return "the speed of its disk is being measured in this folder: try again in a moment"
     who = sorted({what for where, what in writers.living() if where == "?" or here(where)})
     if who:
         return "a program of MeteorLink writes in this folder (%s): try again when it has ended" % ", ".join(who)
@@ -731,6 +757,8 @@ def _mount(d, write=False):
             ok, out = _udisks("unmount", uuid)
             if ok:
                 ok, out = _udisks("mount", uuid)
+    if not ok:
+        LOOKED.discard(uuid)   # not mounted by this process after all: looked up in the kernel log if it is found mounted
     LAST[uuid] = {"t": time.time(), "ok": ok, "msg": out}
     external_disks(fresh=True)
     return ok, out
@@ -745,6 +773,8 @@ def mount_disk(p):
         return 404, {"error": "no external disk with this UUID is plugged in"}
     write = p.get("write") is True
     if d["mount"] and write and mounted_ro(d["mount"]):
+        if any(_inside(m, d["mount"]) for m in list(MEASURED)):
+            return 409, {"error": BEING_MEASURED}
         ok, out = _udisks("unmount", uuid)
         if not ok:
             return 500, {"error": out or "udisksctl failed (a program may still use the disk)"}
@@ -764,6 +794,8 @@ def unmount_disk(p):
         return 404, {"error": "this disk is not mounted"}
     if any(_inside(o, d["mount"]) for o in _running_outs()):
         return 409, {"error": "a night running records on this disk: stop it first"}
+    if any(_inside(m, d["mount"]) for m in list(MEASURED)):
+        return 409, {"error": BEING_MEASURED}
     rc, out = run(["udisksctl", "unmount", "--no-user-interaction", "-b", d["dev"] or "/dev/disk/by-uuid/" + uuid], timeout=60)
     LAST[uuid] = {"t": time.time(), "ok": rc == 0, "msg": out.strip()}
     external_disks(fresh=True)
@@ -983,10 +1015,12 @@ def automount_once():
     LOOKED.intersection_update({d["uuid"] for d in plugged})
     for d in plugged:
         if d["mount"] and d["fs"] in NO_JOURNAL and d["uuid"] not in LOOKED:   # not mounted by this process
-            LOOKED.add(d["uuid"])
-            if _cut_since_plugged(d["dev"]):
-                UNCLEAN.add(d["uuid"])
-                print("disk %s: it was not properly unmounted" % (d["label"] or d["uuid"]), flush=True)
+            cut = _cut_since_plugged(d["dev"])   # (the whole kernel log of this boot: it takes time)
+            if d["uuid"] not in LOOKED:   # (else an operator mounted it meanwhile, and chose)
+                if cut:
+                    UNCLEAN.add(d["uuid"])
+                    print("disk %s: it was not properly unmounted" % (d["label"] or d["uuid"]), flush=True)
+                LOOKED.add(d["uuid"])   # last: "the answer is known" for who waits for it before writing (diskspeed.py)
     tried = []
     for d in plugged:
         last = LAST.get(d["uuid"])

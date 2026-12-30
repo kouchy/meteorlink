@@ -9,12 +9,12 @@ import time
 from meteorlink.recording import layout
 from meteorlink.recording import segz
 
-from meteorlink.campaign import camnames, campresets, drivers, keepmode, nightctl, presets
+from meteorlink.campaign import camnames, campresets, diskspeed, drivers, keepmode, nightctl, presets
 from meteorlink.campaign.acqlog import LogParser
 from meteorlink.campaign.camera import preview_state
 from meteorlink.campaign.checks import CLOCK, EVENTS_SHARE, GPS, camera_seen, gps_set_up
-from meteorlink.core import CFG, GB_PER_HOUR, SHARE_DIR, STATE_DIR, STATUS_PERIOD_S, disk_free_gb, iso, read_json, tail_lines
-from meteorlink.campaign.disks import config_path, default_folder, disk_of, folders, fs_root, night_dir, on_internal, unclean_disks
+from meteorlink.core import CFG, SHARE_DIR, STATE_DIR, STATUS_PERIOD_S, disk_free_gb, iso, read_json, tail_lines
+from meteorlink.campaign.disks import config_path, default_folder, disk_id, disk_of, folders, fs_root, night_dir, on_internal, unclean_disks
 from meteorlink.campaign.fmdt import fmdt_info
 from meteorlink.recording.fmdtparams import FMDT_PARAMS
 from meteorlink.campaign.live import black_clip
@@ -543,11 +543,11 @@ def nowhere_msg(lines):
         "%s (%s)" % (d["mount"], d.get("state") or "not mounted") for d in lines if not d["mounted"]))
 
 
-def disk_lines(fl):
+def disk_lines(fl, speeds=None):
     """The lines of Disk free in Monitor: one per disk that holds a writable folder of the nights (its free space is
     shared by its folders). internal: the disk is the internal one (the one of the home folder), which Monitor then
     shows on this line only, under its name, and not a second time below the others."""
-    lines, seen = [], set()
+    lines, seen, speeds = [], set(), speeds or {}   # speeds: what was measured of each disk (diskspeed.known)
     for f in fl:
         if not f["write"]:
             continue
@@ -559,7 +559,7 @@ def disk_lines(fl):
             inner = on_internal(f["path"])
             lines.append({"mount": m, "name": INTERNAL if inner else f["label"] or os.path.basename(m.rstrip("/")) or m,
                           "mounted": True, "free_gb": f["free_gb"], "total_gb": f["total_gb"], "current": False,
-                          "internal": inner})
+                          "internal": inner, "speed": speeds.get(disk_id(m, inner))})
         elif f["key"] not in seen:
             seen.add(f["key"])
             lines.append({"mount": f["name"], "name": f["label"] or f["name"], "mounted": False, "free_gb": None,
@@ -587,13 +587,14 @@ def build_status():
     fl = folders()
     r["paths_machine"] = machine_paths(fl)
     ifree, itotal = disk_free_gb(os.path.expanduser("~"))  # internal disk: FMDT per-frame logs, dashboard state, console logs
-    disks = disk_lines(fl)
+    speeds = diskspeed.known()
+    disks = disk_lines(fl, speeds)
 
     many = len(shown) > 1
-    blocks = [camera_status(now, night, procs, state, fl, disks, (ifree, itotal), many, alert)
+    blocks = [camera_status(now, night, procs, state, fl, disks, (ifree, itotal, speeds.get("internal")), many, alert)
               for night, procs, state in shown]
 
-    # hours of recording each disk can still hold: the rates of the cameras recording on it added up (else Mono12p)
+    # hours of recording each disk can still hold: the rates of the cameras recording on it added up (none: no hours)
     rec = [b for b in blocks if b["night"]["running"]]
     keep = max([b["_keep"] for b in rec] or [20.0])
 
@@ -611,7 +612,8 @@ def build_status():
         rate, room = net(on)
         d["current"] = bool(on) or (not rec and d["mount"] == blocks[0]["disk"]["mount"])
         d["cameras"] = [b["night"].get("camera_name") for b in on]
-        d["hours_left"] = max(0.0, d["free_gb"] - keep - room) / (rate or GB_PER_HOUR["Mono12p"]) if d["free_gb"] is not None else None
+        # only at a rate that is measured: without a camera recording on it, nothing says how fast the disk would fill
+        d["hours_left"] = max(0.0, d["free_gb"] - keep - room) / rate if rate and d["free_gb"] is not None else None
     for b in blocks:
         disk, night = b["disk"], b["night"]
         on = [x for x in rec if x["disk"]["mount"] == disk["mount"]]
@@ -824,7 +826,7 @@ def camera_status(now, night, procs, state, fl, disks, internal, many, alert):
     dname = "" if not dmount else INTERNAL if inner else os.path.basename(dmount.rstrip("/")) or dmount
     disk = {"mount": dmount, "name": dname, "label": dname, "mounted": bool(dmount), "internal": inner}
     free, total = disk_free_gb(where) if where else (None, None)
-    disk.update(free_gb=free, total_gb=total, int_free_gb=internal[0], int_total_gb=internal[1])
+    disk.update(free_gb=free, total_gb=total, int_free_gb=internal[0], int_total_gb=internal[1], int_speed=internal[2] if len(internal) > 2 else None)
     rate = None
     last = acq.get("last")
     try:

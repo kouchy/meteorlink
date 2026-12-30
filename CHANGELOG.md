@@ -8,6 +8,12 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **Monitor, Disk free: the size and the speeds of each disk, and the hours left only while a night records.** The
+  tile gives the free space, the size, and the reading and writing speeds of each disk, measured once when the
+  disk is mounted (a file of 256 MB written, read again and removed; never while a night records, never in a
+  folder that is read only); Machine → Disks and folders has **Measure the speeds again**, for an operator. The
+  hours left were shown at all times, computed without a night for a
+  camera recording without compression: they are now shown only while a camera records, at the rate measured.
 - **Campaign has the light theme of the Catalog.** ⚙ offers **Outdoor**, **Indoor** and **Light**; the images of the
   sky stay on black, and the red light and the dimming stay for Outdoor only.
 - **Start: Keep is section 3, before the camera and the detection, and Meteors only rules out “No detection”.** What

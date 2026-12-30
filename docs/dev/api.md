@@ -304,6 +304,7 @@ milliseconds each step took on the machine (`read`, `disk`, `image`, `pack`).
 | `POST /api/storage/mkdir` | `path`, `name` | make a folder; refused (403) in a folder of the nights that is read only |
 | `POST /api/storage/mount` | `uuid`, `write` | mount an external disk; `write`: for writing even when it was not properly unmounted |
 | `POST /api/storage/unmount` | `uuid` | unmount it; refused (409) while a night records on it |
+| `POST /api/disks/speed` | `mount` (optional) | measure again how fast the disks of Disk free read and write (one of them with `mount`), as Campaign does by itself when a disk is mounted: a file of 256 MB written, read again and removed in a folder of the nights of each that is open for writing (the internal disk without one: in the state folder). Refused (409) while a night records or while a measure runs, stopped when a night starts; never in a folder that is read only, nor on a disk found not properly unmounted or whose state is not known yet (said in the `error` of that disk). Answers `disks`: `mount`, `name`, and `speed` (`write_mbs`, `read_mbs`, `bytes`, `when`) or `error` for each |
 | `POST /api/storage/disk` | `uuid`, `automount`; or `uuid`, `forget` | a known disk: mounted by itself, or forgotten |
 | `POST /api/storage/timezone` | `tz` | the time zone of the site, for the names of the nights (`""`: the one of the machine) |
 | `POST /api/mount` | | mount every known disk that is plugged in and not mounted |

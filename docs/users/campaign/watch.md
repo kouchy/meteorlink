@@ -56,12 +56,40 @@ Mark 5 of the picture.
 
 | Tile | All is well when |
 |---|---|
-| **Disk free** | the hours left on the disk of the night go beyond the end of the night, and the internal disk has 10 GB or more. An octagon: less than 1 h left. One line per mounted disk that holds a folder of the nights open for writing, the disk of the night first. *Internal* is the disk of the machine: a line of its own, without hours, unless such a folder is on it |
+| **Disk free** | while a night records: the hours left on its disk go beyond the end of the night (an octagon: less than 1 h left). Without a night: the disk of the nights has 20 GB or more. Always: the internal disk has 10 GB or more. One line per mounted disk that holds a folder of the nights open for writing, the disk of the night first: its free space, its size, and how fast it reads and writes. *Internal* is the disk of the machine: a line of its own unless such a folder is on it. See [the speeds and the hours](#disk-free-the-speeds-and-the-hours) |
 | **Clock** | it says *sync*, on the source chosen in Machine → Time. With the manual source: *set by hand*, set less than 7 days ago, and no more than 1 s from a source that is only watched. *NOT SET*: [set the time](../time.md#the-clock-set-by-hand) |
 | **GPS** | it has a 3D fix: it knows its position and the time. Without a fix, it is an error only when the clock follows the GPS. No receiver: no tile |
 | **CPU** | under 90 %, and not too hot |
 | **Power** | the supply is good, and the USB devices ask no more than the ports give |
 | **RAM used** | 2 GB or more are available |
+
+#### Disk free: the speeds and the hours
+
+For each disk the tile gives its free space, its size, and how fast it **reads** and **writes** a large file from its
+start to its end, in MB/s: the way a night is recorded and the Viewer reads it.
+
+The speeds are measured **once, when the disk is mounted** (also when it gets its first folder open for writing,
+and when Campaign starts for a disk never measured), and kept: the line of a disk says when, under the pointer. The measure writes a file of 256 MB in a folder of the
+nights of the disk that is open for writing, reads it again and removes it; a slow disk is measured on what it did
+in 10 s each way. A night comes first: nothing is measured while a camera records (a disk mounted meanwhile is
+measured once the night is over), and a measure stops when a night starts. Nothing is ever written in a folder that
+is read only: a disk whose folders are all read only is not measured. Neither is a disk found
+[not properly unmounted](prepare.md#disks-and-folders), until it is checked or you allow writing on it. While a disk
+is measured (20 s at most) it cannot be unmounted from the page. An operator can measure again from
+[Machine → Disks and folders](prepare.md#disks-and-folders), **Measure the speeds again**.
+
+A dash stands for what was not measured; where the system cannot forget the file before reading it (not Linux), no
+reading speed is given. The internal disk, when no folder of the nights is on it, is measured in the folder of the
+files of the dashboard. If Campaign is stopped in the middle of a measure, its file (`.meteorlink-speed-….tmp`)
+stays until the next measure in that folder.
+
+As a guide, a camera of 1920 × 1200 in Mono12p at 25 frames per second writes 86 MB/s without compression, about a
+quarter of it with.
+
+The column **left h**, the hours of recording left, is there only while a night records (on a phone it then takes
+the place of the size): it divides the free space by what the cameras really write on the disk now. Without a night
+nothing says how fast the disk would fill (the camera, the compression and what is kept all change it): the tile
+then only warns under 20 GB free, and Start gives the estimate for the settings chosen there.
 
 The **CPU** tile gives the mean of all the cores over the last 10 seconds, then the **busiest core**: one core at
 100 % is only 25 % of a machine with four, and it is the busiest core that tells whether an acquisition has room.

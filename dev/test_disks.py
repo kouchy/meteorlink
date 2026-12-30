@@ -274,8 +274,26 @@ check("... a message from before it was plugged in, or of another disk, does not
       found_mounted(says(1, "sdb") + ATTACHED % (5, "sdb") + says(6, "sdbc1") + ATTACHED % (7, "sdc")) == ([], []))
 check("... another disk plugged in after does not hide it",
       found_mounted(ATTACHED % (5, "sdb") + says(6, "sdb") + ATTACHED % (7, "sdbc"))[0] == [("BBBB-2222", False)])
+SEEN_WHILE, real_cut = [], disks._cut_since_plugged
+
+
+def slow_cut(dev):   # the kernel log takes time to read: what the others see meanwhile
+    SEEN_WHILE.append(sorted(disks.LOOKED))   # (the two disks are looked up, one after the other)
+    return real_cut(dev)
+
+
+disks._cut_since_plugged = slow_cut
+found_mounted(ATTACHED % (5, "sdb") + says(6, "sdb"))
+disks._cut_since_plugged = real_cut
+check("... its state is not said to be known while the kernel log is read (nothing writes on it meanwhile: diskspeed.py)",
+      SEEN_WHILE == [[], ["AAAA-1111"]] and "BBBB-2222" in disks.LOOKED and "BBBB-2222" in disks.UNCLEAN)
 PLUGGED.discard("BBBB-2222"); disks.automount_once(); disks.HELD.clear(); disks.LAST.clear()
 MOUNTS["BBBB-2222"] = None; PLUGGED.add("BBBB-2222"); KERNEL = ""; ext()
+FAIL_MOUNT = True
+disks.mount_disk({"uuid": "BBBB-2222"})
+FAIL_MOUNT = False
+check("a mount that failed leaves the state of the disk to be looked up", "BBBB-2222" not in disks.LOOKED)
+disks.HELD.clear(); disks.LAST.clear(); ext()
 
 # ---- browse and make a folder
 c, r = disks.browse({})

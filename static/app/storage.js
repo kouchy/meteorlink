@@ -150,6 +150,14 @@ export function init() {
     if (!r.error) notify('ok', 'Time zone of the site saved: tonight is ' + r.night_today);
   });
   $('#stRefresh').onclick = () => busy($('#stRefresh'), stLoad);
+  $('#stSpeed').onclick = () => busy($('#stSpeed'), async () => {   // (the speeds shown by Monitor, Disk free)
+    const t = notify('info', 'Measuring the speeds of the disks…', 120000);
+    const r = await api('/api/disks/speed', {}); t.remove();
+    if (r.error) { if (!r.denied) notify('error', 'Disks not measured: ' + r.error); return; }
+    const done = (r.disks || []).filter(x => !x.error).map(x => `${x.name} ${x.speed.read_mbs == null ? '' : 'reads ' + num(x.speed.read_mbs) + ', '}writes ${num(x.speed.write_mbs)} MB/s`);
+    if (done.length) notify('ok', 'Disks measured: ' + done.join(' · '), 12000);
+    (r.disks || []).filter(x => x.error).forEach(x => notify('warn', `${x.name}: not measured: ${x.error}`, 12000));
+  });
   $('#mountBtn').onclick = () => busy($('#mountBtn'), async () => {
     const t = notify('info', 'Mounting the known disks…', 60000);
     const r = await act('/api/mount', {}, 'Disks'); t.remove();

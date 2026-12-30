@@ -24,6 +24,7 @@ import threading
 
 from meteorlink.campaign import nightctl
 from meteorlink.campaign import recordinghost
+from meteorlink.campaign import diskspeed
 from meteorlink.machine import cpu
 from meteorlink.machine import machine
 from meteorlink.machine import netconf
@@ -88,6 +89,7 @@ def main(argv=None):
     cpu.start()   # the choice "performance during the nights" follows the nights
     timesource.start()   # a clock set by hand: the time seen is noted, the hardware clock is set from it
     threading.Thread(target=automount_loop, daemon=True).start()   # at boot no desktop session mounts the disks
+    threading.Thread(target=diskspeed.watch_loop, daemon=True).start()   # a disk just mounted: its speeds are measured, once
     srv = Server((a.bind, a.port), Handler)
     _, err = config_error()
     print("MeteorLink Campaign on http://%s:%d/  (drivers %s, folders of the nights: %s)" % (
