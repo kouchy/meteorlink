@@ -288,8 +288,12 @@ tr.selrow td, tr.selrow:hover td { background: var(--sel-bg); box-shadow: inset 
 #ntfN.error { background: var(--err); } #ntfN.warn { background: var(--warn); } #ntfN.unread { background: var(--accent); }
 .ntfh { color: var(--text-muted); font-size: var(--fs-xs); font-weight: 700; letter-spacing: .08em; }
 
+/* a piece of a sentence that stays whole while the line has room for it (and is cut only when wider than its box) */
+.nw { display: inline-block; }
+
 .modal { background: #000000d9; }
 :root[data-theme="indoor"] .modal { background: #050a18b3; backdrop-filter: blur(.6rem); -webkit-backdrop-filter: blur(.6rem); }
+:root[data-theme="light"] .modal { background: #0e162666; backdrop-filter: blur(.5rem); -webkit-backdrop-filter: blur(.5rem); }
 .modalBox { background: var(--glass-bg); border: 1px solid var(--glass-border); border-radius: var(--r-lg); padding: var(--sp-4);
   box-shadow: var(--shadow-pop), var(--glass-hi); }
 /* a text field of a dialog grows downwards only, within the box (dragged sideways it would leave it) */

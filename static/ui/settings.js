@@ -2,7 +2,7 @@
 // Independent of the dashboard: any page that loads ui/tokens.css can use it.
 //
 //   import { uiSettings } from './ui/settings.js';
-//   uiSettings.get()                      -> {theme: 'outdoor' | 'indoor', scale: 0.8 .. 1.6}
+//   uiSettings.get()                      -> {theme: 'outdoor' | 'indoor' | 'light', scale: 0.8 .. 1.6}
 //   uiSettings.set({theme: 'indoor'})     applies at once, stores, tells the subscribers
 //   uiSettings.subscribe(s => redraw())   for what is drawn in a canvas (it cannot follow CSS by itself)
 //   uiSettings.color('--c-meteor')        value of a token in the current theme, for canvases
@@ -14,7 +14,7 @@
 //   <button data-ui-scale-reset>         back to 100 %
 
 const KEY = 'ui_settings';
-export const THEMES = ['outdoor', 'indoor', 'light'];   // light: offered by the Catalog only
+export const THEMES = ['outdoor', 'indoor', 'light'];
 export const SCALE = {min: 0.8, max: 1.6, step: 0.05, def: 1};
 const clamp = v => Math.min(SCALE.max, Math.max(SCALE.min, Math.round((+v || SCALE.def) * 100) / 100));
 const subs = new Set();

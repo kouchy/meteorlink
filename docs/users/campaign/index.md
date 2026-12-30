@@ -14,7 +14,7 @@ on the Wi-Fi of the machine, without Internet, on a phone as on a laptop.
 
 The screenshots of this guide were made on a Raspberry Pi 5 that records the demo camera, in the *Indoor* theme. The
 first time you open it, the page is dim and all in red: the *Outdoor* theme, with its red light on, keeps your eyes used
-to the dark. In daylight, choose *Indoor* in [⚙](#the-settings).
+to the dark. In daylight, choose *Indoor* or *Light* in [⚙](#the-settings).
 
 !!! tip "No camera, no sky?"
     Everything can be tried with videos played as a camera: [Without a camera](start.md#without-a-camera).
@@ -99,7 +99,7 @@ They are kept in your browser: each person has their own.
 
 | Setting | What it does |
 |---|---|
-| **Theme** | *Outdoor*: nearly black, for the observing site. *Indoor*: more contrast, for a lit room |
+| **Theme** | *Outdoor*: nearly black, for the observing site. *Indoor*: dark, more contrast, for a lit room. *Light*: a light page; the images of the sky stay on black |
 | **Interface size** | the size of everything: text, buttons, icons |
 | **Full screen** | the page over the whole screen, without the bars of the browser; not on an iPhone |
 | **Introductions** | shows or hides the few lines at the top of each tab that say what it is for |

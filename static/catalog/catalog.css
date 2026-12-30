@@ -502,7 +502,7 @@ h2 .hbtn { order: 2; text-transform: none; letter-spacing: normal; font-weight: 
 @keyframes map-hl { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent); } 100% { box-shadow: 0 0 0 18px transparent; } }
 @media (prefers-reduced-motion: reduce) { .map-pin.hl .dot { animation: none; } }
 
-/* ---- the dialogs in the light theme (the Catalog's own: Campaign has no light theme) -------------------------------
+/* ---- the dialogs in the light theme (the Catalog's own; Campaign has the plain veil of ui/base.css) -------------------------------
    a light veil that blurs the page instead of a black one, the box a sheet of frosted glass, the choices as cards */
 :root[data-theme="light"] .modal {
   background: radial-gradient(60rem 40rem at 50% 30%, #dfe9fb59, transparent 70%), #0e16263d;

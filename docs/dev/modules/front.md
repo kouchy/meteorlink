@@ -364,7 +364,7 @@ A theme is a set of values under `<html data-theme="…">`:
 | `indoor` | post-processing in a lit room | still dark so that the sky images read well, more contrast, vivid colours, frosted glass (`--glass-blur`) |
 | `light` | reading the Catalog by day | a light page; the sky images keep their black background, the object colours stay vivid on both |
 
-Campaign offers Outdoor and Indoor (default Outdoor). The Catalog offers Light, Dark (`indoor`) and Night
+Campaign offers Outdoor, Indoor and Light (default Outdoor). The Catalog offers Light, Dark (`indoor`) and Night
 (`outdoor`); `catalog.html` says `data-theme="indoor"`, and a visitor who never chose follows the system's
 light/dark preference.
 
@@ -513,6 +513,6 @@ labels are not there but in IndexedDB ([above](#the-catalogs-pages)).
 - **The regression bench** (`dev/regress/`) runs the page of a reference commit and of the working tree on the
   demo server, operates every control of every tab of Campaign, and compares the requests sent and the script
   errors: see `dev/regress/README.md` and [Tests and local demos](../testing.md).
-- **Look at it** in the demos (`dev/run.sh`, `catalog.py serve … --dev-roles`), in **every theme** (Outdoor and Indoor
+- **Look at it** in the demos (`dev/run.sh`, `catalog.py serve … --dev-roles`), in **every theme** (Outdoor, Indoor and Light
   in Campaign; Light, Dark and Night in the Catalog) and at a large and a small interface size: the bench does not
   look at the screen.

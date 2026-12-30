@@ -8,6 +8,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **Campaign has the light theme of the Catalog.** ⚙ offers **Outdoor**, **Indoor** and **Light**; the images of the
+  sky stay on black, and the red light and the dimming stay for Outdoor only.
 - **Start: Keep is section 3, before the camera and the detection, and Meteors only rules out “No detection”.** What
   stays on the disk decides whether FMDT is needed: with **Meteors only**, **No detection** is unticked and greyed,
   with the reason, for every camera of the start. Camera is now section 4, Detection section 5.

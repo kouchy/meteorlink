@@ -29,9 +29,9 @@ Transfer compress
     `zstd (wasm)` are a compact form of the same image that the page unpacks, with fewer bytes on the network, which
     counts on Wi-Fi. Nothing changes in the recording.
 
-Outdoor, Indoor
-:   The two themes of Campaign, chosen in ⚙. *Outdoor*, nearly black, is made for the observing site; *Indoor* has
-    more contrast, for a lit room.
+Outdoor, Indoor, Light
+:   The three themes of Campaign, chosen in ⚙. *Outdoor*, nearly black, is made for the observing site; *Indoor* is
+    dark with more contrast, for a lit room; *Light* is a light page, as in the Catalog.
 
 ## Recording
 

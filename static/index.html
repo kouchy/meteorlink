@@ -14,7 +14,7 @@
 <link rel="apple-touch-icon" href="ui/install/icon-touch-180.png">
 <script>/* theme and interface size before the first paint (ui/settings.js keeps them up to date) */
 (() => { try { const s = JSON.parse(localStorage.getItem('ui_settings') || '{}'), r = document.documentElement;
-  r.dataset.theme = s.theme === 'indoor' ? 'indoor' : 'outdoor'; r.style.setProperty('--ui-scale', Math.min(1.6, Math.max(.8, +s.scale || 1))); } catch (e) {} })();
+  r.dataset.theme = s.theme === 'indoor' || s.theme === 'light' ? s.theme : 'outdoor'; r.style.setProperty('--ui-scale', Math.min(1.6, Math.max(.8, +s.scale || 1))); } catch (e) {} })();
 </script>
 <link rel="stylesheet" href="ui/tokens.css">
 <link rel="stylesheet" href="ui/dashboard.css">
@@ -58,8 +58,8 @@
     <div id="setPop" class="pop" hidden style="min-width:24rem">
       <div class="setgrp">
         <span class="t">Appearance</span>
-        <div class="setrow" title="Outdoor: the observing site, nearly black. Indoor: post-processing in a lit room, more contrast and vivid colours."><span class="l"><ui-icon name="palette"></ui-icon>Theme</span>
-          <span class="seg" role="group" aria-label="Theme"><button type="button" data-ui-theme="outdoor"><ui-icon name="moon" size="sm"></ui-icon>Outdoor</button><button type="button" data-ui-theme="indoor"><ui-icon name="sun" size="sm"></ui-icon>Indoor</button></span></div>
+        <div class="setrow" title="Outdoor: the observing site, nearly black. Indoor: post-processing in a lit room, more contrast and vivid colours. Light: a light page, for a lit room or by day; the images of the sky stay on black."><span class="l"><ui-icon name="palette"></ui-icon>Theme</span>
+          <span class="seg" role="group" aria-label="Theme"><button type="button" data-ui-theme="outdoor"><ui-icon name="moon" size="sm"></ui-icon>Outdoor</button><button type="button" data-ui-theme="indoor"><ui-icon name="contrast" size="sm"></ui-icon>Indoor</button><button type="button" data-ui-theme="light"><ui-icon name="sun" size="sm"></ui-icon>Light</button></span></div>
         <div class="setrow" title="Size of everything: text, buttons, spacing, icons (stored in this browser)"><span class="l"><ui-icon name="type"></ui-icon>Interface size</span>
           <input type="range" data-ui-scale aria-label="Interface size"><span class="v" data-ui-scale-value></span>
           <button class="btn hicon" type="button" data-ui-scale-reset title="Back to 100 %" style="height:var(--ctl-h-sm);width:var(--ctl-h-sm);min-width:0"><ui-icon name="rotate-ccw" size="sm"></ui-icon></button></div>

@@ -149,8 +149,8 @@ export async function roleDenied(quiet) {
 
 let RED, DIM;   // set in init()
 function applyTheme() {
-  // red light and dimming are for the observing site: the indoor theme shows the real colours at full brightness
-  const indoor = document.documentElement.dataset.theme === 'indoor';
+  // red light and dimming are for the observing site: the indoor and the light themes show the real colours at full brightness
+  const indoor = document.documentElement.dataset.theme !== 'outdoor';
   const nf = indoor ? 'none' : (RED ? 'grayscale(1) sepia(1) saturate(5) hue-rotate(-45deg) ' : '') + `brightness(${DIM / 100})`;
   $('#setNight').style.opacity = indoor ? .45 : ''; $('#dim').disabled = $('#redBtn').disabled = indoor;
   $('#dimV').textContent = DIM + ' %';
