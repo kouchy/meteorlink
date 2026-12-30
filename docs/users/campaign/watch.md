@@ -69,15 +69,16 @@ For each disk the tile gives its free space, its size (in TB as soon as one disk
 fast it **reads** and **writes** a large file from its start to its end, in MB/s: the way a night is recorded and the
 Viewer reads it.
 
-The speeds are measured **once, when the disk is mounted** (also when it gets its first folder open for writing,
-and when Campaign starts for a disk never measured), and kept: the line of a disk says when, under the pointer. The measure writes a file of 256 MB in a folder of the
-nights of the disk that is open for writing, reads it again and removes it; a slow disk is measured on what it did
-in 10 s each way. A night comes first: nothing is measured while a camera records (a disk mounted meanwhile is
-measured once the night is over), and a measure stops when a night starts. Nothing is ever written in a folder that
-is read only: a disk whose folders are all read only is not measured. Neither is a disk found
-[not properly unmounted](prepare.md#disks-and-folders), until it is checked or you allow writing on it. While a disk
-is measured (20 s at most) it cannot be unmounted from the page. An operator can measure again from
-[Machine → Disks and folders](prepare.md#disks-and-folders), **Measure the speeds again**.
+The speeds are measured **once, when the disk is mounted** (also when it gets its first folder open for writing, and
+when Campaign starts for a disk never measured), and kept: the line of a disk says when, under the pointer. The
+measure writes a file of 256 MB in a folder of the nights of the disk that is open for writing, reads it again and
+removes it; a slow disk is measured on what it did in 10 s each way. A night comes first: nothing is measured while a
+camera records (a disk mounted meanwhile is measured once the night is over), and a measure stops when a night starts.
+Nothing is ever written in a folder that is read only: a disk whose folders are all read only is not measured. Neither
+is a disk found [not properly unmounted](prepare.md#disks-and-folders), until it is checked or you allow writing on it
+(it is then measured by itself). While a disk is measured (20 s at most) it cannot be unmounted from the page. An
+operator can measure again from [Machine → Disks and folders](prepare.md#disks-and-folders), **Measure the speeds
+again**.
 
 A dash stands for what was not measured; where the system cannot forget the file before reading it (not Linux), no
 reading speed is given. The internal disk, when no folder of the nights is on it, is measured in the folder of the

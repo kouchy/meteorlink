@@ -42,11 +42,16 @@ ASK_S = 0.25              # whether a night records is asked this often while a 
 NAME_RE = re.compile(r"\.meteorlink-speed-\d+\.tmp$")
 STORE = os.path.join(STATE_DIR, "disk_speed.json")
 _LOCK = threading.Lock()
-_WATCH = {"seen": None, "pending": set()}   # the disks seen mounted at the last look, those to measure
+# the disks seen mounted at the last look, those to measure, those said to wait for a check
+_WATCH = {"seen": None, "pending": set(), "said": set()}
 
 
 class Stopped(ValueError):
     """A night started: the measure ended, its file is removed, nothing is kept."""
+
+
+class Unclean(ValueError):
+    """The disk was found not properly unmounted: not written until it is checked, or writing is allowed."""
 
 
 class NotYet(ValueError):
@@ -68,7 +73,7 @@ def _unsure(t):
             raise NotYet("this disk is not listed as mounted yet: try again in a moment")
         return   # (not an external disk of this machine: a second internal disk, a share)
     if d["uuid"] in disks.UNCLEAN:
-        raise ValueError("this disk was not properly unmounted: nothing is written on it until it is checked (Machine > Disks and folders)")
+        raise Unclean("this disk was not properly unmounted: nothing is written on it until it is checked (Machine > Disks and folders)")
     if d["fs"] in disks.NO_JOURNAL and d["uuid"] not in disks.LOOKED:
         raise NotYet("whether this disk was properly unmounted is not known yet: try again in a moment")
 
@@ -272,9 +277,15 @@ def watch_once(recording=None, say=print):
                 break   # (a night started: the disks left wait)
             except NotYet:
                 continue   # (it waits for the next look)
+            except Unclean as e:   # it waits until it is mounted again clean, or writing is allowed: said once
+                if t["id"] not in _WATCH["said"]:
+                    _WATCH["said"].add(t["id"])
+                    say("disk speed %s: not measured: %s" % (t["name"], e), flush=True)
+                continue
             except (OSError, ValueError) as e:   # not tried again until it is mounted again, or an operator asks
                 say("disk speed %s: not measured: %s" % (t["name"], e), flush=True)
             _WATCH["pending"].discard(t["id"])
+            _WATCH["said"].discard(t["id"])
     finally:
         _LOCK.release()
     return done

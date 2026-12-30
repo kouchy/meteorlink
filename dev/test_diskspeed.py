@@ -232,7 +232,7 @@ def main():
                 def fake(f, stop=None):
                     calls.append(f)
                     return {"write_mbs": 2.0, "read_mbs": 3.0, "bytes": 1}
-                with mock.patch.object(diskspeed, "measure_folder", fake), mock.patch.dict(diskspeed._WATCH, {"seen": None, "pending": set()}):
+                with mock.patch.object(diskspeed, "measure_folder", fake), mock.patch.dict(diskspeed._WATCH, {"seen": None, "pending": set(), "said": set()}):
                     say = lambda *a, **k: says.append(a[0])   # noqa: E731
                     check("Campaign starts: the disks already measured are not measured again", diskspeed.watch_once(lambda: [], say) == [] and calls == [])
                     os.remove(diskspeed.STORE)
@@ -285,6 +285,8 @@ def main():
                     check("found not properly unmounted: never written by the watch, said once",
                           diskspeed.watch_once(lambda: [], say) == [] and diskspeed.watch_once(lambda: [], say) == [] and calls == [] and len(says) == 1 and "not properly unmounted" in says[0], says)
                     disks.UNCLEAN.clear()
+                    check("... and measured by itself once it is checked (mounted again clean, within one look)", diskspeed.watch_once(lambda: [], say) == ["AAAA-1111"] and calls == [ssd], calls)
+                    del calls[:]
                     with mock.patch.object(diskspeed, "_measure", lambda t, rec: {"write_mbs": 9.0, "read_mbs": 9.0}):
                         diskspeed._WATCH["pending"].add("AAAA-1111")
                         diskspeed.measure({"mount": ssd})
