@@ -192,9 +192,10 @@ function schedDraw() {
   const p = SCHED.preview, why = schedIssue(), el = $('#f_schedInfo');
   if (!SCHED.every) { el.innerHTML = ''; return; }
   if (!p) { el.innerHTML = '<span class="muted">computing the nights…</span>'; return; }
-  const src = p.site ? `<span class="muted">position: ${p.site.lat.toFixed(3)}°, ${p.site.lon.toFixed(3)}° (${esc(p.site.source)}${p.site.since ? ' of ' + esc(String(p.site.since).slice(0, 10)) : ''}; Machine, Site)</span>` : '';
-  el.innerHTML = why ? `<span class="lvl error">${esc(why)}</span>` : (p.nights || []).map((x, i) => `${i ? '' : x.now ? '→ the night going on: ' : '→ first night: '}${nightText(x)}` +
-    ` <span class="muted">(${fmtDur(x.end - x.start)})</span>`).join('<br>then ') + ((p.no_night || []).length ? `<br><span class="lvl warn">no night for this twilight on ${esc(p.no_night.slice(0, 3).join(', '))}${p.no_night.length > 3 ? '…' : ''}: skipped</span>` : '') + '<br>' + src;
+  // each night and the position: a piece that is not cut, the pieces fill the width there is before a new line
+  const src = p.site ? `<span class="muted nw">position: ${p.site.lat.toFixed(3)}°, ${p.site.lon.toFixed(3)}° (${esc(p.site.source)}${p.site.since ? ' of ' + esc(String(p.site.since).slice(0, 10)) : ''}; Machine, Site)</span>` : '';
+  el.innerHTML = why ? `<span class="lvl error">${esc(why)}</span>` : (p.nights || []).map((x, i) => `<span class="nw">${i ? 'then ' : x.now ? '→ the night going on: ' : '→ first night: '}${nightText(x)}` +
+    ` <span class="muted">(${fmtDur(x.end - x.start)})</span></span>`).join(' · ') + ((p.no_night || []).length ? `<br><span class="lvl warn">no night for this twilight on ${esc(p.no_night.slice(0, 3).join(', '))}${p.no_night.length > 3 ? '…' : ''}: skipped</span><br>` : ' · ') + src;
 }
 export function setSchedule(every) {
   SCHED.every = !!every;
