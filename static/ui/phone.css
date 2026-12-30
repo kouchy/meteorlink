@@ -259,6 +259,7 @@
   #r_pvBox.folded b, #gt_bar.folded b, #ol_bar.folded b, #tl_bar.folded b { font-weight: 600; }
   #gt_bar.folded, #ol_bar.folded { margin-bottom: var(--sp-2) !important; }
   #gt_bar { margin-top: 0 !important; margin-bottom: var(--sp-2) !important; }   /* (the same space between the four blocks: the one above brings it) */
+  #ol_dockB > #ol_bar { margin-top: 0 !important; }   /* (the panel of the labels not shown: the timeline has brought the space) */
   #tl_bar:not(.notl) { padding: var(--sp-2) !important; margin-bottom: var(--sp-2); }
   #tl_bar .tl-head > b { flex: 1 1 auto; min-width: max-content; margin-right: 0; white-space: nowrap; }
   #tl_bar:not(.notl):not([data-det="1"]) :is(#r_legend, #r_info:not(.err)) { display: none !important; }   /* (the details: asked for, on a phone) */
