@@ -100,9 +100,10 @@
 
 #r_pvBox { position: relative; }
 #gt_bar .gt-head, #ol_bar .ol-head { flex: none; }   /* never squeezed by the list under it */
-/* narrow panel at a side: the first line is the title and the corner, the tools take the whole second line */
-#ol_bar.side .ol-head { padding-right: 0; }
-#ol_bar.side .ol-head > b { flex: 1 0 calc(100% - 10rem); margin-right: 7rem; }
+/* Show, Columns, Stats: on the line of the title, at the right, before the buttons that move the panel (as the label panel);
+   a panel too narrow for them: those that go to the next line stay at the right */
+#ol_bar .ol-head { justify-content: flex-end; }
+#ol_bar .ol-head > b { flex: 1 1 auto; }
 
 /* ---- ground truth panel: figures, then one card for the selected object ------------------------------------------- */
 #gt_stats { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); color: var(--text-muted); font-size: var(--fs-sm); }

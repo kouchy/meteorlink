@@ -217,6 +217,8 @@
   #r_view, #r_pvBox, #gt_bar, #ol_bar, #tl_bar { border-radius: var(--r-lg) !important; }   /* (the same corners for the four blocks) */
   #gt_bar .gt-head, #ol_bar .ol-head, #r_right .cs-head { padding-right: 0; row-gap: var(--sp-2); }
   #gt_bar .gt-head::after { margin-right: 0; }
+  #ol_bar .ol-head { justify-content: flex-start; }   /* (no room for the three tools beside the title: they follow it, as they come) */
+  #ol_bar .ol-head > b { flex: 0 1 auto; }
   #gt_bar .gt-head > b { flex: 1 1 0; min-width: 0; margin-right: 0; white-space: nowrap; }
   #gt_bar .gt-head #gt_add { flex: 1 1 100%; justify-content: center; }
   /* under it, one line: the video, a proposal, the file for fmdt-check */
