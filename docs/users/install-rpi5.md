@@ -397,7 +397,7 @@ itself; the camera of the picture is another playlist, *Demo videos*:
 
 ![The Start tab: Destination (1), Duration (2) and Camera (3), then the line Mode: SIMULATED NIGHT and the Start button](../assets/screens/campaign-start.webp){ width="100%" }
 
-1. In **3 Camera**, click **Look again**, and choose *Pattern* in the list **Camera**.
+1. In **4 Camera**, click **Look again**, and choose *Pattern* in the list **Camera**.
 2. In **2 Duration**, type `5` in *or duration (min, in place of the stop time)*.
 3. Leave the rest. The line above the button reads *Mode: SIMULATED NIGHT · … · no real camera · data in …*, with the
    folder on your SSD.

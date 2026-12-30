@@ -215,10 +215,24 @@
         <input name="min_free_gb" id="f_minfree" type="number" min="0" max="100000" step="any" size="6" placeholder="20"></label>
     </div>
     </div>
+    <div class="fsec"><div class="fsk"><span class="n">3</span>Keep<span class="sub">what stays on the disk of each night, for every camera of this start; Meteors only needs the detection</span></div>
+    <div class="row">
+      <span title="Full recording: every raw segment of the night stays on the disk. Meteors only: while the night records, each meteor FMDT finds is copied aside with a margin around it, and the images of the raw segments that hold nothing more to keep are REMOVED once they are older than the buffer. For nights that follow one another for weeks on one disk">Keep</span>
+      <span class="seg" id="f_keepSeg" role="group" aria-label="Keep"><button type="button" data-keep="full" aria-pressed="true">Full recording</button><button type="button" data-keep="meteors" aria-pressed="false">Meteors only</button></span>
+      <input type="hidden" name="keep" id="f_keep" value="full">
+    </div>
+    <div class="row" id="f_keepRow" hidden>
+      <label title="Seconds of frames kept before and after each meteor, with it. 0 to 60. Empty: 2 s">Margin (s)
+        <input name="keep_margin_s" id="f_keepMargin" type="number" min="0" max="60" step="0.5" size="5" placeholder="2"></label>
+      <label title="Minutes of raw frames that stay on the disk before anything may go: the time left to FMDT to look at them, and to you to label a passage in the Viewer (what is labelled is kept). 5 min at least, and 3 segments; 1440 at most. Empty: 60 min">Buffer (min)
+        <input name="keep_buffer_min" id="f_keepBuffer" type="number" min="5" max="1440" step="1" size="6" placeholder="60"></label>
+    </div>
+    <p class="note" id="f_keepNote"></p>
+    </div>
     <div class="camtabs" id="f_tabsBox">
     <div class="camtabbar"><span class="seg" id="f_tabs" role="tablist" aria-label="The cameras this start launches"></span>
       <span class="note" id="f_tabsNote" title="Each camera of a tab records its own night, in its folder of the night (<night>/<its name>), with its own night runner: Start launches every tab at once; each can be stopped alone (header: Stop). The other sections are common to all">each tab: one camera, its settings and its detection</span></div>
-    <div class="fsec"><div class="fsk"><span class="n">3</span>Camera<span class="sub">which camera, through its driver, and its settings</span></div>
+    <div class="fsec"><div class="fsk"><span class="n">4</span>Camera<span class="sub">which camera, through its driver, and its settings</span></div>
     <div class="row">
       <label title="Every camera a driver of drivers/ sees now (driver:camera). A simulated camera (the demo videos, the pylon emulator) records a night like a camera, marked SIMULATED">Camera
         <select name="camera" id="f_cam" class="wide"></select></label>
@@ -255,7 +269,7 @@
       <span class="note" id="blackInfo"></span>
     </div>
     </div>
-    <div class="fsec"><div class="fsk"><span class="n">4</span>Detection<span class="sub">FMDT, in real time during the night</span></div>
+    <div class="fsec"><div class="fsk"><span class="n">5</span>Detection<span class="sub">FMDT, in real time during the night</span></div>
     <div class="row">
       <label title="A preset holds every setting of FMDT for a camera and a lens: the shipped ones (presets/fmdt/ of MeteorLink) and those made here. The one used is copied into the night (config/fmdt_preset.json)">FMDT preset
         <select name="fmdt_preset" id="f_preset" class="wide"></select></label>
@@ -297,20 +311,6 @@
       <p class="note mono" id="pe_where"></p>
     </div>
     </div>
-    </div>
-    <div class="fsec"><div class="fsk"><span class="n">5</span>Keep<span class="sub">what stays on the disk of each night, for every camera of this start</span></div>
-    <div class="row">
-      <span title="Full recording: every raw segment of the night stays on the disk. Meteors only: while the night records, each meteor FMDT finds is copied aside with a margin around it, and the images of the raw segments that hold nothing more to keep are REMOVED once they are older than the buffer. For nights that follow one another for weeks on one disk">Keep</span>
-      <span class="seg" id="f_keepSeg" role="group" aria-label="Keep"><button type="button" data-keep="full" aria-pressed="true">Full recording</button><button type="button" data-keep="meteors" aria-pressed="false">Meteors only</button></span>
-      <input type="hidden" name="keep" id="f_keep" value="full">
-    </div>
-    <div class="row" id="f_keepRow" hidden>
-      <label title="Seconds of frames kept before and after each meteor, with it. 0 to 60. Empty: 2 s">Margin (s)
-        <input name="keep_margin_s" id="f_keepMargin" type="number" min="0" max="60" step="0.5" size="5" placeholder="2"></label>
-      <label title="Minutes of raw frames that stay on the disk before anything may go: the time left to FMDT to look at them, and to you to label a passage in the Viewer (what is labelled is kept). 5 min at least, and 3 segments; 1440 at most. Empty: 60 min">Buffer (min)
-        <input name="keep_buffer_min" id="f_keepBuffer" type="number" min="5" max="1440" step="1" size="6" placeholder="60"></label>
-    </div>
-    <p class="note" id="f_keepNote"></p>
     </div>
     <div class="fsec"><div class="fsk"><span class="n">6</span>Options<span class="sub">time log, restart, advanced settings</span></div>
     <div class="row">

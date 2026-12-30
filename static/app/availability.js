@@ -34,7 +34,7 @@ export function updActions() {
     || (!cam ? ($('#f_cam').querySelector('option[data-missing]') ? 'the camera of this tab is not seen by the drivers now: Look again once it is plugged in, or remove its tab'
       : 'no camera: the drivers see none (Camera: Look again once it is plugged in)') : '')
     || (cam.problem ? `camera ${cam.model || cam.id}: ${cam.problem}` : '')
-    || (!$('#f_fmdtOff').checked && !$('#f_preset').value && cam && !$('#f_fmdtOff').disabled ? 'choose an FMDT preset, or tick “No detection”' : '')
+    || (!$('#f_fmdtOff').checked && !$('#f_preset').value && cam ? 'choose an FMDT preset' + ($('#f_keep').value === 'meteors' ? '' : ', or tick “No detection”') : '')
     || (sch ? '' : outIssue($('#f_out').value.trim()))
     || (!(sd && sd.state === 'ok') ? (!folderList().length ? 'no folder of the nights yet: choose one in Machine → Disks and folders'
       : sd ? `the chosen folder ${sd.state === 'read-only' ? 'cannot be written' : 'is ' + sd.state} (Machine → Disks and folders)` : 'no folder of the nights can be written now (Machine → Disks and folders)') : '')

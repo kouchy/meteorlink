@@ -20,8 +20,10 @@ function updAdv() {   // the advanced settings that differ from the defaults are
 export function updDetection() {   // a driver without FMDT (fmdt = false in its manifest): the night records without detection
   const d = driverOf(camNow()), none = (DEF || {}).fmdt_built === false, off = none || (d && d.fmdt === false);
   const why = none ? 'FMDT is not installed on this machine (install steps fmdt-src and fmdt-build)' : off ? `the ${d.label} driver cannot feed FMDT` : '';
-  setDis('#f_fmdtOff', why);
-  if (off) $('#f_fmdtOff').checked = true;
+  // Meteors only (3 Keep) is made of what FMDT finds: "No detection" cannot be ticked with it, and is unticked
+  const keep = !off && keepMeteors();
+  setDis('#f_fmdtOff', why || (keep ? 'Meteors only (3 Keep) needs the detection: choose Full recording there to record without it' : ''));
+  if (off) $('#f_fmdtOff').checked = true; else if (keep) $('#f_fmdtOff').checked = false;
   setDis('#f_preset', $('#f_fmdtOff').checked ? (off ? why : 'no detection: untick “No detection” to choose a preset') : '');
   $('#f_noFmdt').hidden = !none;
   setDis('#pe_open', '');
@@ -38,7 +40,7 @@ export function keepIssue() {   // why this start cannot keep only its meteors (
   const tabs = TABS.list.length ? TABS.list.map((t, i) => i === TABS.cur ? readDom() : t) : [readDom()];
   for (const t of tabs) {
     const c = camOf(t.camera) || {}, d = driverOf(t.camera) || {}, who = tabs.length > 1 ? ` (${c.name || c.model || t.camera})` : '';
-    if (t.fmdt_off || d.fmdt === false || (DEF || {}).fmdt_built === false) return `Meteors only needs the detection${who}: untick “No detection”, or keep the full recording`;
+    if (t.fmdt_off || d.fmdt === false || (DEF || {}).fmdt_built === false) return `Meteors only needs the detection${who}, which this camera or this machine does not have: keep the full recording`;
     const p = fpGet(t.fmdt_preset);
     if (p && !String(p.options || '').split(/\s+/).some(o => o === '--trk-all' || o === '--track-all')) return `Meteors only needs an FMDT preset with the option --trk-all${who} (See / edit, Other FMDT options)`;
     const seg = t.segment_s === '' || t.segment_s == null ? 120 : Number(t.segment_s);
@@ -50,7 +52,9 @@ export function keepIssue() {   // why this start cannot keep only its meteors (
 export function setKeep(mode) {
   $('#f_keep').value = mode === 'meteors' ? 'meteors' : 'full';
   document.querySelectorAll('#f_keepSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.keep === $('#f_keep').value)));
-  updKeep();
+  // Meteors only: every camera of this start detects (the tab shown: its box, in updDetection; the others: what they hold)
+  if (keepMeteors()) TABS.list.forEach(t => { if ((driverOf(t.camera) || {}).fmdt !== false) t.fmdt_off = false; });
+  updDetection(); updKeep();
 }
 export function updKeep() {
   const on = keepMeteors(), why = keepIssue(), rate = rateNow(), margin = keepNum('#f_keepMargin', 2), buffer = keepNum('#f_keepBuffer', 60);

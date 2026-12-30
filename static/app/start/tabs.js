@@ -21,7 +21,7 @@ const KEY = 'start:tabs';
 export function readDom() {
   return {camera: $('#f_cam').value, settings: setValues($('#f_set')), compress: $('#f_cmp').value,
           segment_s: $('#f_seg').value.trim(), ram_mb: $('#f_ram').value.trim(),
-          fmdt_preset: $('#f_preset').value, fmdt_off: $('#f_fmdtOff').disabled ? !!(TABS.list[TABS.cur] || {}).fmdt_off : $('#f_fmdtOff').checked,   // ticked by force (no FMDT): not a choice to keep
+          fmdt_preset: $('#f_preset').value, fmdt_off: $('#f_fmdtOff').disabled && $('#f_fmdtOff').checked ? !!(TABS.list[TABS.cur] || {}).fmdt_off : $('#f_fmdtOff').checked,   // ticked by force (no FMDT): not a choice to keep; unticked by Meteors only: it is one
           folder: (TABS.list[TABS.cur] || {}).folder || ''};
 }
 function persist() { store(KEY, JSON.stringify({v: 2, list: TABS.list, cur: TABS.cur})); }
@@ -93,7 +93,7 @@ export function tabIssue(t) {   // why the camera of a tab cannot start now ('' 
   if (!schedEvery() && scheduleOf(t.camera)) return 'it has a schedule (a night every evening): cancel it first (Monitor), or choose Multiple nights';
   if (c.problem) return c.problem;
   if ((tabFolder(t) || {}).state !== 'ok') return 'its folder of the nights cannot be written now (Machine → Disks and folders): choose another one in its tab';
-  if ((DEF || {}).fmdt_built !== false && !t.fmdt_off && !t.fmdt_preset && (CAMS.drivers[c.driver] || {}).fmdt !== false) return 'choose an FMDT preset, or tick “No detection”';
+  if ((DEF || {}).fmdt_built !== false && !t.fmdt_off && !t.fmdt_preset && (CAMS.drivers[c.driver] || {}).fmdt !== false) return 'choose an FMDT preset' + ($('#f_keep').value === 'meteors' ? '' : ', or tick “No detection”');
   return '';
 }
 export function renderTabs() {
@@ -168,6 +168,7 @@ export function initTabs() {
     TABS.cur = Math.max(0, Math.min((s && s.cur) || 0, TABS.list.length - 1));
   }
   if (!TABS.list.length) TABS.list = [{camera: $('#f_cam').value}];
+  if ($('#f_keep').value === 'meteors') TABS.list.forEach(t => { t.fmdt_off = false; });   // (Meteors only chosen before the tabs came back: options.js)
   applyTab(TABS.list[TABS.cur]); saveCur(); renderTabs();
 }
 

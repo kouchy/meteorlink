@@ -16,9 +16,9 @@ The form numbers its sections itself.
 |---|---|
 | **1 Duration** | **Single night** (**Stop at**, in UTC or in local time, or a duration in minutes; both empty: until you stop it) or [**Multiple nights**](#multiple-nights) |
 | **2 Destination** | the night (named after the date of its evening), the name of its **campaign** and how much space to **keep free on the disk** |
-| **3 Camera** | the camera, its name, its preset or its settings, its folder of the nights, the compression |
-| **4 Detection** | the FMDT preset made for your camera and lens, or **No detection** |
-| **5 Keep** | **Full recording**, or [**Meteors only**](#keep-the-full-recording-or-the-meteors-only): what stays on the disk |
+| **3 Keep** | **Full recording**, or [**Meteors only**](#keep-the-full-recording-or-the-meteors-only): what stays on the disk |
+| **4 Camera** | the camera, its name, its preset or its settings, its folder of the nights, the compression |
+| **5 Detection** | the FMDT preset made for your camera and lens, or **No detection** (not with **Meteors only**) |
 | **6 Options** | the **Time log** (keep it ticked), and **Restart acquisition automatically after reboot** |
 
 Above the button, one line per camera says what will start and where it will write: **REAL NIGHT**, or **SIMULATED
@@ -161,8 +161,9 @@ sky meanwhile. Every meteor is seen in the Viewer, from the recorded frames.
 **Full recording**, the choice the form opens with: every raw segment of the night stays on the disk. A night of a
 camera of a few megapixels takes hundreds of gigabytes.
 
-**Meteors only** is for nights that follow one another for weeks on one disk. The night is recorded as always, and
-while it records:
+**Meteors only** is for nights that follow one another for weeks on one disk. It is made of what FMDT finds: once it
+is chosen, **No detection** is unticked and cannot be ticked, for every camera of the start. The night is recorded as
+always, and while it records:
 
 - each meteor FMDT finds is copied aside, in `events/` of the night, with the **Margin** before and after it (2 s
   when the field is empty);
@@ -208,7 +209,8 @@ before that camera is started again.
 
 The mode is refused, and the line beside the button says why, when:
 
-- a camera of the start has **No detection**, or its preset lacks the FMDT option `--trk-all` (the presets shipped
+- a camera of the start cannot have the detection (its driver does not feed FMDT, or FMDT is not installed), or its
+  preset lacks the FMDT option `--trk-all` (the presets shipped
   have it);
 - a segment is longer than 300 s, or the buffer shorter than three segments;
 - the driver of the camera does not announce its segments (a driver written before this mode: the two shipped do);

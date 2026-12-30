@@ -239,7 +239,7 @@ $D check --settings /tmp/noise.toml   # setting fps: 500 is above its maximum 10
 
 Campaign lists every folder of `drivers/` (or of the folder given to `campaign.py serve --drivers-dir`) that has a
 `driver.toml`, on the systems its `platforms` name. It reads the manifests again at each **Look again**: no restart is
-needed. The camera is in the list **Camera** of Start (section 3, below) and of the panel **Camera settings** of the
+needed. The camera is in the list **Camera** of Start (section 4, below) and of the panel **Camera settings** of the
 Viewer. Preview it (**▶ Start preview** in the Viewer), then record a short night with it.
 
 ![The Start tab of MeteorLink Campaign: the sections Destination (1), Duration (2) and Camera (3); the list Camera shows a camera of the demo driver, marked SIMULATED, with the button Look again beside it](../assets/screens/campaign-start.webp){ width="100%" }
