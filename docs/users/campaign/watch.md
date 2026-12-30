@@ -65,8 +65,9 @@ Mark 5 of the picture.
 
 #### Disk free: the speeds and the hours
 
-For each disk the tile gives its free space, its size, and how fast it **reads** and **writes** a large file from its
-start to its end, in MB/s: the way a night is recorded and the Viewer reads it.
+For each disk the tile gives its free space, its size (in TB as soon as one disk is that large, else in GB), and how
+fast it **reads** and **writes** a large file from its start to its end, in MB/s: the way a night is recorded and the
+Viewer reads it.
 
 The speeds are measured **once, when the disk is mounted** (also when it gets its first folder open for writing,
 and when Campaign starts for a disk never measured), and kept: the line of a disk says when, under the pointer. The measure writes a file of 256 MB in a folder of the

@@ -195,7 +195,9 @@ export function render(s) {
   const lines = [main].concat(DL.slice(1)), hrs = lines.some(x => x.mounted && x.hours_left != null);
   const low = !hrs && main.mounted && main.free_gb != null && main.free_gb < 20;   // nothing recording: the room itself
   const dlvl = noDisk ? 'warn' : !main.mounted ? 'error' : (main.hours_left != null && main.hours_left < 1 ? 'error' : (d.enough_until_end === false || intLow || low ? 'warn' : 'ok'));
-  const size = g => g == null ? '—' : g >= 1000 ? num(g / 1000, 1) + ' TB' : num(g) + ' GB';
+  // one unit for the column, said in its header: TB as soon as one disk is that large
+  const sizeTB = [main].concat(DL, [{total_gb: d.int_total_gb}]).some(x => x.total_gb >= 1000);
+  const size = g => g == null ? '—' : sizeTB ? num(g / 1000, 2) : num(g);
   const mbs = v => v == null ? '—' : num(v, v < 10 ? 1 : 0);
   // (a disk whose folders of the nights are all read only is never measured: nothing is written on it)
   const when = x => x.unmeasured ? '' : x.speed && x.speed.when ? `; speeds measured ${String(x.speed.when).slice(0, 16).replace('T', ' ')} UTC on ${num(x.speed.bytes / 1048576)} MB` + (x.speed.read_mbs == null ? ' (the reading cannot be measured on this system)' : '')
@@ -210,7 +212,7 @@ export function render(s) {
     .concat(main.internal || DL.some(x => x.internal) ? [] : drow('Internal', '', {free_gb: d.int_free_gb, total_gb: d.int_total_gb, speed: d.int_speed}, intLow ? 'lvl warn' : '', `Internal disk of the machine: ${INT_T}`));
   const dnote = [d.enough_until_end === false ? 'full before the end of the night!' : '', intLow ? 'internal disk almost full!' : '', low ? 'less than 20 GB free!' : '', d.meteors_only ? 'meteors only: hours left are an estimate' : ''].filter(Boolean).join(' · ');
   tM.unshift(`<div class="tile wide ${dlvl}"><div class="k">Disk free${lvlIcon(dlvl)}</div><table class="dktab${hrs ? ' hrs' : ''}"><colgroup><col><col class="n"><col class="w"><col class="n"><col class="n">${hrs ? '<col class="h">' : ''}</colgroup>` +
-    `<tr><th>disk</th><th title="Free space">free<br>GB</th><th title="Size of the disk">size</th><th title="Reading a large file from its start to its end, as the Viewer reads a night">read<br>MB/s</th><th title="Writing a large file from its start to its end, as a night is recorded">write<br>MB/s</th>${hrs ? '<th title="Hours of recording left at the rate measured now">left<br>h</th>' : ''}</tr>${rows.join('')}</table>` +
+    `<tr><th>disk</th><th title="Free space">free<br>GB</th><th title="Size of the disk">size<br>${sizeTB ? 'TB' : 'GB'}</th><th title="Reading a large file from its start to its end, as the Viewer reads a night">read<br>MB/s</th><th title="Writing a large file from its start to its end, as a night is recorded">write<br>MB/s</th>${hrs ? '<th title="Hours of recording left at the rate measured now">left<br>h</th>' : ''}</tr>${rows.join('')}</table>` +
     (dnote ? `<div class="s lvl warn">${dnote}</div>` : '') + '</div>');
   tA.push(tile('RAM pool free', L && !off ? `${L.pool_free}/${L.pool}` : '—', off && L ? 'released' : '', L && !off ? (L.pool_free < L.pool / 2 ? 'warn' : 'ok') : ''));
   // pixels at exactly 0 in the latest frame: a black level that clips the sky (measured while a night or a preview runs)

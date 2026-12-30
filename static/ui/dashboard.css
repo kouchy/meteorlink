@@ -140,7 +140,7 @@ html.nocursor, html.nocursor * { cursor: none !important; }   /* while a point o
 .dktab tr:last-child td { border-bottom: none; }
 .dktab tr.lvl { font-weight: 600; }
 .dktab th { vertical-align: bottom; line-height: 1.15; }   /* a name and its unit, on two lines */
-.dktab col.n { width: 3.6em; } .dktab col.w { width: 4.4em; } .dktab col.h { width: 3em; }
+.dktab col.n { width: 3.6em; } .dktab col.w { width: 3.6em; } .dktab col.h { width: 3em; }
 /* a phone, while a night records: six columns leave no room for the name of the disk, the size gives way to the hours */
 @media (max-width: 30rem) { .dktab.hrs col.w, .dktab.hrs th:nth-child(3), .dktab.hrs td:nth-child(3) { display: none; } }
 .setsnd { border-collapse: collapse; font-size: 0.929rem; } .setsnd th { font-size: 0.786rem; font-weight: 400; color: var(--muted); padding: 0 0.429rem; }
