@@ -7,7 +7,7 @@ const HTML = `
   <div class="row" id="r_srcRow" style="align-items:center">
     <span id="r_srcLab">Source</span><select id="r_src" hidden></select>
     <div id="r_srcWrap">
-      <button type="button" id="r_srcBtn" aria-haspopup="listbox" aria-expanded="false" title="Choose what the Viewer shows"><span class="srct">—</span><span class="srcs"></span><ui-icon name="chevron-down"></ui-icon></button>
+      <button type="button" id="r_srcBtn" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="r_srcLab r_srcBtn" title="Choose what the Viewer shows"><span class="srct">—</span><span class="srcs"></span><ui-icon name="chevron-down"></ui-icon></button>
       <div id="r_srcPop" class="pop" role="listbox" aria-label="Source" hidden></div>
     </div>
     <button class="btn" id="r_refresh" title="Reload the list of sources">↻</button>

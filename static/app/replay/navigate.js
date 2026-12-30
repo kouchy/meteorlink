@@ -130,8 +130,13 @@ function srcParts(text) {
   const s = p.slice(1).filter(x => x.startsWith('on ') || x.includes('→'));
   return {live, t: p[0], s, c: p.slice(1).filter(x => !s.includes(x))};
 }
+// The list is written again while the sheet is open (a running night: its line changes at each refresh). The sheet is
+// drawn again only when it would differ, the card that had the focus has it again, and never under a finger or a
+// button of the mouse held on a card: the click would be lost with the card.
+const SRC = {html: null, held: false, late: false, timer: 0};
 function srcList() {
-  const sel = $('#r_src');
+  if (SRC.held) { SRC.late = true; return; }
+  const sel = $('#r_src'), pop = $('#r_srcPop');
   let h = '';
   for (const g of sel.children) {
     const group = g.tagName === 'OPTGROUP';
@@ -143,7 +148,10 @@ function srcList() {
         (p.c.length ? `<span class="chips">${p.c.map(c => `<span>${esc(c)}</span>`).join('')}</span>` : '') + '</button>';
     }
   }
-  $('#r_srcPop').innerHTML = h;
+  if (h === SRC.html && pop.childElementCount) return;
+  const at = pop.contains(document.activeElement) ? document.activeElement.dataset.v : null;
+  pop.innerHTML = h; SRC.html = h;
+  if (at != null) ([...pop.querySelectorAll('button.src:not(:disabled)')].find(b => b.dataset.v === at) || $('#r_srcBtn')).focus();
 }
 export function rSrcDraw() {   // the button says the source chosen; the sheet follows when it is open
   const sel = $('#r_src'), b = $('#r_srcBtn'), o = sel.selectedOptions[0], p = srcParts(o ? o.textContent : '');
@@ -154,17 +162,23 @@ export function rSrcDraw() {   // the button says the source chosen; the sheet f
 }
 
 export function init() {
-  const srcShut = () => { $('#r_srcPop').hidden = true; $('#r_srcBtn').setAttribute('aria-expanded', 'false'); };
-  $('#r_srcBtn').onclick = e => {
-    e.stopPropagation();
-    if (!$('#r_srcPop').hidden) { srcShut(); return; }
+  const srcShut = () => { $('#r_srcPop').hidden = true; $('#r_srcBtn').setAttribute('aria-expanded', 'false'); SRC.held = SRC.late = false; };
+  $('#r_srcBtn').onclick = e => {   // (the click goes on to the page: the other bubbles of the tab shut on it)
+    if (!$('#r_srcPop').hidden) { srcShut(); if (e.detail !== 0) $('#r_srcBtn').blur(); return; }   // (shut with the mouse: the keys go back to the viewer)
     srcList(); $('#r_srcPop').hidden = false; $('#r_srcBtn').setAttribute('aria-expanded', 'true');
+    $('#r_srcBtn').focus();   // (a browser that does not give the focus to a button clicked: the keys of the sheet need it)
     const on = $('#r_srcPop').querySelector('.sel'); if (on) on.scrollIntoView({block: 'nearest'});
   };
-  // the arrows go from a card to the next one (the button, then the sheet: Enter or Space choose, as for any button)
+  $('#r_srcPop').addEventListener('pointerdown', e => { if (e.button === 0) { clearTimeout(SRC.timer); SRC.held = true; } });   // (the menu of the right button may keep its pointerup)
+  const srcFree = () => { if (!SRC.held) return; SRC.held = false; if (SRC.late) { SRC.late = false; if (!$('#r_srcPop').hidden) srcList(); } };
+  document.addEventListener('pointerup', () => { clearTimeout(SRC.timer); SRC.timer = setTimeout(srcFree, 250); }, true);   // (after the click that follows it)
+  document.addEventListener('pointercancel', srcFree, true);
+  $('#r_srcWrap').addEventListener('focusout', e => { if (!$('#r_srcPop').hidden && e.relatedTarget && !e.relatedTarget.closest('#r_srcWrap')) srcShut(); });   // (Tab out of the sheet)
+  // The keys of the sheet. Shut: Enter, Space or the arrow down on the button open it. Open: the arrows, Home and End
+  // go from a card to another, Enter and Space choose the one that has the focus, and no key goes to the viewer.
   $('#r_srcWrap').addEventListener('keydown', e => {
     if (e.key === 'Escape' || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (!$('#r_srcPop').hidden) e.stopPropagation();   // (the sheet open: no key of it goes to the viewer, Space plays there)
+    if (!$('#r_srcPop').hidden || e.key === ' ' || e.key === 'Enter') e.stopPropagation();   // (Space plays in the viewer: here it is the key of a button)
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
     if ($('#r_srcPop').hidden) { if (e.key !== 'ArrowDown') return; $('#r_srcBtn').click(); }
     const all = [...$('#r_srcPop').querySelectorAll('button.src:not(:disabled)')]; if (!all.length) return;
@@ -179,7 +193,8 @@ export function init() {
     if (e.detail === 0) $('#r_srcBtn').focus(); else if (document.activeElement && document.activeElement.closest('#r_srcWrap')) document.activeElement.blur();
     if (sel.value !== b.dataset.v) { sel.value = b.dataset.v; sel.dispatchEvent(new Event('change', {bubbles: true})); }
   };
-  document.addEventListener('click', e => { if (!$('#r_srcPop').hidden && !e.target.closest('#r_srcPop')) srcShut(); });
+  // (at the capture: the buttons of the other bubbles stop their click before it reaches the page)
+  document.addEventListener('click', e => { if (!$('#r_srcPop').hidden && !e.target.closest('#r_srcWrap')) srcShut(); }, true);
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape' || $('#r_srcPop').hidden) return;
     const inside = $('#r_srcPop').contains(document.activeElement);

@@ -249,7 +249,9 @@ export function init() {
     let drag = null, tap = 0;
     grip.addEventListener('pointerdown', e => { e.preventDefault(); try { grip.setPointerCapture(e.pointerId); } catch (x) {} grip.classList.add('on'); drag = {x: e.clientX, v: null}; });
     grip.addEventListener('pointermove', e => { if (!drag || (drag.v == null && Math.abs(e.clientX - drag.x) < 4)) return;
-      const r = tab.getBoundingClientRect(); drag.v = Math.round(Math.max(30, Math.min(75, (e.clientX - r.left) / r.width * 100)) * 10) / 10; width(drag.v); });
+      const r = tab.getBoundingClientRect(), cs = getComputedStyle(tab), l = parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft);   // (the columns share what is inside the padding)
+      const w = r.width - l - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight);
+      drag.v = Math.round(Math.max(30, Math.min(75, (e.clientX - r.left - l) / w * 100)) * 10) / 10; width(drag.v); });
     const up = e => { if (!drag) return; const d = drag; drag = null; grip.classList.remove('on');
       if (d.v != null) { store('r_ls_w', String(d.v)); tap = 0; }
       else if (e.type === 'pointerup' && e.timeStamp - tap < 450) { width(null); store('r_ls_w', ''); tap = 0; }
