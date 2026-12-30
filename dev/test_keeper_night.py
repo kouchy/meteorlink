@@ -286,6 +286,40 @@ def test_end(tmp):
     check("... and nothing of recording/ was touched by it", len(files) >= 1 and all(n.endswith(".bin") for n in files), files)
 
 
+def test_next_start(tmp):
+    """A night that keeps the meteors only is noted as soon as it records (a power cut writes nothing at the end);
+    stopped by hand it keeps its buffer, and the next start of the same camera, in another folder and whatever its
+    mode, has a keeper remove what is left."""
+    from meteorlink.campaign import keepleft
+    trk = {"preset": dict(tr.setup(os.path.join(tmp, "y"))[2]["fmdt"]["preset"], options="--mtn-no-reg --trk-all")}
+    state, out = night(tmp, "left-a", mode="meteors", key_mode="witness", more={"by": "start"}, fmdt=trk)
+    pr = tr.start(state, {"FAKE_DRIVER_SEGMENTS": "1"})
+    tr.wait_for(lambda: (tr.run_of(state).get("keeper") or {}).get("pid") and tr.run_of(state).get("status") == "running", what="keeper started")
+    try:
+        tr.wait_for(lambda: keepleft.noted(state), timeout=20, what="the night noted")
+        check("a night that keeps the meteors only is noted while it records, before any end", keepleft.noted(state) == [os.path.abspath(out)], keepleft.noted(state))
+        tr.wait_for(lambda: journal(out), what="the journal of the keeper")
+    finally:
+        tr.ask_stop(state, pr)
+        pr.wait(60)
+    tr.wait_for(lambda: [x.get("keeper") for x in journal(out) if "keeper" in x] == ["started", "ended", "started", "ended"], timeout=60, what="its last turn")
+    check("... stopped by hand, it keeps its buffer", (keepleft.left(out) or {}).get("segments", 0) >= 1 and keepleft.camera_of(out) == "fake:cam0",
+          (keepleft.left(out), keepleft.camera_of(out)))
+    state2, out2 = night(tmp, "left-b", fmdt=trk)
+    keepleft.note(out, state2, prune=False)   # (each stand-in night has a state folder of its own)
+    pr2 = tr.start(state2, {"FAKE_DRIVER_SEGMENTS": "1"})
+    try:
+        tr.wait_for(lambda: "this camera is launched again" in log_of(out2), timeout=40, what="the next start empties the buffer left")
+        tr.wait_for(lambda: "asked by a later launch of the same camera" in log_of(out), timeout=20, what="the keeper asked for the night of before")
+        check("the next start of the camera, a night recorded in full in another folder, has a keeper remove what the night of before left",
+              out in log_of(out2) and "asked by a later launch of the same camera" in log_of(out), (log_of(out2)[-300:], log_of(out)[-300:]))
+        check("... and a night recorded in full is not noted itself", keepleft.noted(state2) == [os.path.abspath(out)], keepleft.noted(state2))
+        tr.wait_for(lambda: len([x for x in journal(out) if x.get("keeper") == "ended"]) == 3, timeout=60, what="the keeper asked for has ended")
+    finally:
+        tr.ask_stop(state2, pr2)
+        pr2.wait(60)
+
+
 def main():
     tmp = os.path.realpath(tempfile.mkdtemp(prefix="ml-kn-"))
     try:
@@ -294,6 +328,7 @@ def main():
         test_keeper_killed(tmp, "--restart" in sys.argv)
         test_meteors(tmp)
         test_end(tmp)
+        test_next_start(tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("%d checks, %d failed" % (N[0], len(FAILS)))

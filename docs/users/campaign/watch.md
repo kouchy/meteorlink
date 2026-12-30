@@ -163,8 +163,8 @@ home, to change before a night in the field. These ask you to act:
 - **Buffer left**, when a night that keeps the meteors only did not reach its end (stopped by hand, a camera that
   failed, the machine shut down): such a night keeps what was left of its buffer. A night that reached its end may be
   listed too, when its last turn could not remove a segment (its labels changed meanwhile). Each night in that case is listed
-  with how many segments still hold their images: the one shown, and the last 20 of before that Campaign saw end
-  that way. The next start of the same camera in another folder empties it
+  with how many segments still hold their images: the one shown, and the last 20 nights of that kind
+  that Campaign saw start. The next start of the same camera in another folder empties it
   without asking ([Start](start.md#keep-the-full-recording-or-the-meteors-only)). **Remove what is left** (operator) has the keeper write the last events of the night, then remove the
   images that hold nothing to keep, with the widest margin the night was followed with. The meteors, the labels and
   what FMDT did not look at stay, so some segments may keep their images. The line goes when the keeper has ended;

@@ -1412,14 +1412,19 @@ class Runner:
     def empty_left(self, out):
         """Once the camera records: what earlier nights of THIS camera left of their buffer (nights that kept the meteors
         only and did not reach their end) is removed, whatever the mode of this night: never more than one buffer is
-        kept for a camera. Never in the way of the night."""
+        kept for a camera. A launch that keeps the meteors only is noted there too, at once: a machine that loses its
+        power writes nothing at the end, and the next start of the camera must know this night. Never in the way of
+        the night."""
         import threading
         p = self.plan
         key = "%s:%s" % ((p.get("driver") or {}).get("name"), public_id(p.get("camera")))
+        mine = (self.launch_rec or {}).get("mode") == launches.METEORS
 
         def work():   # (it asks the disks of those nights, which may hang: never in the loop that watches the driver)
             try:
                 from meteorlink.campaign import keepleft
+                if mine:   # (nothing asked of the other nights: Monitor forgets those that have nothing left)
+                    keepleft.note(out, self.state_dir, prune=False)
                 done = []
                 for i in range(LEFT_TRIES):   # a keeper still at work there, a disk that cannot tell now: asked again
                     more, again = keepleft.empty_for(key, out, self.state_dir, self.left_said.append, last=i == LEFT_TRIES - 1, skip=tuple(done))

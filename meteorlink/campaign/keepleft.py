@@ -8,7 +8,7 @@ which nights are in that case, and removes what is left when someone asks for it
     left(out)       None, or what is left in the folder of a camera: the launch to run the keeper for, the margin, the
                     hole and the buffer its own keepers were started with, how many segments still hold images, and
                     what the last keeper asked to remove them said when it could not
-    note(out)       the night runner: this night ended with its buffer (kept in STATE_DIR/keep_left.json, the last
+    note(out)       the night runner: this night keeps the meteors only and records (kept in STATE_DIR/keep_left.json, the last
                     MAX nights: a file that never grows)
     listing(shown)  for Monitor: the nights noted and the nights shown that still have something left
     drain(p)        /api/keeper/drain: run the keeper once more on such a night, with --mode meteors --drain
@@ -49,17 +49,22 @@ def noted(state_dir=None):
 
 
 def note(out, state_dir=None, prune=True):
-    """This night ended with its buffer. prune: a night noted before is forgotten when it is KNOWN to have nothing
-    left (one whose disk is not there now stays); not for the night runner, which asks nothing of the other nights
-    at the end of its own. Never raises (the end of a night does not wait for it)."""
+    """This night may end, or ended, with its buffer (the night runner notes it as soon as it records: a power cut
+    writes nothing at the end). prune: a night noted before is forgotten when it is KNOWN to have nothing left (one
+    whose disk is not there now stays); not for the night runner, which asks nothing of the other nights. The list
+    is read and written under a lock: two runners, or a runner and Campaign, lose no night of each other. Never
+    raises (a night does not wait for it)."""
     try:
         out = os.path.abspath(out)
-        v = [out] + [x for x in noted(state_dir) if x != out and not (prune and _ask(x) == (True, None))]
         folder = state_dir or STATE_DIR
-        fd, tmp = tempfile.mkstemp(dir=folder, prefix=FILE + ".")
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(v[:MAX], f)
-        os.replace(tmp, _file(state_dir))
+        gone = {x for x in noted(state_dir) if x != out and _ask(x) == (True, None)} if prune else set()   # (the disks: asked before the lock)
+        with open(os.path.join(folder, FILE + ".lock"), "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            v = [out] + [x for x in noted(state_dir) if x != out and x not in gone]
+            fd, tmp = tempfile.mkstemp(dir=folder, prefix=FILE + ".")
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(v[:MAX], f)
+            os.replace(tmp, _file(state_dir))
     except Exception:   # noqa: BLE001
         pass
 

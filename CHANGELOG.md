@@ -21,7 +21,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
   The folder of a camera gets `fmdt/catchup/`, and each run of FMDT an `args.json` (FMDT and its options, as a list).
 - **Meteors only: the next start of a camera empties the buffer its earlier night left.** A night that did not
   reach its end keeps its buffer; once the same camera records again in another folder (any mode) the keeper is run once
-  more on that night, as the button **Remove what is left** of Monitor does, with the same refusals.
+  more on that night, as the button **Remove what is left** of Monitor does, with the same refusals. A night that keeps the meteors only is noted as soon as it
+  records: after a power cut too, the next start knows it.
 - **Meteors only: what leaves the buffer without any look of FMDT is removed, and said.** Images of a long hole
   that no second look could read, or that left the buffer before one reached them (FMDT away longer than the buffer
   holds), no longer hold their segments for ever: they go, with a line `unanalysed` in the journal of the keeper and
