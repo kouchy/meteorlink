@@ -115,11 +115,12 @@ function keyFlash(sel, probe) {   // probe: only says whether the button can be 
 export function rOnEnter() { rLoadSources(rSrcValue()); }
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
-// ---- the Source list on a phone -----------------------------------------------------------------------------------
-// The list of the browser shows each source as one long line, wrapped as it comes: unreadable under a thumb. On a
-// phone (static/ui/phone.css) a button stands for it, and opens a sheet with a card per source: its name, where and
-// when, then what it holds. The list itself stays what the page reads and sets: the cards are drawn from its lines
-// (their parts are separated by " · "), whoever filled it.
+// ---- the Source list ----------------------------------------------------------------------------------------------
+// The list of the browser shows each source as one long line: hard to read, and unreadable under a thumb. A button
+// stands for it, on every screen, and opens a sheet with a card per source: its name, where and when, then what it
+// holds (under the button on a computer, over the screen on a phone: static/ui/phone.css). The list itself, never
+// shown, stays what the page reads and sets: the cards are drawn from its lines (their parts are separated by
+// " · "), whoever filled it.
 function srcParts(text) {
   let t = (text || '').trim();
   const live = t.startsWith('●');
@@ -160,13 +161,30 @@ export function init() {
     srcList(); $('#r_srcPop').hidden = false; $('#r_srcBtn').setAttribute('aria-expanded', 'true');
     const on = $('#r_srcPop').querySelector('.sel'); if (on) on.scrollIntoView({block: 'nearest'});
   };
+  // the arrows go from a card to the next one (the button, then the sheet: Enter or Space choose, as for any button)
+  $('#r_srcWrap').addEventListener('keydown', e => {
+    if (e.key === 'Escape' || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!$('#r_srcPop').hidden) e.stopPropagation();   // (the sheet open: no key of it goes to the viewer, Space plays there)
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    if ($('#r_srcPop').hidden) { if (e.key !== 'ArrowDown') return; $('#r_srcBtn').click(); }
+    const all = [...$('#r_srcPop').querySelectorAll('button.src:not(:disabled)')]; if (!all.length) return;
+    const at = all.indexOf(document.activeElement), sel = all.findIndex(b => b.classList.contains('sel'));
+    const to = e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : at < 0 ? Math.max(0, sel) : Math.max(0, Math.min(all.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)));
+    e.preventDefault(); e.stopPropagation(); all[to].focus();
+  });
   $('#r_srcPop').onclick = e => {
     const b = e.target.closest('button.src'); if (!b) return;
     const sel = $('#r_src'); srcShut();
+    // chosen with the keyboard: the focus goes back to the button; with the mouse, the keys go back to the viewer
+    if (e.detail === 0) $('#r_srcBtn').focus(); else if (document.activeElement && document.activeElement.closest('#r_srcWrap')) document.activeElement.blur();
     if (sel.value !== b.dataset.v) { sel.value = b.dataset.v; sel.dispatchEvent(new Event('change', {bubbles: true})); }
   };
   document.addEventListener('click', e => { if (!$('#r_srcPop').hidden && !e.target.closest('#r_srcPop')) srcShut(); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#r_srcPop').hidden) { e.stopPropagation(); srcShut(); } }, true);
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || $('#r_srcPop').hidden) return;
+    const inside = $('#r_srcPop').contains(document.activeElement);
+    e.stopPropagation(); srcShut(); if (inside) $('#r_srcBtn').focus();
+  }, true);
   new MutationObserver(rSrcDraw).observe($('#r_src'), {childList: true, subtree: true, characterData: true});
   $('#r_src').addEventListener('change', rSrcDraw);
   $('#r_back').onclick = e => rStepTo(R.g - rStep(e.shiftKey));

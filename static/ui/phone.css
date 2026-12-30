@@ -201,10 +201,8 @@
 /* ---- Viewer on a phone, upright or on its side: what the two have in common ---------------------------------------
    (the rules of each are in the two blocks that follow, and win over these: they come later) */
 @media (max-width: 700px) and (orientation: portrait), (max-height: 500px) and (max-width: 1024px) and (orientation: landscape) and (pointer: coarse) {
-  #r_srcRow > label { flex: 1 1 0; min-width: 0; gap: 0 !important; font-size: 0; }   /* (the word "Source": the list says what it is) */
-  #r_srcRow > label select { font-size: var(--fs-sm); }
-  #r_srcRow > label { display: none; }   /* (the list of the browser: the button and its sheet stand for it) */
-  #r_srcBtn { display: grid; flex: 1 1 0; min-width: 0; }
+  #r_srcLab { display: none; }   /* (the word "Source": the button says what it is) */
+  #r_srcWrap { flex: 1 1 0; }
   #r_pvBox { padding: var(--sp-1); }
   #r_pvBox .pvhead { flex-wrap: nowrap; gap: var(--sp-1); margin-bottom: var(--sp-1); overflow-x: auto; scrollbar-width: none; }
   #r_pvBox .pvhead > *, #r_ovrow { flex: none; flex-wrap: nowrap; }
@@ -312,7 +310,11 @@
    driven with a mouse (pointer: coarse is a finger). */
 @media (max-height: 500px) and (max-width: 1024px) and (orientation: landscape) and (pointer: coarse) {
   body:has(#tab-replay.active) header { position: relative; }
-  #tab-replay.active { display: grid; grid-template-columns: minmax(0, var(--ls-w, 58%)) minmax(0, 1fr); column-gap: var(--sp-2); align-items: start; padding: var(--sp-3) var(--sp-1) var(--sp-1); }   /* (some air under the tabs) */
+  #tab-replay.active { display: grid; grid-template-columns: minmax(0, var(--ls-w, 58%)) minmax(0, 1fr); column-gap: var(--sp-2); align-items: start; padding-top: var(--sp-3); padding-bottom: var(--sp-1); }   /* (some air under the tabs; the sides: as the other tabs) */
+  /* the same space between two blocks, whatever the columns: the block above brings it (the margins of the children of a grid
+     do not collapse as they do upright, so the one a block has above itself would come on top) */
+  #tl_bar { margin-top: 0; }
+  #tab-replay:has(#r_pvBox.folded) #gt_dockB { margin-top: 0; }
   #tab-replay.active > * { grid-column: 2; min-width: 0; }
   #r_view { --one-column: 1; }   /* (read by the page, whatever the tab shown: static/app/replay/panels.js) */
   .keyhint { display: none; }   /* (the key of a button: no keyboard here) */

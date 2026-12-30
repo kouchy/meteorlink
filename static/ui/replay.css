@@ -224,8 +224,14 @@
 #ol_statsPop .sumbox { background: none; border: none; box-shadow: none; border-radius: 0; padding: 0; margin: 0; font-size: var(--fs-md); line-height: 1.7; }
 #ol_statsPop .sumbox > div + div { margin-top: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid var(--border); }
 #r_srcRow { margin-bottom: var(--sp-3); }   /* the same gap as between the panels under it */
-/* the Source list on a phone (phone.css shows them): a button of two lines, and a sheet with a card per source */
-#r_srcBtn { display: none; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 var(--sp-2); text-align: left;
+/* the Source list: a button of two lines, and under it a sheet with a card per source (over the screen on a phone:
+   phone.css). The list of the browser is never shown: the page reads and sets it (static/app/replay/navigate.js) */
+#r_srcLab { flex: none; color: var(--text-muted); }
+#r_srcWrap { position: relative; flex: 1 1 420px; min-width: 0; }
+#r_srcPop { left: 0; right: auto; top: calc(100% + var(--sp-1)); width: min(100%, 64rem); box-sizing: border-box; max-height: min(34rem, 70vh);
+  overflow-y: auto; overscroll-behavior: contain; }
+#r_srcPop .src:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#r_srcBtn { display: grid; width: 100%; box-sizing: border-box; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 var(--sp-2); text-align: left;
   padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-3); min-height: var(--ctl-h); background: var(--surface-2); color: var(--text);
   border: 1px solid var(--border-strong); border-radius: var(--r-md); font: inherit; cursor: pointer; }
 #r_srcBtn[aria-expanded="true"] { border-color: var(--accent-border); }

@@ -8,6 +8,12 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **Viewer: the Source list is the sheet of cards on a computer too.** The button of two lines that says the source
+  shown, and its sheet with a card per source (name, where and when, what it holds), were for a phone only. They
+  now stand for the list of the browser on every screen; on a computer the sheet opens under the button, and the
+  arrows, Home, End and Escape work in it.
+- **Viewer on a phone held on its side: the same edges and the same space between the blocks.** The tab had half
+  the side margin of the other tabs, and twice the space between two blocks in places (one column, blocks folded).
 - **Viewer on a phone held on its side: the width of the image is yours, and one column if you like.** A grip
   between the image and the rest is dragged to give the image 30 to 75 % of the width (two taps: the usual width);
   a pair of buttons in the bar of the image picks two columns or one, as upright. Both are kept in the browser.
