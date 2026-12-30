@@ -61,9 +61,11 @@ html { font-size: calc(14px * var(--ui-scale)); }
 }
 
 /* ------------------------------------------------------------------------------------------------------------------
-   indoor: a lit room. Still dark (the sky images stay readable) but high contrast, saturated colours and frosted glass. */
-:root[data-theme="indoor"] {
-  color-scheme: dark;
+   indoor: a lit room. Still dark (the sky images stay readable) but high contrast, saturated colours and frosted glass.
+   Also what the light theme shows over an image of the sky in full screen (the Viewer's image and its bar, a clip):
+   light controls on a black image would dazzle. */
+:root[data-theme="indoor"], :root[data-theme="light"] #r_imgBox.fs, :root[data-theme="light"] #clipBox:fullscreen {
+  color-scheme: dark; color: var(--text);
   --page: #0a0f1c;
   --surface-1: #ffffff0d; --surface-2: #ffffff12; --surface-3: #ffffff1f;
   --surface-pop: #141c30e0;
