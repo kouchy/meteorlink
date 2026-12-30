@@ -198,10 +198,33 @@ def start(new_plan, rid):
         if rc != 0:
             return None, "systemctl --user start %s: %s" % (unit, out.strip()[-300:])
     else:
-        log = open(os.path.join(f["dir"], "runner_console.log"), "ab")
-        subprocess.Popen([sys.executable, os.path.join(HERE, "nightrun.py"), "run", "--state-dir", STATE_DIR, "--runner", rid],
-                         stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True, cwd=HERE)
+        path = os.path.join(f["dir"], "runner_console.log")
+        cut_console(path)
+        with open(path, "ab") as log:   # (the runner keeps its own copy of the file: this one is closed)
+            subprocess.Popen([sys.executable, os.path.join(HERE, "nightrun.py"), "run", "--state-dir", STATE_DIR, "--runner", rid],
+                             stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True, cwd=HERE)
     return new_plan["plan_id"], None
+
+
+CONSOLE_MAX = 1 << 20   # runner_console.log (without systemd): cut to its second half when a start finds it larger
+
+
+def cut_console(path, limit=None):
+    """The console of the runners of nights started without systemd is one file that every start adds to: kept under
+    `limit` bytes (its last half stays, from the start of a line). Never raises: a start does not wait for it."""
+    limit = CONSOLE_MAX if limit is None else limit
+    try:
+        if os.path.getsize(path) <= limit:
+            return
+        with open(path, "rb") as fi:
+            fi.seek(-(limit // 2), os.SEEK_END)
+            tail = fi.read()
+        tail = tail[tail.find(b"\n") + 1:]
+        with open(path + ".tmp", "wb") as fo:
+            fo.write(tail)
+        os.replace(path + ".tmp", path)
+    except OSError:
+        pass
 
 
 def wait_started(plan_id, rid, timeout=20):

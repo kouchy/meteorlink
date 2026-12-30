@@ -655,5 +655,26 @@ class Processes(unittest.TestCase):
             self.assertNotIn("scan_procs()", src, mod.__name__)
 
 
+class ConsoleOfTheRunners(unittest.TestCase):
+    """runner_console.log (nights started without systemd) is one file every start adds to: it is kept short."""
+
+    def test_cut_to_its_last_half_from_a_whole_line(self):
+        import tempfile
+        from meteorlink.campaign import nightctl
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "runner_console.log")
+            with open(p, "wb") as f:
+                f.write(b"".join(b"line %06d\n" % i for i in range(1000)))
+            nightctl.cut_console(p, 2000)
+            with open(p, "rb") as f:
+                b = f.read()
+            self.assertLessEqual(len(b), 1000)
+            self.assertTrue(b.startswith(b"line ") and b.endswith(b"line 000999\n"), b[:40])
+            nightctl.cut_console(p, 2000)   # (under the limit: left as it is)
+            self.assertEqual(os.path.getsize(p), len(b))
+            nightctl.cut_console(os.path.join(d, "none"), 10)   # (no file: nothing, and no failure)
+            self.assertEqual(os.listdir(d), ["runner_console.log"])
+
+
 if __name__ == "__main__":
     unittest.main()
