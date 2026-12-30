@@ -430,7 +430,8 @@ the segment that is to be kept; the labels of the night, read again, ask for wha
 file of `recording/` that was read, of the same size, with its `.csv`; the line of the register and the folders are
 on the disk and the line reads back; the labels did not change meanwhile. The first thing that is not as it must be
 leaves the file, the journal says why, and it is tried again 30 s later. A segment next to a long hole or to frames
-of which nothing can be told, within the margin, does not go either: a meteor found there later keeps its margin.
+of which nothing can be told, within the margin, does not go either: a meteor found there later keeps its margin
+(until the frames of that hole are given up without analysis, see the second look below).
 The launches before it that a keeper without `--drain` finishes are followed as a witness does: nothing of them goes. A stop between the line and the removal leaves both: the file wins over
 its line, and a later turn does it all again. A keeper that starts again finds what went in the register, reads the
 `.csv` that stayed, and counts those segments as `removed`, not as left alone. A journal line `segment` with
@@ -439,7 +440,9 @@ its line, and a later turn does it all again. A keeper that starts again finds w
 Nothing that counts is in memory only: a keeper that starts again reads the folder again and finds the events already
 written. One keeper per camera (`flock` on `events/keeper.lock`). The lines of the journal: `keeper` (`started`,
 `ended`), `event`, `event_failed`, `event_wrong`, `leftover_removed`, `segment` with `left_alone`, `would_remove` or `removed`,
-`run` with `not_examined` or `problem`, `turn_failed`. The lines of a turn are given to the disk at once, and the
+`run` with `not_examined` or `problem`, `turn_failed`; and for the second looks `catchup` (`started`, `read`,
+`failed`, with its hole), `unanalysed` (the frames given up without any look) and `spared` (the frames recorded
+while FMDT was stopped on purpose). The lines of a turn are given to the disk at once, and the
 line of an event as soon as the event is written (a turn that writes large events lasts minutes; the state file is
 written again then too). The launch
 is over when its record is closed, or when its driver is gone (nothing left of its session, or the machine
