@@ -385,6 +385,12 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- **A disk checked after it was not properly unmounted is no longer marked again when Campaign restarts.** Campaign
+  remembers when it mounted the disk and saw it clean: older messages of the kernel do not count any more.
+- **A disk not properly unmounted could be mounted for writing on a machine up for days.** What the kernel says at
+  the mount was looked for by the clock of the program, which drifts from the one of the kernel log (2.5 s after
+  three days on a Raspberry Pi 5): the message could be taken for an old one. The place where the log ended before
+  the mount is now what tells them apart.
 - **Nights started without systemd: the console of the night runners no longer grows for ever.**
   `runner_console.log` got a few lines at each start and was never cut; a start now keeps its last half once it is
   past 1 MB.

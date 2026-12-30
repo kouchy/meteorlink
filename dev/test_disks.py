@@ -27,6 +27,10 @@ def check(what, ok):
 TMP = tempfile.mkdtemp()
 MEDIA = os.path.join(TMP, "media")
 CFG.update(config=os.path.join(TMP, "conf", "campaign.toml"), base=None)
+disks.CLEAN = os.path.join(TMP, "state", "disks_clean.json")   # (not the one of the user of this machine)
+os.makedirs(os.path.dirname(disks.CLEAN))
+BOOT = ["boot-1"]
+disks._boot = lambda: BOOT[0]
 
 # the machine: an internal disk (never offered), a USB SSD with one partition, a USB stick with a file system on
 # the whole device, a swap; MOUNTS: uuid -> mount point (None: not mounted); PLUGGED: the uuids plugged in
@@ -78,11 +82,15 @@ def fake_run(cmd, timeout=10, env=None):
             if cmd[-1] in (d, "/dev/disk/by-uuid/" + u):
                 MOUNTS[u] = None
         return 0, "Unmounted"
+    if cmd[0] == "journalctl" and "-n" in cmd and cmd[cmd.index("-n") + 1] == "1":
+        # where the log ends before a mount: the lines stamped 9e9 and more are those the kernel writes AT the mount
+        return 0, BOOTED + "".join(line + "\n" for line in KERNEL.splitlines() if float(re.match(r"\[\s*([\d.]+)\]", line).group(1)) < 9e9)
     if cmd[0] == "journalctl":
-        return 0, KERNEL
+        return 0, BOOTED + KERNEL
     return 127, "not found"
 
 
+BOOTED = "[    0.000001] host kernel: Booting Linux\n"
 FAIL_MOUNT, KERNEL, RO = False, "", set()   # what the kernel log says; the uuids mounted read-only
 disks.mounted_ro = lambda mount: any(MOUNTS[u] == mount for u in RO)
 RUNNING = [None]
@@ -256,6 +264,8 @@ ATTACHED = "[%12.6f] host kernel: sd 0:0:0:0: [%s] Attached SCSI disk\n"
 def found_mounted(log):   # mounted for writing by something else than this process, with this kernel log
     global KERNEL
     disks.UNCLEAN.clear(); disks.LOOKED.clear(); RO.clear()
+    if os.path.exists(disks.CLEAN):
+        os.remove(disks.CLEAN)   # (never seen clean by this program)
     MOUNTS["BBBB-2222"], KERNEL = os.path.join(MEDIA, "BBBB-2222"), log
     PLUGGED.add("BBBB-2222"); CALLS.clear()
     disks.automount_once()
@@ -277,9 +287,9 @@ check("... another disk plugged in after does not hide it",
 SEEN_WHILE, real_cut = [], disks._cut_since_plugged
 
 
-def slow_cut(dev):   # the kernel log takes time to read: what the others see meanwhile
+def slow_cut(dev, uuid=None):   # the kernel log takes time to read: what the others see meanwhile
     SEEN_WHILE.append(sorted(disks.LOOKED))   # (the two disks are looked up, one after the other)
-    return real_cut(dev)
+    return real_cut(dev, uuid)
 
 
 disks._cut_since_plugged = slow_cut
@@ -287,6 +297,65 @@ found_mounted(ATTACHED % (5, "sdb") + says(6, "sdb"))
 disks._cut_since_plugged = real_cut
 check("... its state is not said to be known while the kernel log is read (nothing writes on it meanwhile: diskspeed.py)",
       SEEN_WHILE == [[], ["AAAA-1111"]] and "BBBB-2222" in disks.LOOKED and "BBBB-2222" in disks.UNCLEAN)
+PLUGGED.discard("BBBB-2222"); disks.automount_once(); disks.HELD.clear(); disks.LAST.clear()
+MOUNTS["BBBB-2222"] = None; PLUGGED.add("BBBB-2222"); KERNEL = ""; ext()
+
+# ---- checked since: what the kernel said before this program saw the disk clean does not count
+
+
+def restarted(log):   # Campaign starts again and finds the disk mounted for writing, with this kernel log
+    global KERNEL
+    disks.UNCLEAN.clear(); disks.LOOKED.clear(); RO.clear()
+    MOUNTS["BBBB-2222"], KERNEL = os.path.join(MEDIA, "BBBB-2222"), log
+    disks.automount_once()
+    return [d["uuid"] for d in disks.unclean_disks()]
+
+
+OLD = ATTACHED % (5, "sdb") + says(6, "sdb") + says(7, "sdb")
+check("not seen clean yet: the old messages count", found_mounted(OLD)[0] == [("BBBB-2222", False)])
+disks.unmount_disk({"uuid": "BBBB-2222"}); disks.HELD.clear()
+KERNEL = OLD   # checked (fsck) meanwhile: the kernel says nothing at this mount
+check("mounted from the page after it was checked: clean, for writing, and noted", disks.mount_disk({"uuid": "BBBB-2222"})[0] == 200
+      and state("BBBB-2222") == (True, False, False) and json.load(open(disks.CLEAN))["BBBB-2222"]["boot"] == "boot-1")
+check("Campaign restarted finds it mounted: the old messages do not mark it again", restarted(OLD) == [])
+check("... noted on the clock of the kernel log, where it ended before the mount (not on the clock of this program, which drifts)",
+      json.load(open(disks.CLEAN))["BBBB-2222"]["t"] == 7.0)
+disks.unmount_disk({"uuid": "BBBB-2222"}); disks.HELD.clear()
+KERNEL = OLD + says(9e9, "sdb")
+real_monotonic = disks.time.monotonic
+disks.time.monotonic = lambda: real_monotonic() + 1e12   # the clock of this program, far from the one of the kernel log
+disks.mount_disk({"uuid": "BBBB-2222"})
+disks.time.monotonic = real_monotonic
+check("the clock of this program far from the one of the kernel log: what the kernel says at the mount still counts (read-only)",
+      state("BBBB-2222") == (True, True, True))
+disks.unmount_disk({"uuid": "BBBB-2222"}); disks.HELD.clear(); disks.UNCLEAN.clear()
+KERNEL = OLD
+disks.mount_disk({"uuid": "BBBB-2222"})
+check("... a message that comes after does, however close", restarted(OLD + says(7.001, "sdb")) == ["BBBB-2222"])
+check("... unplugged, plugged again and found not properly unmounted: marked",
+      restarted(OLD + ATTACHED % (9e9, "sdb") + says(9e9 + 1, "sdb")) == ["BBBB-2222"])
+BOOT[0] = "boot-2"
+check("... after the machine restarted, what was noted is of another boot: the log of this one decides", restarted(OLD) == ["BBBB-2222"])
+disks._seen_clean("CCCC-3333", 1.0)
+check("... and only the disks of this boot are kept", sorted(json.load(open(disks.CLEAN))) == ["CCCC-3333"])
+BOOT[0] = "boot-1"
+with open(disks.CLEAN, "w") as f:
+    f.write("not json")
+check("a note that cannot be read: as if never seen clean", restarted(OLD) == ["BBBB-2222"])
+disks.unmount_disk({"uuid": "BBBB-2222"}); disks.HELD.clear(); os.remove(disks.CLEAN)
+LOG_FAILS, real_run = [True], disks.run
+disks.run = lambda cmd, timeout=10, env=None: (1, "") if cmd[0] == "journalctl" and "-n" in cmd and cmd[cmd.index("-n") + 1] == "1" and LOG_FAILS[0] else real_run(cmd, timeout, env)
+KERNEL = OLD
+disks.mount_disk({"uuid": "BBBB-2222"})
+disks.run = real_run
+check("where the kernel log ends cannot be read before the mount: nothing is noted", not os.path.exists(disks.CLEAN))
+with open(disks.CLEAN, "w") as f:
+    f.write("not json")
+BOOT[0] = ""
+disks._seen_clean("BBBB-2222", 9e9)
+check("the boot not known: nothing is noted, the whole log counts", restarted(OLD) == ["BBBB-2222"] and open(disks.CLEAN).read() == "not json")
+BOOT[0] = "boot-1"
+os.remove(disks.CLEAN)
 PLUGGED.discard("BBBB-2222"); disks.automount_once(); disks.HELD.clear(); disks.LAST.clear()
 MOUNTS["BBBB-2222"] = None; PLUGGED.add("BBBB-2222"); KERNEL = ""; ext()
 FAIL_MOUNT = True

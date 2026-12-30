@@ -238,6 +238,9 @@ at the disks every 10 s), and when an operator asks (`POST /api/disks/speed`). O
 goes, read again and removed in a folder of the nights of the disk that is open for writing; never while a camera
 records (`disks.running_outs`, asked again a few times a second: a night that starts ends the measure), never in a
 folder that is read only, never on a disk found not properly unmounted (`disks.UNCLEAN`) or not looked at yet.
+(A disk found already mounted is judged on the kernel log since it was plugged in; what the log says before
+Campaign itself mounted the disk and saw it clean does not count: `disks_clean.json` of the state folder keeps
+where the log ended before that mount, for this boot of the machine.)
 The watch forgets a disk only once it is no longer mounted, and concludes nothing from a look that cannot tell
 (`lsblk` failed, the configuration cannot be read). The lock of the marks is held for the question only: the folder is noted in
 `disks.MEASURED`, which refuses to mark it read only or to unmount its disk meanwhile. Kept per disk (`disks.disk_id`) in

@@ -112,6 +112,9 @@ system.
     again for writing. A disk already mounted for writing, by the desktop of the machine for example, gives the alert too:
     **Unmount**, then **Mount** protects it.
 
+    To end the alert: **Unmount** the disk, repair it (`sudo fsck.exfat -y /dev/…`), then **Mount**. Campaign mounts
+    the disk, the system has nothing to say of it any more, and Campaign remembers it until the machine restarts. **Allow writing…** does not end it: the alert is back when Campaign restarts.
+
 ## The clock
 
 Every frame is dated by the clock of the machine. The program *chrony* keeps it right, by following one source.

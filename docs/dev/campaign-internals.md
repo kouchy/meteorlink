@@ -515,6 +515,12 @@ Two limits of this look:
 - A disk found already mounted (by the desktop, or before Campaign was restarted) is looked up in that log from the
   moment it was plugged in. Campaign raises the alert, but leaves the disk as it is mounted.
 
+What the log says before Campaign itself mounted the disk and saw it clean does not count any more: the disk was
+checked meanwhile. Campaign keeps, per disk and for this boot of the machine, where the kernel log ended just
+before that mount (`disks_clean.json` of the state folder). That place is read in the log itself: the clock of the
+program drifts from the one of the log by seconds over the days, and the same place tells what the kernel says at
+a mount from what it said before. A disk mounted with **Allow writing…** was not seen clean: nothing is kept.
+
 ### The camera preview, the presets and the names
 
 - **A preview per camera, several at once.** The **Camera ▾** menu of the toolbar, next to **Image ▾**, lists the

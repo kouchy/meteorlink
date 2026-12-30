@@ -41,7 +41,7 @@ import re
 import threading
 import time
 
-from meteorlink.core import CFG, Cached, disk_free_gb, run
+from meteorlink.core import CFG, STATE_DIR, Cached, disk_free_gb, read_json, run, write_json
 from meteorlink.campaign.nightname import default_night
 from meteorlink.recording import host, layout, writers
 
@@ -705,31 +705,79 @@ def mounted_ro(mount):
         return False
 
 
-def _said_unclean(dev, since):
-    """Whether the kernel said, since `since` (seconds since the boot), that the file system of dev was not properly
-    unmounted. Its log is read by the members of the groups adm and systemd-journal; False when it cannot be."""
+def _said_unclean(dev, since, mark=None):
+    """Whether the kernel said, since the mount, that the file system of dev was not properly unmounted. mark: where
+    its log ended just before the mount (_kernel_mark): what comes after it counts. Without it, what is stamped
+    after `since` (the clock of this program at the mount, which drifts from the one of the log by seconds over the
+    days: a message can then be missed). Its log is read by the members of the groups adm and systemd-journal;
+    False when it cannot be."""
     time.sleep(0.5)   # the journal gets the message a little after the mount
     rc, out = run(["journalctl", "-k", "-b", "-n", "400", "-o", "short-monotonic", "--no-pager"], timeout=10)
     name = "(%s)" % os.path.basename(dev)
     for line in out.splitlines() if rc == 0 else []:
         m = re.match(r"\[\s*(\d+\.\d+)\]", line)
-        if m and float(m.group(1)) >= since - 0.5 and name in line and "not properly unmounted" in line:
+        if m and (float(m.group(1)) > mark if mark is not None else float(m.group(1)) >= since - 0.5) and name in line \
+                and "not properly unmounted" in line:
             return True
     return False
 
 
-def _cut_since_plugged(dev):
+CLEAN = os.path.join(STATE_DIR, "disks_clean.json")   # {uuid: {boot, t}}: when this program last saw a disk clean
+
+
+_CLEAN_LOCK = threading.Lock()
+
+
+def _boot():
+    """The id of this boot of the machine, "" when it is not known (nothing is then noted nor believed)."""
+    from meteorlink.campaign import nightrun   # (here: not needed by anything else of this module)
+    b = nightrun.boot_id()
+    return "" if b == "?" else b
+
+
+def _kernel_mark():
+    """The time the kernel log gives to its last line (seconds since the boot, on its own clock: not the one of this
+    program, which drifts from it over the days). None when the log cannot be read."""
+    rc, out = run(["journalctl", "-k", "-b", "-n", "1", "-o", "short-monotonic", "--no-pager"], timeout=10)
+    at = [m for m in (re.match(r"\[\s*(\d+\.\d+)\]", line) for line in out.splitlines()) if m] if rc == 0 else []
+    return float(at[-1].group(1)) if at else None
+
+
+def _seen_clean(uuid, mark=None):
+    """The place in the kernel log (_kernel_mark, read just before the mount) before which nothing counts any more
+    for this disk: Campaign mounted it after it and the kernel had nothing to say, so it was checked since. mark:
+    note it now. None when the disk was not seen so during this boot. Kept on the disk of the machine: Campaign
+    restarted still knows it. Only the disks of this boot are kept."""
+    with _CLEAN_LOCK:
+        boot = _boot()
+        got = read_json(CLEAN, {})
+        got = {k: v for k, v in got.items() if isinstance(v, dict) and v.get("boot") == boot} if isinstance(got, dict) and boot else {}
+        if mark is not None and boot:
+            got[uuid] = {"boot": boot, "t": float(mark)}
+            try:
+                write_json(CLEAN, got)
+            except OSError:
+                pass   # (not kept: the disk is looked up in the whole log again, as before)
+        v = got.get(uuid, {}).get("t")
+        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _cut_since_plugged(dev, uuid=None):
     """Whether the kernel said, since the disk of dev was plugged in, that its file system was not properly unmounted.
     For a disk mounted by something else (the desktop, or Campaign before it was restarted). Linux keeps that mark on
-    the disk until it is checked, however often it is mounted."""
+    the disk until it is checked, however often it is mounted; what it said before Campaign itself saw the disk
+    clean (_seen_clean: it was checked meanwhile) does not count."""
     rc, out = run(["journalctl", "-k", "-b", "-o", "short-monotonic", "--no-pager"], timeout=20)
     name, said = os.path.basename(dev or ""), False
+    clean = _seen_clean(uuid) if uuid else None
     for line in out.splitlines() if rc == 0 and name else []:
         plugged = re.search(r"\[(\w+)\] Attached ", line)
         if plugged and re.fullmatch(re.escape(plugged.group(1)) + r"(p?\d+)?", name):
             said = False
         elif "(%s)" % name in line and "not properly unmounted" in line:
-            said = True
+            at = re.match(r"\[\s*(\d+\.\d+)\]", line)
+            if clean is None or not at or float(at.group(1)) > clean:   # (a line without its time counts)
+                said = True
     return said
 
 
@@ -745,15 +793,18 @@ def _mount(d, write=False):
     """Mount the disk d: (done, what was said). Without a journal in its file system it is first mounted read-only, and
     stays so if the kernel says that it was not properly unmounted, unless write is true (chosen in the page)."""
     uuid, look = d["uuid"], d["fs"] in NO_JOURNAL and not write
+    mark = _kernel_mark() if look else None   # (where the kernel log ends before this mount)
     since = time.monotonic()
     LOOKED.add(uuid)
     ok, out = _udisks("mount", uuid, *(("-o", "ro") if look else ()))
     UNCLEAN.discard(uuid)
     if ok and look:
-        if _said_unclean(d["dev"], since):
+        if _said_unclean(d["dev"], since, mark):
             UNCLEAN.add(uuid)
             out += " (READ-ONLY: this disk was not properly unmounted, its files may be damaged)"
         else:
+            if mark is not None:
+                _seen_clean(uuid, mark)   # (what the log says up to there is of before the disk was checked)
             ok, out = _udisks("unmount", uuid)
             if ok:
                 ok, out = _udisks("mount", uuid)
@@ -1015,7 +1066,7 @@ def automount_once():
     LOOKED.intersection_update({d["uuid"] for d in plugged})
     for d in plugged:
         if d["mount"] and d["fs"] in NO_JOURNAL and d["uuid"] not in LOOKED:   # not mounted by this process
-            cut = _cut_since_plugged(d["dev"])   # (the whole kernel log of this boot: it takes time)
+            cut = _cut_since_plugged(d["dev"], d["uuid"])   # (the whole kernel log of this boot: it takes time)
             if d["uuid"] not in LOOKED:   # (else an operator mounted it meanwhile, and chose)
                 if cut:
                     UNCLEAN.add(d["uuid"])
