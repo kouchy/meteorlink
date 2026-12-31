@@ -301,6 +301,27 @@ def test_real(tmp):
             encode.encode_file(src, "high", check="compare", threads=2, dst=os.path.join(d, "th_%d.mkv" % n), **more)
     check("the threads that check a video are those that made it, unless others are asked", asked == ["2", "2", "2", "1"], asked)
     refused("no thread to check with: refused", lambda: encode.encode_file(src, "high", check_threads=0, dst=os.path.join(d, "th_no.mkv")), "threads")
+    # points that come and go from one frame to the next, on a black sky: as near their source at every speed
+    path = os.path.join(d, "seg_brief.bin")
+    rnd, w, h, px = random.Random(3), 320, 240, []
+    points = [rnd.randrange(w * h) for _ in range(60)]
+    for _ in range(75):
+        one = bytearray(w * h)
+        for p in points:
+            if rnd.random() < 0.5:
+                one[p] = 64 + rnd.randrange(-20, 21)
+        px.append(bytes(one))
+    with open(path, "wb") as f:
+        f.write(b"".join(px))
+    with open(segz.csv_path(path), "wb") as f:
+        f.write(HEAD + b"".join(row(k) for k in range(len(px))))
+    far = {}
+    for speed in encode.SPEEDS:
+        try:
+            far[speed] = encode.encode_file(path, "high", speed, check="compare", geometry=(w, h, "Mono8"), dst=os.path.join(d, "brief_%s.mkv" % speed))["check"]["max_diff"]
+        except encode.EncodeError as e:
+            far[speed] = str(e)
+    check("what does not last is as near its source at every speed (no mbtree)", all(isinstance(x, int) and x <= 4 for x in far.values()), far)
     src, want = make(d, "seg_levels", 60)
     for level in encode.CHECKS:
         for quality in encode.QUALITIES:

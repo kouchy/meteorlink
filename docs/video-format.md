@@ -49,10 +49,11 @@ Two qualities:
 | Quality | libx264 | What comes back |
 |---|---|---|
 | `lossless` | `-crf 0` | the 8 high bits of every pixel, bit for bit |
-| `high` | `-crf 8` | a few gray levels of difference at most (2 of 255 measured on a night sky) |
+| `high` | `-crf 8` | a few gray levels of difference at most (2 of 255 measured on a night sky, 8 on the demo videos) |
 
 The speed (`-preset`) is one of `ultrafast`, `superfast`, `veryfast`, `fast`: it changes the size of the file and
-the time it takes, never what `lossless` gives back.
+the time it takes, never what `lossless` gives back. `mbtree=0` holds at every speed: with it, `veryfast` and
+`fast` give fewer bits to what does not last, a meteor for one.
 
 Some decoders say that the frames are `gray`, others that they are 4:2:0 with an even chroma (`yuvj420p`): the
 luminance is the same. To read the frames as bytes, one byte per pixel:

@@ -341,10 +341,12 @@ def command(ff, w, h, fps, quality, speed, threads, out):
     """The command that encodes 8-bit gray frames given on its standard input into the file out."""
     # "+gray": ffmpeg ends with an error rather than choosing another pixel format, and converts nothing by itself;
     # full range said on both sides: no value is scaled; passthrough: no frame is repeated nor dropped to hold a rate
+    # mbtree=0: veryfast and fast give fewer bits to what does not last, a meteor for one (on the
+    # demo videos a pixel was 64 gray levels away from its source, 7 without it); ultrafast and superfast never do
     return [ff, "-hide_banner", "-nostdin", "-loglevel", "error", "-xerror", "-y",
             "-f", "rawvideo", "-pix_fmt", "gray", "-color_range", "pc", "-s", "%dx%d" % (w, h), "-r", "%g" % fps, "-i", "pipe:0", "-an",
             "-c:v", "libx264", "-preset", speed, "-crf", str(QUALITIES[quality]), "-g", str(KEYINT), "-keyint_min", str(KEYINT),
-            "-pix_fmt", "+gray", "-color_range", "pc", "-fps_mode", "passthrough", "-threads", str(threads), "-f", "matroska", _arg(out)]
+            "-x264-params", "mbtree=0", "-pix_fmt", "+gray", "-color_range", "pc", "-fps_mode", "passthrough", "-threads", str(threads), "-f", "matroska", _arg(out)]
 
 
 class _Run:
