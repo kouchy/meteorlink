@@ -21,6 +21,7 @@ meteorlink/               the Python package
     removed.py            the register of the segments whose images were removed (read)
     events.py             an event: frames copied out of the segments as they are, written, read and checked
     encode.py             a file of raw frames encoded in a checked 8-bit H.264 video (docs/video-format.md); removes nothing
+    vidseg.py             a segment or an event that is such a video: listed with the others, read frame by frame through ffmpeg
     fmdtlog.py            the log FMDT writes for each frame, and the options of a run that change what it means
     keep.py               which frames are kept when only the meteors are: the decisions, nothing read nor written
     keeper.py             the keeper of a launch: writes its events, tells what could go; removes nothing in witness mode, the default

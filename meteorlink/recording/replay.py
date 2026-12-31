@@ -7,6 +7,8 @@ layout.Paths says where each file is) holds:
                             Local_UT,Hardware_BlockID,Status,Frame_Index,Camera_Timestamp; only Local_UT (column 0)
                             and Frame_Index (column 3) are read, a row without its fifth column is not complete yet
   recording/seg_<UTC>.binz  the same frames compressed without loss (tools/segz.py, docs/segment-format.md), read the same way
+  recording/seg_<UTC>.mkv   their 8 high bits in a video, once the raw file was encoded and removed (vidseg.py,
+                            docs/video-format.md): frame k of it is row k of the same .csv, and is given as Mono8
   acquisition/session_<UTC>.json  width, height, pixel format, frame_bytes (one per acquisition start)
   fmdt/live/<launch>_run_<N>/  tracks.txt (written when the FMDT run ends), fmdt_params.txt
   fmdt/live/fmdt_index.csv  FMDT_Session,FMDT_Frame,Frame_Index,... (a header line per acquisition process)
@@ -44,8 +46,9 @@ from meteorlink.recording import layout
 from meteorlink.recording import logz
 from meteorlink.recording import removed
 from meteorlink.recording import segz
+from meteorlink.recording import vidseg
 
-SEG_RE = re.compile(r"seg_(\d{8})_(\d{6})\.(\d+)\.binz?$")
+SEG_RE = re.compile(r"seg_(\d{8})_(\d{6})\.(\d+)\.(?:binz?|mkv)$")
 SESSION_RE = re.compile(r"session_(\d{8})_(\d{6})\.(\d+)\.json$")
 LAUNCH_RE = re.compile(r"(\d{8})_(\d{6})_run_(\d+)$")
 CLIP_RE = re.compile(r"(\d{8}_\d{6})_run(\d+)_meteor_(\d+)_track_(\d+)\.mp4$")
@@ -94,13 +97,13 @@ class Segment:
     """One segment of a night. gone: its images were removed (the register of the night says how many it held), its
     .csv is read as before. launch: the number of the launch that is proven to have written it, else None."""
     __slots__ = ("path", "stem", "utc0", "size", "fb", "n", "w", "h", "fmt", "fps", "first_fi", "fis", "uts", "csv_size", "csv_t",
-                 "csv_pos", "gone", "launch")
+                 "csv_pos", "gone", "launch", "video")
 
     def __init__(self, path, utc0):
         self.path, self.utc0, self.stem = path, utc0, segz.stem(path)
         self.size, self.fb, self.n, self.first_fi = -1, 0, 0, None
         self.fis, self.uts, self.csv_size, self.csv_t, self.csv_pos = None, None, -1, 0.0, 0
-        self.gone, self.launch = False, None
+        self.gone, self.launch, self.video = False, None, False
 
 
 HOLE_S = 1.0   # Night.holes(): the time missing between two frames that follow each other, from which it is a hole
@@ -275,6 +278,8 @@ class Night:
 
     @staticmethod
     def _frames(s, size):
+        if vidseg.is_video(s.path):
+            return vidseg.frame_count(s.path)
         return segz.frame_count(s.path) if segz.is_compressed(s.path) else (size // s.fb if s.fb else 0)
 
     def _session_of(self, s):
@@ -284,6 +289,9 @@ class Night:
             if t0 <= s.utc0 + 5:
                 info = inf
         s.fb, s.w, s.h, s.fmt, s.fps = info["fb"], info["w"], info["h"], info["fmt"], info["fps"]
+        s.video = vidseg.is_video(s.path)
+        if s.video:   # the 8 high bits of what the camera gave: read as Mono8, whatever the session says
+            s.fb, s.fmt = s.w * s.h, "Mono8"
 
     def _removed(self):
         """What the register of the segments removed says now ({stem: its line}, removed.py), read again when the
@@ -420,7 +428,7 @@ class Night:
             was_gone = {s.stem: s for s in self.idx.segs if s.gone}
             segs, gone, watch = [], False, []   # watch: the segments whose size changed (one without a frame is new at each look)
             here = set()   # the names that have a file, whatever it holds
-            for p in segz.list_segments(self.paths.recording):   # .bin or .binz, the raw one when both exist
+            for p in vidseg.list_segments(self.paths.recording):   # .bin, .binz or .mkv: the rawest one that exists
                 m = SEG_RE.search(p)
                 if not m:
                     continue
@@ -428,15 +436,23 @@ class Night:
                 try:
                     size = os.path.getsize(p)
                 except OSError:   # gone since the folder was listed
-                    try:   # (the raw file of a segment compressed, removed just now: its .binz is the segment)
-                        p = p + "z" if p.endswith(".bin") else p
-                        size = os.path.getsize(p)
-                        s = known.get(p) or Segment(p, ts(*m.groups()))
-                    except OSError:   # what the register says of it counts
+                    # (the raw file of a segment compressed or encoded, removed just now: its .binz or its .mkv is
+                    # the segment)
+                    for q in (os.path.splitext(p)[0] + e for e in (segz.EXT, vidseg.EXT)):
+                        try:
+                            size = os.path.getsize(q) if q != p else None
+                        except OSError:
+                            size = None
+                        if size is not None:
+                            p = q
+                            s = known.get(p) or Segment(p, ts(*m.groups()))
+                            break
+                    else:   # what the register says of it counts
                         gone = True
                         continue
                 here.add(s.stem)
-                if size != s.size:
+                # (a video holds as many frames as its .csv has rows: a .csv that came whole after it counts too)
+                if size != s.size or (vidseg.is_video(p) and vidseg.frame_count(p) != s.n):
                     watch.append(s)
                     self._session_of(s)   # the acquisition start that wrote this segment
                     s.size = size
@@ -520,15 +536,20 @@ class Night:
             event, path, j, fb = hit
         else:
             path, j, fb = s.path, k, s.fb
-        if segz.is_compressed(path):
+        fmt = s.fmt
+        if vidseg.is_video(path):   # (a segment, or the event that holds the frame of a segment that is gone)
+            data, fmt = vidseg.read_frame(path, j, s.w, s.h), "Mono8"
+        elif segz.is_compressed(path):
             data = read(path, j)
         else:
             with open(path, "rb") as f:
                 f.seek(j * fb)
                 data = f.read(fb)
         utc = self.frame_utc(s, k)
-        meta = {"g": idx.starts[i] + k, "w": s.w, "h": s.h, "fmt": s.fmt, "segment": os.path.basename(s.path),
+        meta = {"g": idx.starts[i] + k, "w": s.w, "h": s.h, "fmt": fmt, "segment": os.path.basename(s.path),
                 "frame": k, "frames": s.n, "utc": utc}
+        if vidseg.is_video(path):
+            meta["encoded"] = "H.264"   # (8 bits of the camera's, kept in a video: the page says so)
         if event:
             meta["event"] = event   # (its image comes from this event: the segment itself was not kept)
         return data, meta
@@ -678,6 +699,35 @@ class Night:
         return None
 
     # --- per-frame CSV (UTC, Frame_Index) ----------------------------------------------------------------------- #
+    def video_frames(self, s, k, n=1):
+        """True when one of the frames k .. k+n-1 of a segment is read in a video (vidseg.py): the segment itself,
+        or the event that holds a frame of a segment that is gone. Such a frame is given on 8 bits, not as the
+        session file of the segment describes it."""
+        if s.video:
+            return True
+        if not s.gone or s.launch is None or n < 1:
+            return False
+        self._load_csv(s)
+        if s.fis is None or not 0 <= k < len(s.fis):
+            return False
+        lo, hi = s.fis[k], s.fis[min(k + n, len(s.fis)) - 1]
+        for first, last, name, _ in self._events().get(s.launch) or []:   # (the events that hold one of these frames)
+            if first <= hi and last >= lo and vidseg.is_video(events.images_path(self.paths.events, name) or ""):
+                return True
+        return False
+
+    def has_video(self):
+        """True when a frame of the night may be read in a video: a segment, or an event of its folder."""
+        if any(s.video for s in self.idx.segs):
+            return True
+        # (an event is read only for a segment that is gone; a night that is not a folder of segments has none)
+        if getattr(self, "paths", None) is None or not any(s.gone for s in self.idx.segs):
+            return False
+        try:
+            return any(vidseg.is_video(events.images_path(self.paths.events, name) or "") for name in events.names(self.paths.events))
+        except (events.EventError, OSError):
+            return True   # (cannot be told: as if there were one)
+
     def _load_csv(self, s):
         if s.fis is not None and 0 <= time.time() - s.csv_t < 1.0:
             return  # checked less than 1 s ago: no stat per call (thousands of calls per detections() pass)
@@ -1941,7 +1991,7 @@ def _detections(night, keep, paths=None, idx=None):
 def night_summary(folder):
     """Short description of a night folder for the source list."""
     paths = layout.Paths(folder)
-    segs = segz.list_segments(paths.recording)
+    segs = vidseg.list_segments(paths.recording)
     # the segments whose images were removed (the register of the night): counted, with their frames; a night whose
     # images all went is still a night (its events hold what was kept)
     here = {os.path.splitext(os.path.basename(p))[0] for p in segs}
@@ -1952,14 +2002,18 @@ def night_summary(folder):
     if not segs and not gone:
         return None
     size, raw, zraw, zdisk, nz = 0, 0, 0, 0, 0   # on disk (every file); of the frames once decoded; compressed ones only
-    for p in segz.list_segments(paths.recording, both=True):
+    nv, vframes = 0, 0   # the segments that are videos (their 8 high bits, encoded), and their frames
+    for p in vidseg.list_segments(paths.recording, both=True):
         try:
             size += os.path.getsize(p)
         except OSError:
             pass
     for p in segs:
         try:
-            if segz.is_compressed(p):
+            if vidseg.is_video(p):
+                nv += 1
+                vframes += vidseg.frame_count(p)
+            elif segz.is_compressed(p):
                 nz += 1
                 zraw += segz.raw_size(p)
                 zdisk += os.path.getsize(p)
@@ -1971,7 +2025,7 @@ def night_summary(folder):
     m0, m1 = SEG_RE.search(names[0]), SEG_RE.search(names[-1])
     out = {"folder": folder, "segments": len(names), "removed": len(gone), "gb": round(size / 1e9, 1),
            "start": ts(*m0.groups()) if m0 else None, "end": (ts(*m1.groups()) + 60) if m1 else None,
-           "clips": len(paths.clip_files()), "clips_dir": paths.clips, "compressed": nz, "layout": paths.layout}
+           "clips": len(paths.clip_files()), "clips_dir": paths.clips, "compressed": nz, "encoded": nv, "layout": paths.layout}
     if nz and zdisk:   # what the compressed segments would take raw, for the ratio shown next to the size on disk
         out.update(ratio=round(zraw / zdisk, 2))
     sess = paths.sessions()
@@ -1981,7 +2035,7 @@ def night_summary(folder):
     try:   # image size, raw format, number of frames and recorded duration (frames / fps)
         fb = int(j["frame_bytes"])
         fps = float(str(j.get("resulting_frame_rate") or 25).split()[0]) or 25.0
-        frames = (raw + zraw) // fb + sum(int(r.get("frames") or 0) for r in gone.values())
+        frames = (raw + zraw) // fb + vframes + sum(int(r.get("frames") or 0) for r in gone.values())
         out.update(w=int(j["width"]), h=int(j["height"]), fmt=j.get("pixel_format", "Mono8"), frames=frames,
                    hours=round(frames / fps / 3600, 3))
     except (TypeError, KeyError, ValueError, ZeroDivisionError):

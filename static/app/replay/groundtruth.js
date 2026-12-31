@@ -499,7 +499,7 @@ export async function rLoadSources(keep) {
 export function rNightTxt(n, total) {
   const fr = total != null ? total : n.frames;
   return `${n.name}` + (n.disk ? ` · on ${n.disk}` : '') + ` · ${utcStr(n.start).slice(0, 16)} → ${utcStr(n.end).slice(11, 16)}` +
-    (total != null ? ` (${fmtDur(rDurOf(0, total - 1))})` : n.hours != null ? ` (${fmtDur(n.hours * 3600)})` : '') + (n.w ? ` · ${n.w}x${n.h} ${n.fmt}` : '') + (fr != null ? ` · ${fr} frames` : '') +
+    (total != null ? ` (${fmtDur(rDurOf(0, total - 1))})` : n.hours != null ? ` (${fmtDur(n.hours * 3600)})` : '') + (n.w ? ` · ${n.w}x${n.h} ${!n.encoded ? n.fmt : n.encoded >= n.segments - (n.removed || 0) ? '8 bits (H.264)' : n.fmt + ' + 8 bits (H.264)'}` : '') + (fr != null ? ` · ${fr} frames` : '') +
     ` · ${n.gb} GB` + (n.ratio ? ` (compressed ÷${n.ratio})` : '') + ` · ${n.clips} clips` + (n.labels ? ` · ${n.labels} label${n.labels === 1 ? '' : 's'}` : '');
 }
 export function rSrcValue() { return R.src ? (R.src.kind === 'night' ? 'night:' + R.src.folder : R.src.kind === 'catalog' ? rSrcKey() : R.src.kind) : ''; }

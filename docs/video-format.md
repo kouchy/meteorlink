@@ -5,7 +5,8 @@ than the raw frames. This page says what such a file holds, so that it can be re
 
 !!! note "Not made by Campaign yet"
     `meteorlink/recording/encode.py` makes and checks these files. Nothing in MeteorLink Campaign calls it yet: a
-    night is still recorded in [raw segments](segment-format.md) only.
+    night is still recorded in [raw segments](segment-format.md) only. The Viewer and the readers of a night
+    already read them ([section 6](#6-how-meteorlink-reads-them)).
 
 ## 1. What goes where
 
@@ -95,3 +96,27 @@ What `encode.encode_file` returns, for whoever keeps the record of what was enco
 `sha256` is of the file as the disk gave it back. `pixels_sha256` is of the 8 high bits of every frame of the
 source, one after the other, as they were given to the encoder: what a `lossless` video decodes to. `max_diff` and
 `mean_diff` are there when the level is `compare`.
+
+## 6. How MeteorLink reads them
+
+A night may hold raw segments and videos side by side. For each segment the reader of a night takes **the rawest
+file that is there**: `seg_<UTC>.bin`, else `seg_<UTC>.binz`, else `seg_<UTC>.mkv`. A `.mkv.part` is never read.
+
+- **The numbers, the times and the labels do not change** when a segment becomes a video: a frame keeps its
+  segment, its rank in it and its row of the `.csv`, and the labels of the ground truth, which are written by
+  segment name, rank and time, stay on the same frames.
+- **A frame of a video is given on 8 bits**, one byte per pixel (`Mono8`), whatever the camera recorded. The Viewer
+  says `8 bits (H.264)` for such a frame, and `Mono12p + 8 bits (H.264)` for a night that holds both.
+- **A frame is never another one.** Before a frame is decoded, `ffprobe` lists the frames of the file with the
+  time written for each: there must be as many as the `.csv` has rows, the first one at the time 0 and all at the same distance from
+  each other (within a millisecond; 3 ms apart at least), as the encoder writes them. `ffmpeg` is then sent just before the frame
+  asked, at a place read in the file itself, gives the frames as they are, none made up, stops at the first
+  thing that does not decode, and writes the time of each frame it gave, which must be the time of the frame
+  asked; anything else is an error, and no frame is shown. Pixels whose bytes changed and still decode without
+  an error are not seen by this: the SHA-256 of the file is what tells.
+- **`ffmpeg` and `ffprobe` are needed to see these frames.** Without them the night is still listed whole, with its
+  times and its labels, its raw segments are shown, and a frame of a video says what is missing.
+- The same holds for an event whose file of frames is a video (`evt_….mkv`).
+
+MeteorLink Catalog lists the videos with the other files of a session, to be downloaded as they are. It makes no
+extract and runs no detection on frames kept as a video yet, and says so.

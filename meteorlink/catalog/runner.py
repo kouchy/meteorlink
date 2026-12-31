@@ -203,6 +203,8 @@ def frame8(night, g, levels, per_seg, w, h, fmt):
     i, _, _ = night.locate(g)
     p = per_seg[i]
     data, meta = night.frame(g)
+    if meta.get("encoded"):   # (encoded since the run was prepared: not what the acquisition gave to FMDT)
+        raise RunError("frame %d is kept as an 8-bit video (%s)" % (g, meta["encoded"]))
     black, hw = black_at(levels, meta["utc"], p["since"], p["until"]) if levels[0] else (None, None)
     if black is None:   # this run of the acquisition logged no level: its fixed one, else the median
         black, hw = p["black"], ("fixed" if p["black"] is not None else "median")
@@ -538,6 +540,9 @@ def run(catalog, r, fmdt, opts, max_s, say=lambda m: None, data_roots=None, know
         night.refresh(max_age=0)
         if not night.segs:
             raise RunError("no frame in this session")
+        if night.has_video():
+            # (the black level and the shift of the acquisition are for the frames of the camera, which are gone)
+            raise RunError("frames kept as an 8-bit video (H.264) in this session: they are not what the acquisition gave to FMDT")
         shapes = {(s.w, s.h, s.fmt) for s in night.segs}
         if len(shapes) > 1:
             raise RunError("frames of several sizes or formats in this session: %s" % sorted(shapes))

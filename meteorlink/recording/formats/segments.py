@@ -1,5 +1,6 @@
 """Reader of the MeteorLink segments: a folder of seg_*.bin (raw frames, one after the other) or seg_*.binz
-(the same, compressed without loss: docs/segment-format.md), with the session_*.json written by the acquisition
+(the same, compressed without loss: docs/segment-format.md) or seg_*.mkv (their 8 high bits in a video, once a
+segment was encoded: docs/video-format.md), with the session_*.json written by the acquisition
 (image size, pixel format, frame rate) and, next to each segment, a .csv giving the UTC time of every frame.
 """
 
@@ -12,6 +13,7 @@ import os
 from meteorlink.recording import layout
 from meteorlink.recording import replay
 from meteorlink.recording import segz
+from meteorlink.recording import vidseg
 from meteorlink.recording.frames import frame_to_hi_lo
 
 # The pixel formats this reader knows (frames.frame_to_hi_lo reads no other: a Mono10 or Mono10p session is not read).
@@ -36,15 +38,25 @@ class Session:
         self.end_utc = self.night.frame_utc(s1, s1.n - 1)
 
     def frame(self, i):
-        """The bytes of frame i (0 .. frames-1) as the camera gave them, in pixel_format."""
+        """The bytes of frame i (0 .. frames-1) as the camera gave them, in pixel_format; a frame of a segment that
+        was encoded: its 8 high bits, one byte per pixel (frame_format says which)."""
         self._check(i)
         return self.night.frame(i)[0]
+
+    def frame_format(self, i):
+        """The pixel format of the bytes frame(i) gives: pixel_format, or "Mono8" for a segment that was encoded."""
+        self._check(i)
+        _, s, k = self.night.locate(i)
+        return "Mono8" if self.night.video_frames(s, k) else s.fmt
 
     def pixels(self, i):
         """Frame i as one value per pixel, row after row: a numpy uint16 array of shape (height, width) when numpy is
         installed, else an array.array('H') of width * height values. The values are on 8 bits (Mono8) or 12 bits
-        (Mono12, Mono12p, and Mono16, of which only the top 12 bits are kept: frame_to_hi_lo)."""
-        hi, lo = frame_to_hi_lo(self.frame(i), self.width, self.height, self.pixel_format)
+        (Mono12, Mono12p, and Mono16, of which only the top 12 bits are kept: frame_to_hi_lo); on 8 bits too for a
+        frame of a segment that was encoded (its 8 high bits are all that is left: frame_format)."""
+        self._check(i)
+        data, meta = self.night.frame(i)
+        hi, lo = frame_to_hi_lo(data, self.width, self.height, meta["fmt"])
         try:
             import numpy as np
         except ImportError:
@@ -132,9 +144,12 @@ class Session:
 
     def chunk_frames(self, name):
         """(UTC time, bytes as the camera gave them) of every frame of one piece of chunks(), in order. A compressed
-        segment is checked frame by frame against its CRC."""
+        segment is checked frame by frame against its CRC. A segment that was encoded gives its 8 high bits."""
         x = next(x for x in self.night.segs if os.path.basename(x.path) == name)
-        if segz.is_compressed(x.path):
+        if x.video:
+            for k, data in enumerate(vidseg.frames(x.path, x.w, x.h)):
+                yield self.night.frame_utc(x, k), data
+        elif segz.is_compressed(x.path):
             r = segz.Reader(x.path)
             r.refresh()
             for k in range(x.n):
@@ -151,7 +166,7 @@ class Session:
         """[(path relative to the folder, bytes)] of the recording itself: segments, their .csv, the session files
         (recording/ and acquisition/ of a night of layout 2; the root of a flat folder)."""
         out = []
-        for p in segz.list_segments(self.night.paths.recording, both=True):
+        for p in vidseg.list_segments(self.night.paths.recording, both=True):
             out.append(p)
             if os.path.exists(segz.csv_path(p)) and segz.csv_path(p) not in out:
                 out.append(segz.csv_path(p))
@@ -165,14 +180,14 @@ class Session:
 
 class Reader:
     name = "meteorlink-segments"
-    description = "MeteorLink segments: raw frames (.bin) or the same compressed without loss (.binz)"
+    description = "MeteorLink segments: raw frames (.bin), the same compressed without loss (.binz), or encoded on 8 bits (.mkv)"
 
     @staticmethod
     def probe(path):
         if not os.path.isdir(path):
             return False
         p = layout.Paths(path)
-        return bool(segz.list_segments(p.recording)) and bool(p.sessions())
+        return bool(vidseg.list_segments(p.recording)) and bool(p.sessions())
 
     @staticmethod
     def open(path):

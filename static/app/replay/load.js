@@ -64,7 +64,7 @@ export async function rLoadInfo(reset) {
   $('#r_live').style.display = I.live ? '' : 'none';
   $('#r_periodL').style.display = '';   // live (the newest frame) or playback (a frame every that long): overlays.js rPeriod
   $('#r_live').className = 'btn ' + (R.follow ? 'danger' : '');
-  const kind = `${I.live ? 'RUNNING ' : ''}${I.simulated ? 'simulated night' : 'night'} ${I.name} · ${I.w}x${I.h} ${I.fmt} · ${I.total} frames (${fmtDur(rDurOf(0, I.total - 1))})`;
+  const kind = `${I.live ? 'RUNNING ' : ''}${I.simulated ? 'simulated night' : 'night'} ${I.name} · ${I.w}x${I.h} ${I.fmt_shown || I.fmt} · ${I.total} frames (${fmtDur(rDurOf(0, I.total - 1))})`;
   $('#r_srcbar').textContent = 'Source: ' + kind;
   $('#r_srcbar').className = 'srcbar ' + (I.simulated ? 'demo' : 'night');
   // a night: everything is in the Source list (kept up to date for the running night); the bar stays for the camera

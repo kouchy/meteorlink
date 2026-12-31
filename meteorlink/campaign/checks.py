@@ -5,7 +5,7 @@ import os
 import re
 import shutil
 
-from meteorlink.recording import layout, segz
+from meteorlink.recording import layout, vidseg
 from meteorlink.machine import timesource
 from meteorlink.machine.power import usb_power
 
@@ -163,9 +163,9 @@ def preflight(camera=None, settings=None, hours=None, folder=None, night=None, k
         checks.append(dict({"name": name, "level": level, "detail": detail}, **more))
 
     def appends(name, where):   # a folder that already holds a recording: the page asks before it adds to it ("appends")
-        segs = len(segz.list_segments(os.path.join(where, "recording")))
+        segs = len(vidseg.list_segments(os.path.join(where, "recording")))   # (raw, compressed or encoded)
         if segs:
-            add(name, "warn", "%s already contains %d raw segments: a new launch adds its files to this recording" % (where, segs), appends=where)
+            add(name, "warn", "%s already contains %d segments: a new launch adds its files to this recording" % (where, segs), appends=where)
         return segs
 
     procs = scan_procs(fresh=True)

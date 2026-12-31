@@ -453,7 +453,9 @@ def replay_info(q):
     else:
         det = {"detected": c[1] if every else [t for t in c[1] if t["type"] == "meteor"]}
     seg0 = idx.segs[0] if idx.segs else None
-    r = dict(det, kind="night", folder=folder, name=os.path.basename(folder), total=idx.total,
+    # what the frames are, in the order they come: a night whose segments were encoded, or part of them, says so
+    shown = list(dict.fromkeys("8 bits (H.264)" if getattr(s, "video", False) else s.fmt for s in idx.segs if not s.gone))
+    r = dict(det, kind="night", fmt_shown=" + ".join(str(x) for x in shown) if len(shown) > 1 or (shown and shown[0] != (seg0.fmt if seg0 else None)) else None, folder=folder, name=os.path.basename(folder), total=idx.total,
              fps=seg0.fps if seg0 else 25.0, w=seg0.w if seg0 else 0, h=seg0.h if seg0 else 0,
              fmt=seg0.fmt if seg0 else None, bands=n.bands(idx), kept=n.kept(idx) if hasattr(n, "kept") else [], holes=n.holes(idx), live=live, simulated=simulated(folder, n),
              detector=n.detector if isinstance(n, rmsnight.PiecesNight) else "FMDT",   # what found the tracks (the page names it)

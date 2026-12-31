@@ -292,7 +292,7 @@ def test_appends(tmp):
         f.write(b"x")
     a = adds()
     check("a custom output folder that holds a recording: a warning the page asks about", len(a) == 1 and a[0]["level"] == "warn"
-          and a[0]["appends"] == out and "already contains 1 raw segments" in a[0]["detail"], a)
+          and a[0]["appends"] == out and "already contains 1 segments" in a[0]["detail"], a)
 
 
 with tempfile.TemporaryDirectory() as d:

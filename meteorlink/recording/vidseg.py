@@ -1,0 +1,400 @@
+"""Segments and events encoded in a video (seg_<UTC>.mkv, evt_….mkv: docs/video-format.md), read frame by frame.
+
+A segment is then three possible files under one name: seg_X.bin (raw), seg_X.binz (the same, compressed without
+loss) and seg_X.mkv (its 8 high bits in an H.264 video, written by encode.py, which never leaves a video that was
+not checked under that name). The raw one is read when it is there; the video is the segment once the raw one was
+removed. Frame k of the video is row k of the .csv next to it: nothing here reads a time in the video.
+
+A frame is given as 8-bit gray, width x height bytes ("Mono8" for who reads it). ffmpeg decodes a block of BLOCK
+frames at a time, from the key frame before it (encode.KEYINT: one every 25 frames), and the last blocks are kept
+in memory (KEPT_BYTES at most, for the whole process).
+
+Exactness comes first: a frame is never another one. Before anything is decoded ffprobe lists the frames of the
+file with the time written for each (one pass, nothing decoded, kept while the file does not change): there must
+be as many as the .csv has rows, each at its own time, the first at 0 and all as far apart from each other (as
+encode.py writes them: a time that changed in the file is seen by that). ffmpeg is then sent between the time of the frame before
+and the one of the first frame wanted, both read in the file (no frame rate is trusted), gives the frames as
+they are (none repeated nor dropped), stops at the first thing that does not decode, and must end by itself
+without a word after exactly the frames asked; it writes aside the time of each frame it gave, and those must
+be the times of the frames asked. Anything else is a VideoError, whose text names the file without its folder.
+What this cannot see: pixels whose bytes changed and still decode without an error (the SHA-256 of the file is
+in the record of who encoded it).
+
+How many frames a segment holds: the rows of its .csv, which costs a small file to read; what ffprobe counts
+when there is no .csv.
+
+ffmpeg and ffprobe are programs apart, found on the PATH; they get their arguments as a list, never through a shell.
+"""
+
+import array
+import collections
+import json
+import math
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+
+from meteorlink.recording import segz
+
+EXT = ".mkv"
+BLOCK = 25                     # frames decoded at once: from one key frame to the next
+BLOCK_BYTES = 64 * 2 ** 20     # ... and at most this many bytes (a larger image: fewer frames at once)
+KEPT_BYTES = 256 * 2 ** 20     # blocks kept in memory, in bytes
+PROBE_TIMEOUT = 60
+DECODE_TIMEOUT = 60
+_LOCK = threading.Lock()
+_BLOCKS = collections.OrderedDict()   # (path, size, mtime_ns, first frame, frames, frames of the file) -> [frames], the newest last
+_KEPT = [0]
+_LAYOUTS = collections.OrderedDict()  # path -> ((size, mtime_ns), (w, h, the times of its frames)), the newest last
+LAYOUTS_KEPT = 64              # (a few tens of kB each)
+REGULAR_S = 0.0015             # s: how much the time between two frames may vary in a video (written in whole ms)
+END_TIMEOUT = 10               # s: ffmpeg has given its frames and is to end
+_COUNTS = {}                   # path -> ((size, mtime_ns, size of the .csv, its mtime_ns), frames)
+_MAX = 65536                   # entries of it (a night has a few hundred segments, a list of nights counts them all)
+_FAILED = {}                   # path -> ((sizes and dates), when): a video without .csv that ffprobe could not count
+FAILED_S = 60                  # ... is not counted again before this long
+
+
+class VideoError(ValueError):
+    """A video that cannot be read as the frames of its segment."""
+
+
+def is_video(path):
+    return path.endswith(EXT)
+
+
+def tools():
+    """(ffmpeg, ffprobe) paths, None for one that is not installed."""
+    return shutil.which("ffmpeg"), shutil.which("ffprobe")
+
+
+def _arg(path):
+    return path if os.path.isabs(path) else os.path.join(".", path)   # never read as an option
+
+
+def list_segments(folder, both=False):
+    """As segz.list_segments, with the segments that are videos: one file per segment in time order, the raw one
+    when it is there, else the .binz, else the .mkv. both=True: every file, for the sizes on disk."""
+    best, every = {}, []
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return []
+    rank = {".bin": 0, segz.EXT: 1, EXT: 2}
+    for name in names:
+        st, ext = os.path.splitext(name)
+        if name.startswith("seg_") and ext in rank:
+            every.append(name)
+            if st not in best or rank[ext] < rank[os.path.splitext(best[st])[1]]:
+                best[st] = name
+    return [os.path.join(folder, n) for n in (sorted(every) if both else [best[s] for s in sorted(best)])]
+
+
+def _sig(path):
+    st = os.stat(path)
+    return st.st_size, st.st_mtime_ns
+
+
+def _layout(path):
+    """(width, height, the time written in the video for each of its frames, in the order they are shown) from ONE
+    pass of ffprobe over the file (its packets are listed, nothing is decoded). VideoError when ffprobe is not
+    installed, says anything, or lists frames without a time or two at the same time: such a file is not read."""
+    sig = _sig(path)
+    with _LOCK:
+        hit = _LAYOUTS.get(path)
+        if hit and hit[0] == sig:
+            _LAYOUTS.move_to_end(path)
+            return hit[1]
+    fp = tools()[1]
+    if not fp:
+        raise VideoError("ffprobe is not installed: no encoded segment can be read")
+    cmd = [fp, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:packet=pts_time",
+           "-of", "json", "-f", "matroska", _arg(path)]
+    try:
+        out = subprocess.run(cmd, capture_output=True, timeout=PROBE_TIMEOUT, stdin=subprocess.DEVNULL)
+        j = json.loads(out.stdout or b"{}")
+        st = (j.get("streams") or [{}])[0]
+        w, h = int(st.get("width") or 0), int(st.get("height") or 0)
+        pts = array.array("d", sorted(float(p["pts_time"]) for p in j.get("packets") or []))
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError, AttributeError, RecursionError) as e:
+        raise VideoError("%s: ffprobe could not read it (%s)" % (os.path.basename(path), type(e).__name__))
+    said = _plain(out.stderr, path)
+    if out.returncode or said:
+        raise VideoError("%s: ffprobe: %s" % (os.path.basename(path), said[-200:] or "exit status %d" % out.returncode))
+    if not (w and h and len(pts)) or any(b <= a for a, b in zip(pts, pts[1:])) or not all(map(math.isfinite, pts)):
+        raise VideoError("%s is not a video whose frames can be told apart" % os.path.basename(path))
+    gaps = [b - a for a, b in zip(pts, pts[1:])]
+    if gaps and min(gaps) < 2 * REGULAR_S:   # (more than 300 frames per second: the check below would see nothing)
+        raise VideoError("%s: its frames are %.4f s apart: too close to be told apart surely" % (os.path.basename(path), min(gaps)))
+    if gaps and max(gaps) - min(gaps) > REGULAR_S:
+        # (encode.py writes its frames at a constant rate. A time that changed in the file would put a frame at the
+        # rank of another one in this list, and the frames after it would each be taken for their neighbour.)
+        raise VideoError("%s: the times of its frames are not regular (%.4f to %.4f s apart): not a video of a segment"
+                         % (os.path.basename(path), min(gaps), max(gaps)))
+    if pts[0] != 0:   # (as encode.py writes them; ffmpeg counts a place asked from the start of the file)
+        raise VideoError("%s: its first frame is at %.3f s, not at 0: not a video of a segment" % (os.path.basename(path), pts[0]))
+    got = (w, h, pts)
+    with _LOCK:
+        _LAYOUTS[path] = (sig, got)
+        while len(_LAYOUTS) > LAYOUTS_KEPT:
+            _LAYOUTS.popitem(last=False)
+    return got
+
+
+def _plain(text, path, *more):
+    """What ffmpeg or ffprobe said, without the folder of the video nor the other paths given: an error may be shown
+    to a visitor."""
+    text = text.decode("utf-8", "replace").strip()
+    for p in (os.path.dirname(os.path.abspath(path)), os.path.dirname(_arg(path))) + more:
+        if p and p not in (".", os.sep):
+            text = text.replace(p, "…")
+    return text
+
+
+def probe(path):
+    """{w, h, frames} of a video, as the file itself says (ffprobe). VideoError when it cannot be read."""
+    w, h, pts = _layout(path)
+    return {"w": w, "h": h, "frames": len(pts)}
+
+
+def _csv_rows(path):
+    """How many rows the .csv of a segment holds (its first line names the columns), None when it has no .csv."""
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError:
+        return None
+    lines = data.split(b"\n")
+    if lines and not lines[-1]:
+        lines.pop()
+    return max(0, len(lines) - 1)
+
+
+def frame_count(path):
+    """How many frames a video segment holds: the rows of its .csv (whoever asks for a frame is told when the video
+    does not hold as many), else what ffprobe counts in the file. 0 when neither can tell (asked again next time)."""
+    csv = segz.csv_path(path)
+    try:
+        sig = _sig(path)
+    except OSError:
+        return 0
+    try:
+        sig += _sig(csv)
+    except OSError:
+        sig += (-1, 0)
+    with _LOCK:
+        hit = _COUNTS.get(path)
+    if hit and hit[0] == sig:
+        return hit[1]
+    n = _csv_rows(csv) if sig[2] >= 0 else None
+    if n is None:
+        with _LOCK:
+            bad = _FAILED.get(path)
+        if bad and bad[0] == sig and 0 <= time.monotonic() - bad[1] < FAILED_S:
+            return 0
+        try:
+            n = len(_layout(path)[2])
+        except (VideoError, OSError):
+            with _LOCK:   # (not asked again at every look of its night: ffprobe reads the whole file)
+                _FAILED[path] = (sig, time.monotonic())
+                while len(_FAILED) > 256:
+                    _FAILED.pop(next(iter(_FAILED)))
+            return 0
+    with _LOCK:
+        if len(_COUNTS) >= _MAX:
+            _COUNTS.clear()
+        _COUNTS[path] = (sig, n)
+    return n
+
+
+def _seek(pts, k0):
+    """Where ffmpeg is sent for frame k0: between the time of the frame before and its own."""
+    return (pts[k0 - 1] + pts[k0]) / 2
+
+
+class _Run:
+    """One ffmpeg that decodes `count` frames of a video from frame k0, and the verdict on what it gave.
+
+    The frames come out as they are in the file (none made up nor dropped), from a place read in the file;
+    whatever does not decode ends ffmpeg with an error. ffmpeg writes them twice: their bytes on its output, and
+    the time of each in a small file of the system's temporary folder (never next to the video). end() compares
+    those times with the ones of the frames asked: frames that are right in number but come from another place
+    (an index that sent ffmpeg too far) are an error like any other."""
+
+    def __init__(self, path, w, h, k0, count):
+        self.path, self.name, self.count = path, os.path.basename(path), count
+        self.proc = self.said = self.marks = None
+        ff = tools()[0]
+        if not ff:
+            raise VideoError("ffmpeg is not installed: no encoded segment can be read")
+        vw, vh, pts = _layout(path)
+        if (vw, vh) != (w, h):
+            raise VideoError("%s: an image of %d x %d, its night says %d x %d" % (self.name, vw, vh, w, h))
+        total = frame_count(path)
+        if len(pts) != total:   # which frame goes with which row cannot be told
+            raise VideoError("%s: %d frames in the video, %d rows in its .csv" % (self.name, len(pts), total))
+        if not (0 <= k0 and count >= 1 and k0 + count <= total):
+            raise VideoError("%s: frames %d to %d out of its %d" % (self.name, k0, k0 + count - 1, total))
+        self.expect = pts[k0:k0 + count]
+        self.gap = min([b - a for a, b in zip(pts, pts[1:])] or [1.0])
+        try:
+            fd, self.marks = tempfile.mkstemp(prefix="meteorlink-vidseg-", suffix=".txt")
+            os.close(fd)
+            self.said = tempfile.TemporaryFile()   # (a file, not a pipe: nobody reads it while the frames come)
+            out = ["-map", "0:v:0", "-fps_mode", "passthrough", "-enc_time_base", "1:1000000", "-frames:v", str(count), "-pix_fmt", "gray"]
+            cmd = [ff, "-v", "error", "-nostdin", "-y", "-xerror", "-err_detect", "explode"]
+            if k0:   # (before -i: ffmpeg goes to the key frame before and gives the frames from this time on)
+                cmd += ["-ss", "%.6f" % _seek(pts, k0)]
+            # -copyts: the times of the file are those written with the frames; enc_time_base: fine enough for them
+            cmd += ["-copyts", "-f", "matroska", "-i", _arg(path)] + out + ["-f", "rawvideo", "-"] + out + ["-f", "framecrc", self.marks]
+            self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL, stderr=self.said)
+        except OSError as e:
+            self.close()
+            raise VideoError("%s: ffmpeg could not be started (%s)" % (self.name, type(e).__name__))
+        except BaseException:
+            self.close()
+            raise
+
+    def close(self):
+        """Ends ffmpeg and removes what this run made (its two temporary files, none of them in a night)."""
+        if self.proc is not None:
+            self.proc.kill()
+            self.proc.wait()
+            self.proc.stdout.close()
+        if self.said is not None:
+            self.said.close()
+        if self.marks is not None:
+            try:
+                os.unlink(self.marks)
+            except OSError:
+                pass
+            self.marks = None
+
+    def guard(self, seconds):
+        """A timer that ends ffmpeg after this long, started; VideoError when the system gives no thread for it."""
+        t = threading.Timer(seconds, self.proc.kill)
+        t.daemon = True
+        try:
+            t.start()
+        except RuntimeError as e:
+            self.close()
+            raise VideoError("%s: not decoded (%s)" % (self.name, e))
+        return t
+
+    def _times(self):
+        """The times ffmpeg wrote for the frames it gave, in seconds."""
+        tb, out = None, []
+        with open(self.marks, "rb") as f:
+            for line in f.read(4 * 2 ** 20).decode("ascii", "replace").splitlines():
+                if line.startswith("#tb 0:"):
+                    a, b = line.split(":", 1)[1].strip().split("/")
+                    tb = int(a) / int(b)
+                elif line and not line.startswith("#"):
+                    out.append(int(line.split(",")[2]) * tb)   # (stream, dts, pts, duration, size, checksum)
+        return out
+
+    def end(self, got):
+        """The verdict once `got` frames were taken: VideoError unless ffmpeg gave all the frames asked and nothing
+        more, ended by itself without an error, said nothing, and wrote for each the time of the frame asked."""
+        guard = self.guard(END_TIMEOUT)   # (an ffmpeg that neither ends nor closes its output)
+        try:
+            more = self.proc.stdout.read(1) if got == self.count else b""
+            try:
+                rc = self.proc.wait(timeout=END_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                rc = None
+            self.said.seek(0)
+            text = _plain(self.said.read(65536), self.path, os.path.dirname(self.marks or "") or tempfile.gettempdir())
+            try:
+                times = self._times() if rc == 0 else []
+            except (OSError, ValueError, TypeError, IndexError, ZeroDivisionError):
+                times = []
+        finally:
+            guard.cancel()
+            self.close()
+        if got != self.count or more or rc != 0 or text:
+            why = text[-200:] or ("%d frames given for %d asked" % (got + len(more), self.count) if got != self.count or more else
+                                  "ffmpeg did not end" if rc is None else "ffmpeg ended with status %s" % rc)
+            raise VideoError("%s: frame %s cannot be decoded: %s" % (self.name, got if got != self.count else "?", why))
+        if len(times) != self.count or any(abs(t - e) > min(0.0004, self.gap / 4) for t, e in zip(times, self.expect)):
+            raise VideoError("%s: cannot be decoded: ffmpeg gave frames of other times than the ones asked" % self.name)
+
+
+def _decode(path, w, h, k0, count):
+    """Frames k0 .. k0+count-1 of the video, each w * h bytes."""
+    run = _Run(path, w, h, k0, count)
+    guard = run.guard(DECODE_TIMEOUT)   # an ffmpeg that gives nothing more is ended, the read returns
+    fb, out = w * h, []
+    try:
+        while len(out) < count:
+            data = run.proc.stdout.read(fb)
+            if len(data) < fb:
+                break
+            out.append(data)
+    except BaseException:
+        run.close()
+        raise
+    finally:
+        guard.cancel()
+    run.end(len(out))
+    return out
+
+
+def read_frame(path, k, w, h):
+    """Frame k of a video segment, 8-bit gray (w * h bytes). VideoError when it cannot be decoded: never another
+    frame in its place."""
+    total = frame_count(path)
+    if not 0 <= k < total:
+        raise VideoError("%s: frame %d out of its %d" % (os.path.basename(path), k, total))
+    size = max(1, min(BLOCK, BLOCK_BYTES // max(1, w * h)))
+    k0 = k - k % size
+    n = min(size, total - k0)
+    key = (path,) + _sig(path) + (k0, n, total)
+    with _LOCK:
+        got = _BLOCKS.get(key)
+        if got is not None:
+            _BLOCKS.move_to_end(key)
+    if got is None:
+        got = _decode(path, w, h, k0, n)
+        with _LOCK:
+            if key not in _BLOCKS:
+                _BLOCKS[key] = got
+                _KEPT[0] += sum(map(len, got))
+            while _KEPT[0] > KEPT_BYTES and len(_BLOCKS) > 1:
+                _KEPT[0] -= sum(map(len, _BLOCKS.popitem(last=False)[1]))
+    return got[k - k0]
+
+
+def frames(path, w, h):
+    """Every frame of a video segment, in order, 8-bit gray (one ffmpeg: for work that goes through all of them).
+    VideoError at the end when the video did not decode whole and without an error: what was given before is
+    then not to be kept. (No time limit while the frames are taken: ffmpeg waits for who takes them.)"""
+    total = frame_count(path)
+    if not total:
+        raise VideoError("%s: how many frames it holds cannot be told" % os.path.basename(path))
+    run = _Run(path, w, h, 0, total)
+    fb, n = w * h, 0
+    try:
+        while n < total:
+            data = run.proc.stdout.read(fb)
+            if len(data) < fb:
+                break
+            n += 1
+            yield data
+    except BaseException:   # (who took the frames went away, or failed: ffmpeg is ended, nothing more is said)
+        run.close()
+        raise
+    run.end(n)
+
+
+def forget():
+    """Drops what is kept in memory (the tests; a program that is done with its videos)."""
+    with _LOCK:
+        _BLOCKS.clear()
+        _KEPT[0] = 0
+        _LAYOUTS.clear()
+        _COUNTS.clear()
+        _FAILED.clear()

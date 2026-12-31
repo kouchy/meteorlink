@@ -28,6 +28,16 @@ import subprocess
 import threading
 import time
 
+OURS_RE = re.compile(r"^(seg|evt)_.+\.mkv$")
+
+
+def _video(folder, n):
+    """True when the file n of a folder is a video of a recording: one of the extensions read, and not a segment or
+    an event of ours that was encoded (seg_….mkv or evt_….mkv with its .csv: recording/vidseg.py reads those, as
+    part of their night)."""
+    return bool(EXT_RE.match(n)) and not (OURS_RE.match(n) and os.path.exists(os.path.join(folder, os.path.splitext(n)[0] + ".csv")))
+
+
 EXT_RE = re.compile(r"^[^.].*\.(mp4|m4v|mov|mkv|avi|mpg|mpeg|mts|m2ts|ts|webm|h264|264|h265|265|hevc|mjpeg|mjpg|wmv|flv)$", re.IGNORECASE)
 BLOCK = 32                     # frames decoded at once, at most
 BLOCK_BYTES = 64 * 2 ** 20     # ... and at most this many bytes (a 4K frame is 8 MB: 8 frames)
@@ -284,7 +294,7 @@ class Session:
 
     def __init__(self, path):
         self.path = path
-        names = sorted(n for n in os.listdir(path) if EXT_RE.match(n) and os.path.isfile(os.path.join(path, n)))
+        names = sorted(n for n in os.listdir(path) if _video(path, n) and os.path.isfile(os.path.join(path, n)))
         if not names:
             raise ValueError("no video file in %s" % path)
         files, self.skipped = [], []
@@ -415,7 +425,7 @@ class Reader:
     @staticmethod
     def probe(path):
         try:
-            return os.path.isdir(path) and any(EXT_RE.match(n) for n in os.listdir(path))
+            return os.path.isdir(path) and any(_video(path, n) for n in os.listdir(path))
         except OSError:
             return False
 

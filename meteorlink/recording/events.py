@@ -65,6 +65,8 @@ from meteorlink.recording import host, segz
 
 VERSION = 1
 PART = ".part"
+VIDEO_EXT = ".mkv"                          # the frames of an event once encoded (encode.py, vidseg.py)
+IMAGES_EXT = (segz.EXT, ".bin", VIDEO_EXT)   # what holds the frames of an event: one of them
 NAME_RE = re.compile(r"evt_(\d{8}_\d{6}(?:\.\d{1,9})?)_L(\d{1,9})_F(\d{1,18})")
 UT_RE = re.compile(r"\d{8}_\d{6}(\.\d{1,9})?")
 CSV_HEADER = b"Local_UT,Hardware_BlockID,Status,Frame_Index,Camera_Timestamp\n"   # as every driver writes it
@@ -434,7 +436,9 @@ def _split(n):
     """(name of the event, extension, temporary) of a file name of events/, None when it is not of an event."""
     part = n.endswith(PART)
     stem, ext = os.path.splitext(n[:-len(PART)] if part else n)
-    return (stem, ext, part) if NAME_RE.fullmatch(stem) and ext in (segz.EXT, ".bin", ".csv", ".json") else None
+    if ext == VIDEO_EXT and part:   # (the video an encoder is writing: its own, not a leftover of write())
+        return None
+    return (stem, ext, part) if NAME_RE.fullmatch(stem) and ext in IMAGES_EXT + (".csv", ".json") else None
 
 
 def _look(folder):
@@ -450,7 +454,7 @@ def _look(folder):
         raise EventError("%s cannot be listed: %s" % (folder, e))
     files = [(n, s) for n, s in files if s]
     have = {(s[0], s[1]) for n, s in files if not s[2]}
-    there = {stem for stem, ext in have if ext in (segz.EXT, ".bin")}
+    there = {stem for stem, ext in have if ext in IMAGES_EXT}
     left = []
     for n, (stem, ext, part) in files:
         if part:
@@ -489,8 +493,9 @@ def clean(folder):
 
 
 def images_path(folder, name):
-    """The file of frames of an event, None when it has none."""
-    for ext in (segz.EXT, ".bin"):
+    """The file of frames of an event, None when it has none: as write() made it, or the video that took its
+    place once it was encoded (vidseg.py: its 8 high bits, a frame per row of the same .csv)."""
+    for ext in IMAGES_EXT:
         p = os.path.join(folder, name + ext)
         if os.path.isfile(p):
             return p
@@ -534,9 +539,11 @@ def verify(folder, name, deep=False):
     try:
         frames, first, last, fb = sheet["frames"], sheet["first"], sheet["last"], sheet["frame_bytes"]
         want_img, want_csv = (sheet["images"]["bytes"], sheet["images"]["sha256"]), (sheet["csv"]["bytes"], sheet["csv"]["sha256"])
+        if img is not None and img.endswith(VIDEO_EXT):   # (its sheet describes the file it was made from)
+            raise EventError("%s: its frames are in a video, which its sheet does not describe" % name)
         if img is None or sheet["images"]["file"] != os.path.basename(img):
             raise EventError("%s: its frames are not there" % name)
-        if all(os.path.lexists(os.path.join(folder, name + e)) for e in (segz.EXT, ".bin")):
+        if sum(os.path.lexists(os.path.join(folder, name + e)) for e in IMAGES_EXT) > 1:
             raise EventError("%s: two files of frames" % name)
         if type(frames) is not int or type(fb) is not int or frames < 1 or fb < 1 \
                 or (int(m.group(2)), int(m.group(3)), m.group(1)) != (sheet["launch"], first, sheet["first_ut"]):

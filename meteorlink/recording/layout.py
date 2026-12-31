@@ -67,7 +67,7 @@ RECENT_S = 120             # a file changed less than this ago: the night may st
 PROC = "/proc"             # Linux: the processes that hold a file of the night (the tests give another folder)
 
 ROOT_FILES = (   # (pattern of a file at the root of a layout 1 night, its folder in layout 2)
-    (r"seg_.+\.(binz|bin|csv)", RECORDING),
+    (r"seg_.+\.(binz|bin|mkv|csv)", RECORDING),
     (r"session_.+\.json|summary_.+\.txt|acquisition\.log", ACQUISITION),
     (r".+\.pfs", CONFIG),
     (r"gps_.+\.json|gps\.log|gps\.csv|chrony_.+\.(txt|csv)|clock_sync\.csv", TIME),

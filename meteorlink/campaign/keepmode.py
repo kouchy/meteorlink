@@ -18,7 +18,7 @@ refused for them: it is recorded in full, and says why.
 
 import os
 
-from meteorlink.recording import fmdtlog, launches, layout, segz
+from meteorlink.recording import fmdtlog, launches, layout, vidseg
 
 FULL, METEORS = launches.FULL, launches.METEORS
 BY = "start"
@@ -103,7 +103,7 @@ def mixed(out, mode):
         return "the launches of %s cannot be read (%s)" % (out, e)
     modes = {r.get("mode") if not r.get("unreadable") else None for r in recs}
     if mode == METEORS:
-        if modes - {METEORS} or (not recs and os.path.isdir(paths.recording) and segz.list_segments(paths.recording)):
+        if modes - {METEORS} or (not recs and os.path.isdir(paths.recording) and vidseg.list_segments(paths.recording)):
             return ("%s already holds a full recording: a folder keeps one mode. For a night that keeps only its "
                     "meteors, choose another night or a custom output folder" % out)
     elif METEORS in modes:

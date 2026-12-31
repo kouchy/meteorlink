@@ -322,7 +322,7 @@ with tempfile.TemporaryDirectory() as tmp:
         os.path.getsize = real_size
     check("a segment that goes while the night is looked at: the night without it, and looked at whole again",
           whole == 1 and len(m.segs) == 5 and m.known is None and ask() == 1 and len(m.segs) == 6 and m.total == 14 and ask() == 0, (len(m.segs), m.total))
-    late, real_list = os.path.join(lp.recording, "seg_20261225_200600.000000.bin"), replay.segz.list_segments
+    late, real_list = os.path.join(lp.recording, "seg_20261225_200600.000000.bin"), replay.vidseg.list_segments
 
     def list_then_add(folder):   # (a segment that comes just after its folder was listed, on a disk whose clock is late)
         got = real_list(folder)
@@ -330,12 +330,12 @@ with tempfile.TemporaryDirectory() as tmp:
         os.utime(lp.recording, (time.time() - 50, time.time() - 50))
         return got
     old()
-    replay.segz.list_segments = list_then_add
+    replay.vidseg.list_segments = list_then_add
     try:
         m.whole_t -= replay.WHOLE_S
         whole = ask()
     finally:
-        replay.segz.list_segments = real_list
+        replay.vidseg.list_segments = real_list
     check("a segment that comes while the night is looked at whole is seen by the next look (the dates of the folders are read before they are listed)",
           whole == 1 and m.total == 14 and ask() == 1 and m.total == 15, m.total)
     os.remove(late)

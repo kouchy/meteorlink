@@ -1,0 +1,544 @@
+#!/usr/bin/env python3
+"""A night whose segments were encoded in videos reads as before (meteorlink/recording/vidseg.py, replay.py):
+
+    python3 dev/test_vidseg.py
+
+A small night made up in a temporary folder (Mono12p frames of 64 x 48, no disk, no camera), read, then read again
+once half of its segments were encoded (encode.py) and their raw files taken away. What is asked: every frame keeps
+its number, its segment, its rank and its time; the labels of the ground truth stay on the same frames; a frame of
+an encoded segment is the 8 high bits of the frame of before, bit for bit, whatever the order they are asked in; the
+raw file is the one read as long as it is there; an event encoded gives the frames of a segment that is gone; and a
+video that cannot be decoded is an error, never another frame. Without ffmpeg (with libx264) only the checks that
+need none run.
+"""
+
+import datetime as dt
+import json
+import os
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+from meteorlink.recording import encode, events, host, launches, layout, replay, review, segz, vidseg  # noqa: E402
+from meteorlink.recording.formats import segments, video  # noqa: E402
+from meteorlink.catalog import download  # noqa: E402
+
+FAILS = []
+N = [0]
+W, H, FMT = 64, 48, "Mono12p"
+FB = W * H * 3 // 2
+T0 = 1.7976e9   # 2026-12-18 13:20:00 UTC
+HEAD = "Local_UT,Hardware_BlockID,Status,Frame_Index,Camera_Timestamp\n"
+stamp = lambda t: dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y%m%d_%H%M%S.%f")
+
+
+def check(what, ok, detail=""):
+    N[0] += 1
+    print(("  ok    " if ok else "  FAIL  ") + what + ((" -- " + str(detail)[:500]) if not ok and detail != "" else ""))
+    if not ok:
+        FAILS.append(what)
+
+
+def values(fi):
+    """The pixels of the frame the driver numbered fi: a noisy sky, a spot that moves, its number in two pixels."""
+    rnd = random.Random(fi)
+    px = [200 + rnd.randrange(128) + 8 * x for y in range(H) for x in range(W)]
+    for d in range(3):
+        px[20 * W + (3 * fi + d) % W] = 4095 - d
+    px[0], px[1] = (fi % 256) << 4, (fi // 256 % 256) << 4
+    return px
+
+
+def pack(px):
+    out = bytearray()
+    for a, b in zip(px[0::2], px[1::2]):
+        out += bytes((a & 0xFF, (a >> 8) | ((b & 0x0F) << 4), b >> 4))
+    return bytes(out)
+
+
+def high8(fi):
+    return bytes(v >> 4 for v in values(fi))
+
+
+class Cam:
+    """The folder of a camera (layout 2) and the segments a driver would have written in it."""
+
+    def __init__(self, base, night="2026-12-18"):
+        self.folder = os.path.join(base, night, "East")
+        self.p = layout.Paths(self.folder, layout=2)
+        for d in (self.p.recording, self.p.acquisition, self.p.runs, self.p.clips):
+            os.makedirs(d)
+        self.put(os.path.join(base, night, "night.json"), "{}")
+        self.put(os.path.join(self.p.acquisition, "session_%s.json" % stamp(T0 - 60)), json.dumps(
+            {"width": W, "height": H, "frame_bytes": FB, "pixel_format": FMT, "resulting_frame_rate": 25}))
+        self.log = os.path.join(self.p.acquisition, launches.LOG)
+        self.segs = []   # (path of the raw file, first Frame_Index, frames)
+
+    @staticmethod
+    def put(path, text="", mode="w"):
+        with open(path, mode) as f:
+            f.write(text)
+
+    def seg(self, t, n, fi0, packed=False):
+        path = os.path.join(self.p.recording, "seg_" + stamp(t) + (segz.EXT if packed else ".bin"))
+        if packed:
+            w = segz.Writer(path, W, H, FMT, FB, codec="none")
+            for k in range(n):
+                w.write(pack(values(fi0 + k)))
+            w.close()
+        else:
+            with open(path, "wb") as f:
+                for k in range(n):
+                    f.write(pack(values(fi0 + k)))
+        # (times that are not the ones a frame rate would give: a frame late now and then, as a camera has them)
+        self.put(os.path.splitext(path)[0] + ".csv", HEAD + "".join(
+            "%s,%d,0,%d,%d\n" % (stamp(t + k / 25 + (0.013 if k % 11 == 5 else 0)), 1000 + fi0 + k, fi0 + k, 77 * (fi0 + k)) for k in range(n)))
+        self.segs.append((path, fi0, n))
+        return path
+
+    def launch(self, n=1):
+        launches.write(self.p.acquisition, {"version": 1, "n": n, "launch": "L%d" % n, "mode": "full", "boot_id": "boot-1", "t": 0.0,
+                                            "mono": 0.0, "log_size": 0, "index_size": 0, "fmdt": [], "features": []}, new=True)
+        self.put(self.log, "[2026-12-18T13:20:00Z] (II) night runner: " + launches.start_line(n, "L%d" % n, "full") + "driver acquire\n", "a")
+        for path, fi0, _ in self.segs:
+            self.put(self.log, "[2026-12-18T13:20:00Z] (II) segment %s first=%d\n" % (os.path.basename(path), fi0), "a")
+
+    def night(self):
+        """The night read anew, and the one of the server looked at again now (a request looks at most every LOOK_S)."""
+        review.get_night(self.folder).refresh(max_age=0)
+        n = replay.Night(self.folder)
+        n.refresh(max_age=0)
+        return n
+
+
+class Nights(host.Host):
+    def __init__(self, root):
+        self.root = root
+
+    def night_roots(self):
+        return [(self.root, "night")]
+
+    def running_night(self):
+        return {"running": False}
+
+
+def encoded(path, quality="lossless", fps=25.0):
+    """The segment is encoded and its raw file taken away, as the encoder of a night will do. The path of its video."""
+    encode.encode_file(path, quality, geometry=(W, H, FMT), check="compare", fps=fps)
+    os.remove(path)
+    return encode.video_path(path)
+
+
+def state(n):
+    """What names and dates each frame of a night: [(stem of its segment, rank in it, UTC time)]."""
+    out = []
+    for g in range(n.idx.total):
+        _, s, k = n.locate(g)
+        out.append((s.stem, k, round(n.frame_utc(s, k), 6)))
+    return out
+
+
+def refused(what, call, word=""):
+    try:
+        call()
+    except vidseg.VideoError as e:
+        check(what, word in str(e), e)
+        return
+    check(what, False, "no error")
+
+
+def test_listing(base):
+    d = os.path.join(base, "listing")
+    os.makedirs(d)
+    for name in ("seg_a.bin", "seg_a.binz", "seg_a.mkv", "seg_b.binz", "seg_b.mkv", "seg_c.mkv", "seg_c.csv", "seg_d.mkv.part",
+                 "seg_e.bin", "other.mkv"):
+        Cam.put(os.path.join(d, name))
+    names = lambda both=False: [os.path.basename(p) for p in vidseg.list_segments(d, both)]
+    check("one file per segment: the raw one, else the .binz, else the video", names() == ["seg_a.bin", "seg_b.binz", "seg_c.mkv", "seg_e.bin"], names())
+    check("... every file of frames when the sizes on disk are asked, and no video being written",
+          names(True) == ["seg_a.bin", "seg_a.binz", "seg_a.mkv", "seg_b.binz", "seg_b.mkv", "seg_c.mkv", "seg_e.bin"], names(True))
+    check("... as before for who lists the raw and compressed segments only",
+          [os.path.basename(p) for p in segz.list_segments(d)] == ["seg_a.bin", "seg_b.binz", "seg_e.bin"])
+    check("a folder that is not there holds no segment", vidseg.list_segments(os.path.join(d, "nowhere")) == [])
+    check("one name for the segment whatever its file", {launches.stem("x/seg_a" + e) for e in (".bin", ".binz", ".mkv", ".csv")} == {"seg_a"}
+          and segz.stem("seg_a.mkv") == "seg_a" and segz.csv_path("x/seg_a.mkv") == "x/seg_a.csv")
+    check("a video is a segment for the reader of a night", bool(replay.SEG_RE.search("seg_20261218_132000.000000.mkv"))
+          and not replay.SEG_RE.search("seg_20261218_132000.000000.mkv.part"))
+    with mock.patch.object(vidseg, "tools", lambda: (None, None)):
+        Cam.put(os.path.join(d, "seg_c.csv"), HEAD + "a,1,0,1,1\nb,2,0,2,2\n")
+        vidseg.forget()
+        check("without ffmpeg: the frames of a video are still counted (its .csv)", vidseg.frame_count(os.path.join(d, "seg_c.mkv")) == 2)
+        refused("... and a frame asked is an error that says why", lambda: vidseg.read_frame(os.path.join(d, "seg_c.mkv"), 0, W, H), "ffmpeg is not installed")
+        check("... a video without .csv holds no frame", vidseg.frame_count(os.path.join(d, "seg_b.mkv")) == 0)
+    ev = os.path.join(base, "evfiles")
+    os.makedirs(ev)
+    name = "evt_20261218_132000.400000_L1_F10"
+    for e in (".mkv", ".csv", ".json", ".mkv.part"):
+        Cam.put(os.path.join(ev, name + e))
+    check("an event whose frames are in a video is an event, and the video an encoder is writing is not a leftover of it",
+          events.names(ev) == [name] and events.leftovers(ev) == [] and events.images_path(ev, name).endswith(".mkv"), events.leftovers(ev))
+    Cam.put(os.path.join(ev, name + ".bin"))
+    check("... its raw file is the one read as long as it is there", events.images_path(ev, name).endswith(".bin"))
+
+
+def test_night(base):
+    cam = Cam(os.path.join(base, "night"))
+    sizes = (60, 60, 37, 60, 25, 60)
+    fi = 0
+    for i, n in enumerate(sizes):
+        cam.seg(T0 + 60 * i, n, fi, packed=(i == 3))
+        fi += n + (7 if i == 1 else 0)   # (frames lost by the camera between two segments: the numbers of the driver jump)
+    total = sum(sizes)
+    fis = [f0 + k for _, f0, n in cam.segs for k in range(n)]
+    n0 = cam.night()
+    before = state(n0)
+    info0 = review.replay_info({"folder": [cam.folder]})
+    q = {"folder": cam.folder, "author": "tester"}
+    gen0 = info0["gen"]
+
+    def label(a, b, gen, cls="meteor"):
+        return review.gt_save(dict(q, gen=gen, entry={"class": cls, "gbeg": a, "gend": b, "xbeg": 3, "ybeg": 20, "xend": 40, "yend": 21}))
+
+    saved = [label(55, 70, gen0), label(125, 150, gen0), label(160, 170, gen0, "plane"), label(230, 250, gen0)]
+    check("the night before: %d frames, labels placed on it" % total, n0.idx.total == total and all(r[0] == 200 for r in saved), saved)
+    marks0 = review.gt_list(dict(q, gen=gen0))["entries"]
+    spots0 = [(e.get("class"), e.get("gbeg"), e.get("gend")) for e in marks0]
+    check("... four labels listed", len(marks0) == 4, spots0)
+    with open(cam.p.gt_file, "rb") as f:
+        gt0 = f.read()
+    sm0 = replay.night_summary(cam.folder)
+
+    # half of the segments encoded, their raw files taken away (one of them a .binz)
+    # (two of them at a nominal frame rate that is not 25: the times written in a video are not those of its frames)
+    vids = [encoded(cam.segs[i][0], fps=fps) for i, fps in ((1, 25.0), (3, 30000 / 1001), (4, 7.0))]
+    vidseg.forget()
+    n1 = cam.night()
+    check("half of the segments encoded: as many frames, each with its segment, its rank and its time", state(n1) == before,
+          [(i, a, b) for i, (a, b) in enumerate(zip(state(n1), before)) if a != b][:3])
+    check("... the segments that are videos are told apart", [s.video for s in n1.idx.segs] == [False, True, False, True, True, False]
+          and [s.fmt for s in n1.idx.segs] == [FMT, "Mono8", FMT, "Mono8", "Mono8", FMT] and all(s.fb == (W * H if s.video else FB) for s in n1.idx.segs))
+    check("... the state the page read still stands: no number moved", n1.idx.holds(gen0), (gen0, n1.idx.gen()))
+    order = list(range(total))
+    random.Random(7).shuffle(order)
+    bad, kinds = [], set()
+    for g in order:
+        data, meta = n1.frame(g)
+        vid = meta["segment"].endswith(".mkv")
+        kinds.add((vid, meta["fmt"], meta.get("encoded")))
+        if data != (high8(fis[g]) if vid else pack(values(fis[g]))) or meta["g"] != g or (meta["frame"], round(meta["utc"], 6)) != before[g][1:]:
+            bad.append(g)
+    check("... every frame asked in any order is the frame of before: its 8 high bits bit for bit in a video, its bytes otherwise", not bad, bad[:10])
+    check("... a frame of a video says it is on 8 bits and encoded, the others say what they said",
+          kinds == {(True, "Mono8", "H.264"), (False, FMT, None)}, kinds)
+    with mock.patch.object(vidseg, "BLOCK_BYTES", W * H * 7):   # (blocks of 7 frames: none starts on a key frame but the first)
+        vidseg.forget()
+        bad = [g for g in order[::3] if n1.frame(g)[0] != (high8(fis[g]) if n1.locate(g)[1].video else pack(values(fis[g])))]
+    vidseg.forget()
+    check("... the same with blocks that do not start on a key frame", not bad, bad[:10])
+    check("... the night says which frames are read in a video", n1.has_video() and not n0.has_video()
+          and n1.video_frames(n1.idx.segs[1], 0, 60) and not n1.video_frames(n1.idx.segs[0], 0, 60))
+    for fmt in ("bin", "binz", "fits"):
+        try:
+            download.prepare(n1, 50, 70, fmt)
+            check("the Catalog makes no %s extract of frames kept in a video" % fmt, False, "no error")
+        except download.DownloadError as e:
+            check("the Catalog makes no %s extract of frames kept in a video" % fmt, "8-bit video" in str(e), e)
+    try:
+        ok = download.prepare(n1, 0, 40, "bin")[2][0][0].stem == before[0][0]
+    except download.DownloadError as e:
+        ok = str(e)
+    check("... and still makes one of the frames of the night that are raw", ok is True, ok)
+    listed = dict(download.files(cam.folder, "meteorlink-segments")) if hasattr(download, "files") else None
+    check("... its list of the files of the night holds the videos and their .csv",
+          listed is not None and all(os.path.basename(q) in listed for v in vids for q in (v, segz.csv_path(v)))
+          and all(download.file_path(cam.folder, os.path.basename(v), "meteorlink-segments") == v for v in vids), listed)
+    check("... and recording/ is not taken for a folder of videos to publish", not video.Reader.probe(cam.p.recording))
+    marks1 = review.gt_list(dict(q, gen=n1.idx.gen()))
+    with open(cam.p.gt_file, "rb") as f:
+        gt1 = f.read()
+    check("... the labels are on the same frames, none absent, and their file was not written", gt1 == gt0 and not marks1.get("absent")
+          and [(e.get("class"), e.get("gbeg"), e.get("gend")) for e in marks1["entries"]] == spots0 and marks1["entries"] == marks0, marks1.get("absent"))
+    r = label(100, 110, marks1["gen"])
+    with open(cam.p.gt_file) as f:
+        e = [x for x in json.load(f)["entries"] if x["id"] == r[1].get("id")]
+    check("... a label placed now on frames of a video is written by segment, frame and time, under the name of the segment",
+          r[0] == 200 and len(e) == 1 and (replay.records.stem(e[0]["seg_beg"]), e[0]["k_beg"], e[0]["k_end"]) == (before[100][0], 40, 50)
+          and abs(e[0]["utc_beg"] - before[100][2]) < 1e-5 and len(review.gt_list(dict(q, gen=marks1["gen"]))["entries"]) == 5, (r, e))
+    sm1 = replay.night_summary(cam.folder)
+    check("... the summary of the night counts the same frames and says how many segments are videos",
+          (sm1["frames"], sm1["segments"], sm1["start"], sm1["end"], sm1["fmt"]) == (sm0["frames"], sm0["segments"], sm0["start"], sm0["end"], sm0["fmt"])
+          and sm1["encoded"] == 3 and sm0["encoded"] == 0 and sm1["frames"] == total, (sm0, sm1))
+    if True:
+        info1 = review.replay_info({"folder": [cam.folder]})
+        check("... the page is told the two kinds of frames of the night", info1["total"] == info0["total"] and info0.get("fmt_shown") is None
+              and info1["fmt_shown"] == "Mono12p + 8 bits (H.264)" and info1["fmt"] == FMT, (info0.get("fmt_shown"), info1.get("fmt_shown")))
+    body, meta = review.display_png(*n1.frame(70), {})
+    check("... the image shown of a frame of a video is made as for a Mono8 frame", bool(body) and meta["w"] == W and meta["encoded"] == "H.264")
+
+    # the reader of formats (Catalog, tools)
+    ses = segments.Reader.open(cam.folder)
+    if True:
+        g = 60 + 12
+        flat = lambda v: [int(x) for x in (v.ravel() if hasattr(v, "ravel") else v)]
+        name = os.path.basename(vids[0])
+        chunk = list(ses.chunk_frames(name))
+        check("the reader of the formats: the pixels of an encoded frame are its 8 high bits, the others keep their 12 bits",
+              ses.frames == total and ses.frame_format(g) == "Mono8" and flat(ses.pixels(g)) == list(high8(fis[g]))
+              and ses.frame_format(0) == FMT and flat(ses.pixels(0)) == values(fis[0]) and ses.frame(g) == high8(fis[g]))
+        check("... a whole encoded segment in order, with the times of its .csv",
+              [d for _, d in chunk] == [high8(fis[60 + k]) for k in range(60)] and [round(t, 6) for t, _ in chunk] == [b[2] for b in before[60:120]])
+        check("... its video is among the files of the night", {"recording/" + os.path.basename(q): os.path.getsize(q) for q in (vids[0], segz.csv_path(vids[0]))}.items() <= dict(ses.files()).items(), ses.files())
+
+    # raw and video together: the raw one is read
+    path, fi0, n = cam.segs[4]
+    with open(path, "wb") as f:
+        for k in range(n):
+            f.write(pack(values(fi0 + k)))
+    n2 = cam.night()
+    g4 = sum(sizes[:4]) + 3
+    data, meta = n2.frame(g4)
+    check("the raw file back next to its video: it is the one read, as the camera gave it",
+          state(n2) == before and meta["segment"].endswith(".bin") and meta["fmt"] == FMT and data == pack(values(fis[g4])) and "encoded" not in meta)
+    real_list = vidseg.list_segments
+
+    def list_then_remove(folder, both=False):   # (the raw file goes just after its folder was listed)
+        got = real_list(folder, both)
+        if os.path.exists(path):
+            os.remove(path)
+        return got
+    with mock.patch.object(vidseg, "list_segments", list_then_remove):
+        n2.refresh(max_age=0)
+    data, meta = n2.frame(g4)
+    check("... taken away just after the folder was listed: its video is the segment, at once",
+          not os.path.exists(path) and state(n2) == before and meta["segment"].endswith(".mkv") and data == high8(fis[g4]))
+
+    # a video whose .csv is not whole yet (a night being copied)
+    csv = segz.csv_path(vids[2])
+    with open(csv, "rb") as f:
+        rows = f.read()
+    with open(csv, "wb") as f:
+        f.write(b"".join(rows.splitlines(True)[:11]))
+    vidseg.forget()
+    n6 = cam.night()
+    check("a video whose .csv has 10 rows yet: 10 frames in the night", n6.idx.total == total - 15 and n6.idx.segs[4].n == 10)
+    refused("... and none of them is given: which frame goes with which row cannot be told", lambda: n6.frame(sum(sizes[:4]) + 2), "rows in its .csv")
+    with open(csv, "wb") as f:
+        f.write(rows)
+    n6.refresh(max_age=0)
+    check("... the .csv whole: the night has its frames again, at the next look, and gives them",
+          state(n6) == before and n6.frame(g4)[0] == high8(fis[g4]))
+
+    # a video that does not decode
+    v = vids[0]
+    with open(v, "rb") as f:
+        whole = f.read()
+    with open(v, "wb") as f:
+        f.write(whole[:len(whole) // 2])
+    vidseg.forget()
+    n3 = cam.night()
+    check("a video cut short: the night keeps its frames and their numbers (its .csv counts them)", state(n3) == before)
+    refused("... a frame of its end is an error, not another frame", lambda: n3.frame(60 + 59), "")
+    refused("... and a frame of its start too: the video does not hold the frames of its .csv", lambda: n3.frame(60), "")
+    # damaged in its middle, in ways that could make ffmpeg give the frames that follow in the place of those lost
+    half = len(whole) // 2
+    for what, data in (("bytes wiped in its middle", whole[:half] + bytes(3000) + whole[half + 3000:]),
+                       ("bytes lost in its middle", whole[:half] + whole[half + 3000:]),
+                       ("one byte changed in its middle", whole[:half] + bytes([whole[half] ^ 0x55]) + whole[half + 1:]),
+                       ("noise in its middle", whole[:half] + bytes(random.Random(3).randrange(256) for _ in range(900)) + whole[half + 900:])):
+        with open(v, "wb") as f:
+            f.write(data)
+        vidseg.forget()
+        n3 = cam.night()
+        wrong, errors = [], 0
+        for k in range(60):
+            try:
+                if n3.frame(60 + k)[0] != high8(fis[60 + k]):
+                    wrong.append(k)
+            except vidseg.VideoError:
+                errors += 1
+        try:
+            whole_ok = [d for _, d in segments.Reader.open(cam.folder).chunk_frames(os.path.basename(v))] == [high8(fis[60 + k]) for k in range(60)]
+        except vidseg.VideoError:
+            whole_ok = None
+        check("a video with %s: each frame is itself or an error, never another one (%d errors)" % (what, errors),
+              not wrong and errors > 0 and state(n3) == before and whole_ok is None, (wrong[:10], errors, whole_ok))
+    # its index damaged (where ffmpeg goes when a frame is asked), every other byte as it was
+    cues = whole.rfind(b"\x1c\x53\xbb\x6b")
+    rnd, wrong, errors = random.Random(11), [], 0
+    for trial in range(25 if cues > 0 else 0):
+        data = bytearray(whole)
+        for _ in range(rnd.choice((1, 1, 2, 4))):
+            data[rnd.randrange(cues + 5, len(whole))] = rnd.randrange(256)
+        with open(v, "wb") as f:
+            f.write(data)
+        vidseg.forget()
+        for k in (0, 26, 51, 59):
+            try:
+                if vidseg.read_frame(v, k, W, H) != high8(fis[60 + k]):
+                    wrong.append((trial, k))
+            except vidseg.VideoError:
+                errors += 1
+    check("a video whose index is damaged: each frame is itself or an error (%d errors in 100 frames asked)" % errors, cues > 0 and not wrong, (cues, wrong[:5]))
+    # a video that does not start at the time 0 (cut or made by another tool): ffmpeg would count from its start
+    ff, late = vidseg.tools()[0], os.path.join(os.path.dirname(os.path.dirname(v)), "late.mkv")
+    with open(v, "wb") as f:
+        f.write(whole)
+    made = subprocess.run([ff, "-v", "error", "-nostdin", "-i", v, "-c", "copy", "-output_ts_offset", "0.08", "-f", "matroska", late], capture_output=True)
+    if made.returncode == 0:
+        os.replace(late, v)
+        vidseg.forget()
+        refused("a video whose first frame is not at the time 0 is not read", lambda: cam.night().frame(60 + 30), "not at 0")
+    else:
+        print("  SKIPPED: a video whose first frame is not at the time 0 (this ffmpeg did not make one)")
+    with open(v, "wb") as f:
+        f.write(b"not a video at all" * 50)
+    vidseg.forget()
+    refused("a file that is no video: an error", lambda: cam.night().frame(60), "")
+    with open(v, "wb") as f:
+        f.write(whole)
+    vidseg.forget()
+    check("... the video back: its frames again", cam.night().frame(60 + 59)[0] == high8(fis[60 + 59]))
+    with mock.patch.object(vidseg, "tools", lambda: (None, None)):
+        vidseg.forget()
+        n4 = cam.night()
+        check("without ffmpeg: the night is listed whole and its raw frames are read", state(n4) == before and n4.frame(0)[0] == pack(values(fis[0])))
+        refused("... a frame of a video says what is missing", lambda: n4.frame(60), "ffmpeg is not installed")
+    vidseg.forget()
+
+    # every segment encoded
+    for i in (0, 2, 5):
+        encoded(cam.segs[i][0], "high" if i == 5 else "lossless")
+    n5 = cam.night()
+    worst = max(max(abs(a - b) for a, b in zip(n5.frame(g)[0], high8(fis[g]))) for g in range(total - 60, total, 7))
+    check("every segment encoded: the same frames and times, and a video that is not lossless stays close to its frames",
+          state(n5) == before and all(s.video for s in n5.idx.segs) and n5.frame(5)[0] == high8(fis[5]) and worst <= 16, worst)
+    if True:
+        check("... the page is told the night is on 8 bits", review.replay_info({"folder": [cam.folder]})["fmt_shown"] == "8 bits (H.264)")
+    check("... still a night for the reader of the formats", segments.Reader.probe(cam.folder))
+
+
+def test_place(base):
+    """The frames ffmpeg gives are checked against the times of the frames asked, not only counted."""
+    cam = Cam(os.path.join(base, "place"))
+    v = encoded(cam.seg(T0, 130, 0))
+    vidseg.forget()
+    check("a video of 130 frames: a frame of its middle", vidseg.read_frame(v, 30, W, H) == high8(30) and vidseg.read_frame(v, 129, W, H) == high8(129))
+    real = vidseg._seek
+    for what, far in (("one frame", 1), ("a block", 25), ("three blocks", 75)):
+        vidseg.forget()
+        with mock.patch.object(vidseg, "_seek", lambda pts, k0, far=far: real(pts, min(k0 + far, len(pts) - 1))):
+            refused("ffmpeg sent %s too far (as a damaged index would): as many frames come, and they are refused" % what,
+                    lambda: vidseg.read_frame(v, 30, W, H), "other times")
+    # the time written for one frame changed in the file (two bytes of its block), its pixels as they were: in the
+    # list of the times it would stand at the rank of another frame, and the frames between be taken for their neighbours
+    with open(v, "rb") as f:
+        whole = f.read()
+    spots = [i for i in range(len(whole) // 3, 2 * len(whole) // 3) if whole[i] == 0xA3
+             and any(whole[i + 1] >> (8 - n) == 1 and whole[i + 1 + n] == 0x81 for n in (1, 2, 3))][:60]
+    moved, wrong = 0, []
+    for i in spots:
+        n = next(n for n in (1, 2, 3) if whole[i + 1] >> (8 - n) == 1 and whole[i + 1 + n] == 0x81)
+        at = i + 2 + n
+        with open(v, "wb") as f:
+            f.write(whole[:at] + b"\x13\x88" + whole[at + 2:])   # (5 s after the start of its cluster)
+        vidseg.forget()
+        try:
+            vidseg.probe(v)
+        except vidseg.VideoError as e:
+            moved += "not regular" in str(e)
+        for k in (5, 30, 55, 80, 105, 129):
+            try:
+                if vidseg.read_frame(v, k, W, H) != high8(k):
+                    wrong.append((i, k))
+            except vidseg.VideoError:
+                pass
+    with open(v, "wb") as f:
+        f.write(whole)
+    check("the time of one frame changed in the file (%d places tried, %d seen as times that are not regular): no frame is given for another" % (len(spots), moved),
+          moved >= 3 and not wrong, (len(spots), moved, wrong[:5]))
+    vidseg.forget()
+    own = os.path.join(base, "place-tmp")   # (the temporary folder of this test alone: another one may run beside it)
+    os.makedirs(own)
+    with mock.patch.object(tempfile, "tempdir", own):
+        ok = vidseg.read_frame(v, 30, W, H) == high8(30)
+        vidseg.forget()
+        with mock.patch.object(vidseg, "_seek", lambda pts, k0: real(pts, k0 + 25)):
+            refused("... refused again", lambda: vidseg.read_frame(v, 30, W, H), "other times")
+    check("... and the frame again once it is sent to the right place; no temporary file is left in either case", ok and os.listdir(own) == [], os.listdir(own))
+    vidseg.forget()
+
+
+def test_event(base):
+    """The frames of a segment that is gone, read in an event whose file of frames was encoded."""
+    cam = Cam(os.path.join(base, "event"))
+    for i in range(3):
+        cam.seg(T0 + 60 * i, 40, 40 * i)
+    cam.launch(1)
+    n0 = cam.night()
+    before = state(n0)
+    sheet = events.write(cam.p.events, 1, [(cam.segs[1][0], 10, 20)], about={"why": ["meteor"]}, frame_bytes=FB)
+    name = sheet["event"]
+    path = cam.segs[1][0]
+    os.makedirs(os.path.dirname(cam.p.removed), exist_ok=True)
+    cam.put(cam.p.removed, json.dumps({"segment": os.path.basename(path), "frames": 40, "launch": 1, "first": 40, "last": 79}) + "\n", "a")
+    os.remove(path)
+    n1 = cam.night()
+    data, meta = n1.frame(40 + 15)
+    check("an event as it was written gives the frames of its segment that is gone", state(n1) == before and data == pack(values(55)) and not n1.has_video()
+          and meta.get("event") == name and meta["fmt"] == FMT, meta)
+    encoded(events.images_path(cam.p.events, name))
+    vidseg.forget()
+    n2 = cam.night()
+    got = [n2.frame(40 + k) for k in (29, 10, 17)]
+    check("... its file of frames encoded: the same frames on 8 bits, under the same numbers and times",
+          state(n2) == before and [d for d, _ in got] == [high8(40 + k) for k in (29, 10, 17)]
+          and all(m.get("event") == name and m["fmt"] == "Mono8" and m.get("encoded") == "H.264" for _, m in got), [m for _, m in got])
+    try:
+        download.prepare(n2, 40 + 12, 40 + 20, "bin")
+        check("... the Catalog makes no extract of them: they are not as the session file describes them", False, "no error")
+    except download.DownloadError as e:
+        check("... the Catalog makes no extract of them: they are not as the session file describes them", "8-bit video" in str(e), e)
+    ses = segments.Reader.open(cam.folder)
+    check("... the reader of the formats says they are on 8 bits", ses.frame_format(40 + 15) == "Mono8" and ses.frame_format(5) == FMT
+          and n2.has_video() and n2.video_frames(n2.idx.segs[1], 10, 20) and not n2.video_frames(n2.idx.segs[1], 0, 10))
+    check("... the frames around it, which no event holds, are still said gone", n2.idx.segs[1].gone and n2._in_event(n2.idx.segs[1], 9) is None
+          and n2._in_event(n2.idx.segs[1], 30) is None)
+    try:
+        events.verify(cam.p.events, name)
+        check("... its sheet, which describes the file of before, does not verify", False)
+    except events.EventError as e:
+        check("... its sheet, which describes the file of before, does not verify", "in a video" in str(e), e)
+
+
+def main():
+    tmp = os.path.realpath(tempfile.mkdtemp(prefix="ml-vidseg-"))
+    kept, gt_dir = host.host(), review.GT_DIR
+    try:
+        host.set_host(Nights(tmp))   # (nothing of this machine is read nor written: its nights, its labels)
+        review.GT_DIR = os.path.join(tmp, "state", "ground_truth")
+        replay.set_traj_dir(replay.TRAJ_IN_RUN, os.path.join(tmp, "state", "traj_cache"))
+        test_listing(tmp)
+        why = encode.available()
+        if why:
+            print("SKIPPED: the videos (%s)" % why)
+        else:
+            test_night(tmp)
+            test_place(tmp)
+            test_event(tmp)
+    finally:
+        host.set_host(kept)
+        review.GT_DIR = gt_dir
+        shutil.rmtree(tmp, ignore_errors=True)
+    print("\n%d checks, %d failed" % (N[0], len(FAILS)))
+    for f in FAILS:
+        print("  FAILED: " + f)
+    return 1 if FAILS else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

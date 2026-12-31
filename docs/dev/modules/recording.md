@@ -355,6 +355,35 @@ image, and the image leaves in one of two forms.
 | 5. Pack it | `frames.planes_of`, or a PNG | the compact form when the page asks `pack=zstd` or `pack=deflate` and numpy is there, else a PNG |
 | 6. Answer | `get_replay_frame` of `meteorlink/web.py` | the body, and the facts of the frame in `X-Frame-Meta`. During a night this work runs at a low priority, one image at a time for four processors (`machine/cores.py`, `Gate`): the camera comes first |
 
+### vidseg: a segment that is a video
+
+`vidseg.py` reads the videos `encode.py` makes, for `replay.Night` and the reader of the formats. A segment is then
+one of three files of the same name, and `vidseg.list_segments` gives the rawest one that is there (`.bin`, else
+`.binz`, else `.mkv`); `segz.list_segments` still lists the first two only, for who looks at what a driver is
+writing.
+
+| Name | What it does |
+|---|---|
+| `list_segments(folder, both=False)` | one file per segment in time order; `both=True`: every file, for the sizes on disk |
+| `frame_count(path)` | the rows of the `.csv` next to the video (the encoder checked that they are as many as its frames); `ffprobe` counts them when there is no `.csv` |
+| `read_frame(path, k, w, h)` | frame k, 8-bit gray: `ffmpeg` decodes the block of 25 frames that holds it, from the key frame before, and the last blocks are kept in memory (256 MB for the whole process) |
+| `frames(path, w, h)` | every frame in order, with one `ffmpeg`; the error of a video that did not decode whole comes at the end: what was given is then not to be kept |
+| `VideoError` | no `ffmpeg`, a size that is not the one of the night, a video that does not hold as many frames as its `.csv` has rows or whose times are not regular from 0, anything `ffmpeg` says, a decoding that does not end by itself after exactly the frames asked: never another frame |
+
+Where `ffmpeg` starts is read in the file: one pass of `ffprobe` lists the time written for each frame (kept while
+the file does not change), and `-ss` is put between the time of the frame before and the one of the first frame
+wanted. No frame rate is trusted. `ffmpeg` writes the frames twice, their bytes on its output and the time of each
+in a small temporary file of the system (`-f framecrc`), and those times must be the ones of the frames asked: as
+many frames from another place are refused. `Night.video_frames(s, k, n)` and `Night.has_video()` tell who must know that a
+frame is not as its session file describes it (the extracts and the runs of the Catalog refuse those).
+
+In `replay.Night` a segment that is a video has `video` true, `fmt` `"Mono8"` and `fb` width × height, whatever its
+session file says; the `meta` of each of its frames has `"fmt": "Mono8"` and `"encoded": "H.264"`, so that all
+that turns a frame into an image treats it as an 8-bit one. Its numbers, its times (`_load_csv`) and its place in
+the night are those of the segment: nothing is read in the video for them. `events.images_path` gives the video of
+an event when it is all that is left of its frames, and `Night._frame` reads it the same way for a segment that
+is gone. `events.verify` refuses such an event for now: its sheet describes the file it was made from.
+
 ### encode: a file of raw frames in a checked video
 
 `encode.py` turns one closed file of raw frames (a segment or an event, `.bin` or `.binz`) into an 8-bit H.264 video

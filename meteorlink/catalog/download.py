@@ -37,6 +37,7 @@ from meteorlink.recording.formats import rms
 from meteorlink.recording.formats import rms_write
 from meteorlink.recording.formats import video
 from meteorlink.recording import segz
+from meteorlink.recording import vidseg
 from meteorlink.recording.frames import frame_to_hi_lo
 
 EXTRACT_MAX_BYTES = 2 * 10 ** 9      # frames of one extract, as the camera gave them
@@ -47,7 +48,7 @@ SLOW_AFTER, SLOW_RATE = 300, 32 * 1024     # a download still under 32 KB/s on a
 SEND_BLOCK = 64 * 1024                     # bytes written at a time: a reader that takes none for the socket timeout is let go
 LOG_MAX = 10 * 2 ** 20                     # a log of the catalog is renamed .1 past this size (one old copy kept)
 CHUNK = 1 << 20
-FILE_RE = re.compile(r"seg_\d{8}_\d{6}\.\d+\.(binz?|csv)")   # what /f/ serves: the segments and their times
+FILE_RE = re.compile(r"seg_\d{8}_\d{6}\.\d+\.(binz?|mkv|csv)")   # what /f/ serves: the segments and their times
 SESSION_KEYS = ("width", "height", "pixel_format", "frame_bytes", "resulting_frame_rate", "exposure_us")   # what an extract tells of the camera
 LABEL_KEYS = ("id", "num", "class", "note", "gbeg", "gend", "xbeg", "ybeg", "xend", "yend", "utc")
 CSV_HEAD = "Local_UT,Hardware_BlockID,Status,Frame_Index,Camera_Timestamp"   # as the acquisition writes it: its rows are copied as they are
@@ -295,10 +296,22 @@ def fits_bytes(w, h, n):
     return FITS_HEAD + data + (-data % FITS_BLOCK)
 
 
+def _as_recorded(night, g, fb):
+    """The bytes of frame g when they are what the session file of the extract describes; DownloadError for a frame
+    read in a video (encoded since the extract was prepared) or of another size."""
+    data, meta = night.frame(g)
+    if meta.get("encoded") or len(data) != fb:
+        raise DownloadError("frame %d is not as the camera gave it any more%s" % (g, " (kept as an 8-bit video)" if meta.get("encoded") else ""))
+    return data
+
+
 def prepare(night, a, b, fmt, max_read=None):
     """What an extract of the frames a..b would be, refused (DownloadError) before anything is made when it cannot:
     (first, last, pieces, bytes of frames, the description of its frames)."""
     a, b, pieces, size = plan(night, a, b)
+    if any(night.video_frames(s, k, n) for s, k, n in pieces):
+        # (only their 8 high bits are left: neither the frames the session file describes nor what FMDT was given)
+        raise DownloadError("these frames are kept as an 8-bit video (H.264): no extract is made of them yet")
     if len({(s.w, s.h, s.fmt, s.fb) for s, _, _ in pieces}) > 1:   # one extract, one description of its frames
         raise DownloadError("these frames were recorded with two settings of the camera: extract them apart")
     desc = session_for(night.folder, pieces[0][0].utc0)
@@ -415,7 +428,10 @@ def extract(night, a, b, fmt, labels, about, out, tmpdir=None, max_bytes=None):
                     n = min(rms_write.FRAMES, b - g0 + 1)
                     blk = rms_write.FFBlock(s0.w, s0.h)
                     for g in range(g0, g0 + n):
-                        blk.add(runner.frame8(night, g, levels, per_seg, s0.w, s0.h, s0.fmt)[0])
+                        try:
+                            blk.add(runner.frame8(night, g, levels, per_seg, s0.w, s0.h, s0.fmt)[0])
+                        except runner.RunError as e:   # (a frame encoded since the extract was prepared)
+                            raise DownloadError(str(e))
                     t0 = night.frame_utc(*night.locate(g0)[1:])
                     name = rms_write.ff_name(station, t0, g0 - a)
                     names.append(name)
@@ -457,7 +473,7 @@ def extract(night, a, b, fmt, labels, about, out, tmpdir=None, max_bytes=None):
                     w.write(head)
                     total = 0
                     for j in range(b - a + 1):
-                        blk = fits_frame(night.frame(a + j)[0], s0.w, s0.h, s0.fmt)
+                        blk = fits_frame(_as_recorded(night, a + j, s0.fb), s0.w, s0.h, s0.fmt)
                         h.update(blk)
                         w.write(blk)
                         total += len(blk)
@@ -480,14 +496,14 @@ def extract(night, a, b, fmt, labels, about, out, tmpdir=None, max_bytes=None):
                     p = os.path.join(tmp, stem + ".binz")
                     with segz.Writer(p, s.w, s.h, s.fmt, s.fb, codec=codec) as w:
                         for j in range(n):
-                            w.write(night.frame(g + j)[0])
+                            w.write(_as_recorded(night, g + j, s.fb))
                     put_file(stem + ".binz", p)
                     os.remove(p)
                 else:
                     h = hashlib.sha256()
                     with z.open(top + "/" + stem + ".bin", "w", force_zip64=True) as w:
                         for j in range(n):
-                            data = night.frame(g + j)[0]
+                            data = _as_recorded(night, g + j, s.fb)
                             h.update(data)
                             w.write(data)
                     sums.append((h.hexdigest(), stem + ".bin"))
@@ -596,7 +612,7 @@ def files(folder, fmt=SEGMENTS):
         except (DownloadError, OSError):
             continue
         out.append((n, None))
-    for p in segz.list_segments(layout.Paths(folder).recording):
+    for p in vidseg.list_segments(layout.Paths(folder).recording):   # (a segment encoded: its video, docs/video-format.md)
         for q in (p, segz.csv_path(p)):
             if not FILE_RE.fullmatch(os.path.basename(q)):
                 continue
@@ -631,7 +647,7 @@ def file_path(folder, name, fmt=SEGMENTS):
         return p if os.path.isfile(p) and not os.path.islink(p) else None   # opened with open_plain() all the same
     if not FILE_RE.fullmatch(name or ""):
         return None
-    for p in segz.list_segments(layout.Paths(folder).recording):
+    for p in vidseg.list_segments(layout.Paths(folder).recording):
         for q in (p, segz.csv_path(p)):
             if os.path.basename(q) == name and os.path.isfile(q) and not os.path.islink(q):   # a link put there since the index: not served
                 return q
