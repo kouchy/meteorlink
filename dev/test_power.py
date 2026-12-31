@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests of the power of the machine: the root program and what the server reads, on simulated files of Linux (a
-Raspberry Pi 5, Intel and AMD with RAPL, a laptop on its battery).   python3 dev/test_power.py"""
+Raspberry Pi 5, NVIDIA Jetson, Intel and AMD with RAPL, a laptop on its battery).   python3 dev/test_power.py"""
 import importlib.machinery
 import importlib.util
 import json
@@ -55,6 +55,53 @@ check("Pi 5: found", H.Pi5(root, lambda: H.pmic(ANSWER)).ok)
 check("Pi 5: not found when the chip does not answer", not H.Pi5(root, lambda: None).ok)
 put(root, "proc/device-tree/model", "Raspberry Pi 4 Model B Rev 1.4\0")
 check("Pi 4: no power chip", not H.Pi5(root, lambda: H.pmic(ANSWER)).ok)
+
+
+
+def jetson(chips, compatible="nvidia,p3701-0000\0nvidia,tegra234"):
+    """A Jetson: chips: [(name of the chip, {file: content})]. The files of a real one, as its kernel names them."""
+    r = tempfile.mkdtemp()
+    put(r, "proc/device-tree/compatible", compatible + "\0")
+    for i, (chip, fs) in enumerate(chips):
+        put(r, "sys/class/hwmon/hwmon%d/name" % i, chip + "\n")
+        for f, v in fs.items():
+            put(r, "sys/class/hwmon/hwmon%d/%s" % (i, f), "%s\n" % v)
+    return r
+
+
+def ina3221(**rails):
+    fs = {"in7_label": "sum of shunt voltages", "in7_input": 5}
+    for n, (label, mv, ma) in enumerate(rails.values(), 1):
+        fs.update({"in%d_label" % n: label, "in%d_input" % n: mv, "curr%d_input" % n: ma})
+    return ("ina3221", fs)
+
+
+NANO = ina3221(a=("VDD_IN", 5000, 1400), b=("VDD_CPU_GPU_CV", 5000, 400), c=("VDD_SOC", 5000, 300))
+r = H.Jetson(jetson([("thermal", {"temp1_input": 40000}), NANO]))
+got = r.measure() if r.ok else None
+check("Jetson Orin NX, Orin Nano, Xavier NX: the input of the module alone, not the rails it feeds", got and near(got["watts"], 7.0) and r.covers.startswith("the module"), got)
+AGX = [ina3221(a=("VDD_GPU_SOC", 20000, 500), b=("VDD_CPU_CV", 20000, 250), c=("VIN_SYS_5V0", 5000, 1000)),
+       ina3221(a=("NC", 0, 0), b=("VDDQ_VDD2_1V8AO", 5000, 600), c=("NC", 0, 0))]
+r = H.Jetson(jetson(AGX))
+got = r.measure() if r.ok else None
+check("Jetson AGX Orin: its three rails; the memory, already in the 5 V one, is not counted twice", got and near(got["watts"], 20.0), got)
+r = H.Jetson(jetson([ina3221(a=("GPU", 1000, 1000), b=("CPU", 1000, 2000), c=("SOC", 1000, 3000)),
+                     ina3221(a=("CV", 1000, 100), b=("VDDRQ", 1000, 200), c=("SYS5V", 5000, 1000))]))
+got = r.measure() if r.ok else None
+check("Jetson AGX Xavier: the processor and the memory, on two chips", got and near(got["watts"], 6.3) and r.covers == "the processor and the memory", got)
+THOR = ina3221(a=("VDD_GPU", 20000, 1000), b=("VDD_CPU_SOC_MSS", 20000, 500), c=("VIN_SYS_5V0", 5000, 1000))
+r = H.Jetson(jetson([THOR, ("ina238", {"power1_input": 45500000})]))
+got = r.measure() if r.ok else None
+check("Jetson Thor: the input of the whole machine", got and near(got["watts"], 45.5) and r.covers == "the whole machine", got)
+r = H.Jetson(jetson([THOR]))
+got = r.measure() if r.ok else None
+check("... on a board without that chip: the rails of the module", got and near(got["watts"], 35.0), got)
+root = jetson([NANO])
+r = H.Jetson(root)
+os.remove(os.path.join(root, "sys/class/hwmon/hwmon0/curr1_input"))
+check("Jetson: a chip that does not answer any more gives no measure", r.ok and r.measure() is None)
+check("Jetson: rails of which one is missing are not a total", not H.Jetson(jetson(AGX[1:])).ok)
+check("the same chip on another machine is not taken for a Jetson", not H.Jetson(jetson([NANO], "raspberrypi,5-model-b\0brcm,bcm2712")).ok)
 
 root, now = tempfile.mkdtemp(), [100.0]
 RA = "sys/class/powercap/intel-rapl:"

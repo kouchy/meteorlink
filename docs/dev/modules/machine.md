@@ -451,9 +451,10 @@ machine measures everything, so each source says what it covers. `READERS` are t
 |---|---|
 | a battery in use | the whole machine |
 | the power chip of a Raspberry Pi 5 | the board, without the USB ports |
+| the INA3221 and INA238 chips of an NVIDIA Jetson | what its rails allow: the whole machine (Thor), the module (Orin NX, Orin Nano, Xavier NX), or a sum of its rails (AGX Orin, AGX Xavier) |
 | RAPL (Intel, AMD) | the processor, and the memory on some machines |
 
-The last two come from the file of `system/meteorlink-power`, a root service (install step `power`) with one reader
+The last three come from the file of `system/meteorlink-power`, a root service (install step `power`) with one reader
 per kind of machine. To support another machine, add a class with `ok`, `source`, `covers` and `measure()` there.
 The USB line of a Raspberry Pi is not a measure: it adds up the most each device says it can ask (`usb_power()`),
 which Start also checks.

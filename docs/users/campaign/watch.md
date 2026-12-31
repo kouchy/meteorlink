@@ -98,8 +98,8 @@ The **CPU** tile gives the mean of all the cores over the last 10 seconds, then 
 `htop` shows each core apart and the last instant, so its numbers move more. The tile also gives the frequency of the
 processor and its [mode](prepare.md#the-processor). *iowait* is the time spent waiting for a disk, not working.
 
-The **Power** tile says how many watts are measured and what they cover: the processor of an Intel or AMD machine, the
-whole board without its USB ports on a board that measures its power (the Raspberry Pi 5), or a whole laptop on its battery. Except on a battery, it needs the
+The **Power** tile says how many watts are measured and what they cover: the processor of an Intel or AMD machine (and its
+memory on some), an NVIDIA Jetson, the board of a Raspberry Pi 5 without its USB ports, or a whole laptop on its battery. Except on a battery, it needs the
 optional install step `power`; without a sensor the tile says *Not detected*. When the power is measured, the
 curve **Power W (last hour)** under the tiles shows how it moved.
 

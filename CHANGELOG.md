@@ -10,6 +10,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 - **Start: Meteors only is greyed out on a machine without FMDT**, and the form says why: without the detection nothing
   tells which images hold a meteor.
+- **Monitor, tile Power: the NVIDIA Jetson too** (Xavier, Orin, Thor), by the power monitors of the module and of its
+  board. A machine that has the install step `power` already takes the new program when the step is run again. Written
+  after the guides of NVIDIA and tested on simulated files, not on a Jetson yet.
 - **Monitor, Disk free: the size and the speeds of each disk, and the hours left only while a night records.** The
   tile gives the free space, the size, and the reading and writing speeds of each disk, measured once when the
   disk is mounted (a file of 256 MB written, read again and removed; never while a night records, never in a

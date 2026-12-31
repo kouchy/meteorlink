@@ -2,8 +2,8 @@
 of a Raspberry Pi may ask. No machine measures everything, so each source says what it covers:
 
 - a battery that is being used (laptop): the whole machine, read without any right;
-- system/meteorlink-power, a small root program (install step power): the board of a Raspberry Pi 5, or the processor
-  of an Intel or AMD machine (RAPL). Another kind of machine: one more reader there, or in READERS here;
+- system/meteorlink-power, a small root program (install step power): the board of a Raspberry Pi 5, an NVIDIA
+  Jetson, or the processor of an Intel or AMD machine (RAPL). Another kind of machine: one more reader there, or in READERS here;
 - the USB ports of a Raspberry Pi: not a measure, the most the devices say they can ask."""
 
 import glob

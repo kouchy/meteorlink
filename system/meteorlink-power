@@ -10,8 +10,10 @@ followed as long as it is written again, so that nothing is measured faster than
 One reader per kind of machine, the first that finds its own is used:
 - Raspberry Pi 5: the currents and voltages of the power chip, asked with vcgencmd. The chip feeds the board
   (processor, memory...), not the USB ports: what is plugged in is not in the sum;
+- NVIDIA Jetson: the INA3221 and INA238 chips of the module and of its board, read in hwmon. The input of the whole
+  machine or of the module where there is one, else the sum of the rails that do not hold one another;
 - RAPL (Intel, AMD): the energy counters of the processor and, on some machines, of the memory.
-A machine with neither (a virtual machine, another board): the file says so and the program ends.
+A machine with none of them (a virtual machine, another board): the file says so and the program ends.
 
 Installed by `install/install.sh --only power`. Standard library only; it imports nothing of MeteorLink. The energy
 counters stay closed to the other users on purpose: read fast enough, they can betray what a program computes. This
@@ -28,6 +30,7 @@ import time
 
 OUT = "/run/meteorlink-power/state.json"   # the folder is made by systemd (RuntimeDirectory)
 PERIOD = 5
+LATE_S = 60          # the chips of a Jetson may be found by Linux after this program starts: they are looked for that long after the boot
 WISH = "/run/meteorlink-power/period"
 WISH_S = 10          # a wish older than that is forgotten
 VCGENCMD = "/usr/bin/vcgencmd"
@@ -73,6 +76,58 @@ class Pi5:
         return got and {"watts": got[0], "supply_v": got[1]}
 
 
+def tegra(root="/"):
+    return "nvidia,tegra" in read(os.path.join(root, "proc/device-tree/compatible"))
+
+
+class Jetson:
+    source = "Jetson (power monitors)"
+    # What is added up, the first that is there whole. The names are those of the rails in the guides of NVIDIA (Power
+    # and performance of each module). Never the channel that is a sum of others, nor the memory rail of the AGX Orin,
+    # which VIN_SYS_5V0 holds already
+    TOTALS = ((("VIN",), "the whole machine"),
+              (("VDD_IN",), "the module (processor and memory), without the rest of the board"),
+              (("POM_5V_IN",), "the module (processor and memory), without the rest of the board"),
+              (("VDD_GPU_SOC", "VDD_CPU_CV", "VIN_SYS_5V0"), "the processor, the memory and the 5 V devices"),
+              (("VDD_GPU", "VDD_CPU_SOC_MSS", "VIN_SYS_5V0"), "the processor, the memory and the 5 V devices"),
+              (("GPU", "CPU", "SOC", "CV", "VDDRQ"), "the processor and the memory"))
+
+    def __init__(self, root="/"):
+        self.parts, self.covers = [], None
+        if not tegra(root):
+            self.ok = False
+            return
+        rails = {}   # name -> the files to multiply, and what brings their product to watts
+        for h in sorted(glob.glob(os.path.join(root, "sys/class/hwmon/hwmon*"))):
+            chip = read(h + "/name")
+            if chip == "ina238":   # on the board: what comes into the machine
+                rails.setdefault("VIN", ([h + "/power1_input"], 1e-6))
+            elif chip == "ina3221":
+                for f in sorted(glob.glob(h + "/in[1-3]_label")):
+                    n = os.path.basename(f)[2]
+                    rails.setdefault(read(f), ([h + "/in%s_input" % n, h + "/curr%s_input" % n], 1e-6))   # mV x mA
+        for names, covers in self.TOTALS:
+            parts = [rails[n] for n in names if n in rails]
+            if len(parts) == len(names) and all(self.watts(p) is not None for p in parts):
+                self.parts, self.covers = parts, covers
+                break
+        self.ok = bool(self.parts)
+
+    @staticmethod
+    def watts(part):
+        got = part[1]
+        for f in part[0]:
+            v = read(f)
+            if not re.fullmatch(r"-?\d+", v):
+                return None
+            got *= int(v)
+        return got
+
+    def measure(self):
+        got = [self.watts(p) for p in self.parts]
+        return None if None in got else {"watts": sum(got)}
+
+
 class Rapl:
     source = "RAPL"
 
@@ -100,7 +155,7 @@ class Rapl:
         return {"watts": used / 1e6 / (now[0] - before[0])}
 
 
-READERS = (Pi5, Rapl)
+READERS = (Pi5, Jetson, Rapl)
 
 
 def reader():
@@ -135,6 +190,8 @@ def main(argv):
     if argv not in ([], ["once"]):
         print("usage: meteorlink-power [once]", file=sys.stderr)
         return 2
+    if not argv and tegra():
+        time.sleep(max(0, LATE_S - time.monotonic()))   # (seconds since the boot)
     r = reader()
     if r is None:
         state = {"source": None}
