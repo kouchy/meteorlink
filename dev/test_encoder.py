@@ -962,6 +962,21 @@ def test_segment_program(base):
     # a night that records: segments come, the encoder follows
     alive = {"closed": False, "driver": {"pid": os.getpid(), "sid": os.getsid(0)}}
     cam = full(base, "p-night", lens=(30, 30), **alive)
+    p = program(cam, "--launch", "1", "--quiet", "0.3", "--threads", "2", "--check-threads", "0")
+    check("a number of threads that makes no sense: the program does not start", p.wait(timeout=60) == 2)
+    p.communicate()
+    slow = full(base, "p-threads", lens=(8, 8))
+    e, asked, real = encoder.Encoder(slow.folder, threads=2, boot="boot-1", check_threads=1), [], encode.encode_file
+
+    def seen(*x, **k):
+        asked.append((k["threads"], k["check_threads"]))
+        return real(*x, **k)
+    encode.encode_file = seen
+    try:
+        e.one(*e.todo()[0][0], 1)
+    finally:
+        encode.encode_file = real
+    check("the threads asked reach the check of a video", asked == [(2, 1)], asked)
     p = program(cam, "--launch", "1", "--quiet", "0.3", "--threads", "2")
     ok = wait(lambda: not os.path.exists(cam.segs[0][0]))
     open_one = os.path.exists(cam.segs[1][0])

@@ -612,15 +612,16 @@ raw file is removed:
 | 4 | the sheet of the video goes to a line of `recording/encoded.jsonl` (`encoded.py`), on the disk before the raw file goes, with the size and the SHA-256 of the `.csv`: no frame of a video is read without it, and a driver does not sync it, so it is synced here |
 | 5 | the video and the `.csv` are read again from the disk against that line, also by a program that starts again and finds them next to the raw file |
 
-One segment is encoded at a time: with `compare` one takes three of the four cores of a Raspberry Pi 5, and two at the same
+One segment is encoded at a time: with `compare` one takes three of the four cores of a Raspberry Pi 5 (two with `--check-threads 1`, as while the night
+records: at the usual priority and with two threads the check slowed a camera of 25 frames per second down to 18), and two at the same
 time each took twice as long. An encoder that does not hold the rate of the
 camera loses nothing: the raw files wait and take room. It says so (`LATE`) when the oldest has waited for `LATE_S` (10 minutes), or twice as long as it lasted when that is more, and each time
 that doubles; `since` and `rate` in the state file say it at any moment. The room asked on the disk is the size of the
 raw file, then twice the share the last video took, and the size of one more raw file for the segment being written. When none is
 written (a driver that waits for room, a night that is over) little is asked: only the encoder can then make room. The driver must announce its segments (`segment_lines`).
 
-The night runner starts it with the driver (for events `nice 19`, disk class idle, one thread; for segments the usual priority and two threads: it has a
-rate to hold) and starts it again when it ends, as it does for
+The night runner starts it with the driver (for events `nice 19`, disk class idle, one thread; for segments `nice 10` and two threads, one
+when it checks a video: it has a rate to hold, and the recording comes first) and starts it again when it ends, as it does for
 the keeper. At the end of the launch what is left goes to a unit `meteorlink-encode-…`, which ends by itself once the
 launch is over, no keeper holds its lock and nothing is left. A file that fails three times stays raw. Exit codes: 0
 done, 1 stopped or a file failed, 2 a later launch that asked for a codec has its own encoder, 3 nothing is written there, 4 another encoder works there.

@@ -38,7 +38,7 @@ once the raw file was read whole, and made again), or a whole video next to its 
 without a raw file is never touched.
 
 The program goes on from one file to the next (who starts it says at what priority), one at a time (on four cores one encoding compared frame by
-frame takes three: two at the same time are not faster, measured). It keeps nothing in
+frame takes three, or two with --check-threads 1: two at the same time are not faster, measured). It keeps nothing in
 memory that counts: started again, it finds what is left to do in the folder, for every launch that asked. One at a time
 for a camera (a lock in events/). A program slower than the camera loses nothing: the raw files wait, take room on the
 disk, and it says how late it is. With --launch it ends by itself once that launch is over, the keeper has written its last
@@ -137,7 +137,7 @@ def _raw_goes(folder, raw, st):
         pass   # (gone all the same; a raw file that comes back after a power cut is what counts again, and goes again)
 
 
-def convert(folder, name, quality, speed, geometry=None, fps=25.0, threads=1, stop=None, say=None):
+def convert(folder, name, quality, speed, geometry=None, fps=25.0, threads=1, stop=None, say=None, check_threads=None):
     """Replaces the raw file of an event by its video (see the top of this module). Returns {"raw_bytes", "bytes", ...}, None
     when the event has no raw file any more. EventError or EncodeError: the raw file is still there and is the event."""
     raw = events.images_path(folder, name)
@@ -164,7 +164,7 @@ def convert(folder, name, quality, speed, geometry=None, fps=25.0, threads=1, st
             if os.path.lexists(p):
                 _remove(folder, p)
         _at("encode")
-        info = encode.encode_file(raw, quality, speed, check="compare", geometry=geometry, fps=fps, threads=threads, stop=stop, say=say)
+        info = encode.encode_file(raw, quality, speed, check="compare", geometry=geometry, fps=fps, threads=threads, stop=stop, say=say, check_threads=check_threads)
         try:
             if "sha256" in info["source"] and info["source"]["sha256"] != events.read(folder, name)["images"]["sha256"]:
                 raise events.EventError("%s: what was encoded is not what its sheet describes" % name)   # (a .bin has no CRC of its own)
@@ -237,7 +237,8 @@ def _holds(video, line):
     return True
 
 
-def convert_segment(folder, stem, quality, speed, launch=None, geometry=None, fps=25.0, threads=encode.THREADS, stop=None, say=None):
+def convert_segment(folder, stem, quality, speed, launch=None, geometry=None, fps=25.0, threads=encode.THREADS, stop=None, say=None,
+                    check_threads=None):
     """Replaces the raw file of a closed segment of recording/ by its video (see the top of this module). Returns what
     convert() does; None when it has no raw file any more. EventError or EncodeError: the raw file is still there."""
     raws = raw_files(folder, stem)
@@ -268,7 +269,7 @@ def convert_segment(folder, stem, quality, speed, launch=None, geometry=None, fp
                     raise encode.Stopped("stopped while %s was read" % raw)
             _remove(folder, video)
         _at("encode")
-        info = encode.encode_file(raw, quality, speed, check="compare", geometry=geometry, fps=fps, threads=threads, stop=stop, say=say)
+        info = encode.encode_file(raw, quality, speed, check="compare", geometry=geometry, fps=fps, threads=threads, stop=stop, say=say, check_threads=check_threads)
         try:
             _at("read back")
             _shown(raw, video, encode.Source(raw, geometry), info)
@@ -298,9 +299,10 @@ def convert_segment(folder, stem, quality, speed, launch=None, geometry=None, fp
 class Encoder:
     """The events and the segments of the folder of a camera that are to be encoded, and what became of them."""
 
-    def __init__(self, folder, say=None, stop=None, threads=1, launch=None, boot=None):
+    def __init__(self, folder, say=None, stop=None, threads=1, launch=None, boot=None, check_threads=None):
         self.paths = layout.Paths(folder, layout.LAYOUT)
         self.ev, self.rec, self.threads, self.launch, self.boot = self.paths.events, self.paths.recording, threads, launch, boot
+        self.check_threads = check_threads
         self.told_by = launches.Launches(self.paths.acquisition)
         self.say, self.stop = say or (lambda text: None), stop or (lambda: False)
         self.failed = {}   # event or segment -> [tries, when, why]
@@ -527,9 +529,9 @@ class Encoder:
         tell = lambda *_: self.publish(waiting)
         try:
             if segment:
-                got = convert_segment(folder, name, quality, speed, rec["n"], geometry, fps, self.threads, self.stop, tell)
+                got = convert_segment(folder, name, quality, speed, rec["n"], geometry, fps, self.threads, self.stop, tell, self.check_threads)
             else:
-                got = convert(folder, name, quality, speed, geometry, fps, self.threads, self.stop, tell)
+                got = convert(folder, name, quality, speed, geometry, fps, self.threads, self.stop, tell, self.check_threads)
             if got is None and raw_files(folder, name):
                 raise events.EventError("%s: its raw file is there and is not a file that can be read" % name)
         except encode.Stopped:
@@ -588,13 +590,14 @@ def main(argv=None):
     ap.add_argument("--every", type=float, default=5.0, help="seconds between two looks at the folder (default 5)")
     ap.add_argument("--once", action="store_true", help="what there is to encode now, then end")
     ap.add_argument("--threads", type=int, default=1, help="threads of ffmpeg (default 1)")
+    ap.add_argument("--check-threads", type=int, help="threads of ffmpeg when a video is checked (default: as many)")
     ap.add_argument("--with-parent", type=int, metavar="PID", help="end once this program is no more the child of that process")
     ap.add_argument("--boot", help="the boot of the machine, as the night runner notes it (to tell that a driver is over)")
     ap.add_argument("--quiet", type=float, default=QUIET_S, help=argparse.SUPPRESS)
     ap.add_argument("--idle", type=float, default=IDLE_MOST_S, help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
-    if not 0 <= a.every < 1e6 or not 1 <= a.threads <= 64:
-        ap.error("--every: seconds; --threads: 1 to 64")
+    if not 0 <= a.every < 1e6 or not all(t is None or 1 <= t <= 64 for t in (a.threads, a.check_threads)):
+        ap.error("--every: seconds; --threads, --check-threads: 1 to 64")
     say = lambda text: (sys.stderr.write("[%s] encoder: %s\n" % (keeper.iso(), text)), sys.stderr.flush())
     boot = a.boot
     if not boot:
@@ -605,7 +608,7 @@ def main(argv=None):
             pass
     end = threading.Event()
     stop = lambda: end.is_set() or (a.with_parent is not None and os.getppid() != a.with_parent)
-    e = Encoder(os.path.abspath(a.folder), say, stop, a.threads, a.launch, boot)
+    e = Encoder(os.path.abspath(a.folder), say, stop, a.threads, a.launch, boot, a.check_threads)
     if not os.path.isdir(e.paths.acquisition):
         say("%s is not the folder of a camera" % os.path.abspath(a.folder))
         return 3

@@ -1549,7 +1549,7 @@ class Runner:
     # --- the encoder ------------------------------------------------------------------------------------------------------
     # A program of its own (tools/encoder.py), when the record of the launch asks for videos: it replaces by a checked video
     # the raw file of each event the keeper wrote, at the lowest priority, or, for a full recording, of each segment the
-    # driver closed, at the usual one (it has the rate of the camera to hold). As the keeper: nothing here may stop the
+    # driver closed, at a low one (nice 10: it has the rate of the camera to hold, and takes what the others leave). As the keeper: nothing here may stop the
     # night, and nobody waits for it. What it does not get to stays raw, whole.
     def tend_encoder(self, out):
         try:
@@ -1603,12 +1603,15 @@ class Runner:
         self.encoder_next = None
         self.encoder_cmd = [sys.executable, "-B", ENCODER, out, "--launch", str(self.launch_rec["n"]), "--boot", str(self.launch_rec.get("boot_id") or "")]
         self.encoder_tries += 1
-        full, low = self.launch_rec["mode"] == launches.FULL, []
+        full, night = self.launch_rec["mode"] == launches.FULL, []
+        low = ["nice", "-n", "10" if full else "19"] if shutil.which("nice") else []
         if full:
             self.encoder_cmd += ["--threads", "2"]   # (more brings nothing next to the detection: measured)
-        else:
-            low = (["nice", "-n", "19"] if shutil.which("nice") else []) + (["ionice", "-c", "3"] if shutil.which("ionice") else [])
-        self.encoder = subprocess.Popen(low + self.encoder_cmd + ["--with-parent", str(os.getpid())], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            # (measured on a Raspberry Pi 5: a video checked with two threads at the usual priority slowed the camera down)
+            night = ["--check-threads", "1"]   # (while it records only: what is left after the night is checked faster)
+        elif shutil.which("ionice"):
+            low += ["ionice", "-c", "3"]
+        self.encoder = subprocess.Popen(low + self.encoder_cmd + night + ["--with-parent", str(os.getpid())], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                         stderr=self.log_f or subprocess.DEVNULL, cwd=ROOT, env=dict(os.environ, **self.folders_env()))
         self.encoder_t = time.time()
         self.say("(II) encoder started (%s, %s): the raw file of each %s is REPLACED by a checked 8-bit video, pid %d"

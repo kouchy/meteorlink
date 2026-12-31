@@ -359,14 +359,16 @@ def test_encoder(tmp):
             rec = json.load(f)
         pid = next((int(x.rsplit("pid ", 1)[1]) for x in log_of(out).splitlines() if "encoder started" in x), None)
         cmd = nightrun.command_of(pid) if pid else ""
+        nice = min(19, os.getpriority(os.PRIO_PROCESS, pid)) if pid else None
         said = tr.run_of(state).get("encoder")
         t0 = time.time()
         tr.ask_stop(state, pr)
         rc, took, log = pr.wait(60), time.time() - t0, log_of(out)
         if want:
             check("a plan that asks for the events in a video: the record of the launch says so, an encoder is started for it, and the log says what it replaces",
-                  rec.get("codec") == good and rec["mode"] == ("meteors" if keep else "full") and ("--threads 2" in cmd) == (keep is None) and "tools/encoder.py" in cmd and "--launch 1" in cmd
+                  rec.get("codec") == good and rec["mode"] == ("meteors" if keep else "full") and ("--threads 2 --check-threads 1" in cmd) == (keep is None) and "tools/encoder.py" in cmd and "--launch 1" in cmd
                   and "--with-parent %d" % pr.pid in cmd and ("each event is" if keep else "each segment is") + " REPLACED by a checked 8-bit video" in log, (rec, cmd, log[-400:]))
+            check("... after the driver and FMDT for the processor", nice == min(19, os.getpriority(os.PRIO_PROCESS, 0) + (19 if keep else 10)), nice)
             check("... and run.json, for Monitor: its pid, its codec, the launch; then that the launch is over", said and (said["pid"], said["codec"], said["n"], said["mode"], said["off"], said["why"])
                   == (pid, good, 1, rec["mode"], None, None) and tr.run_of(state)["encoder"]["pid"] is None and tr.run_of(state)["encoder"]["off"] == "the launch is over", (said, tr.run_of(state).get("encoder")))
             check("... the night ends as always, without waiting for it: what is left is done by a process of its own", rc == 0 and took < 20

@@ -586,18 +586,20 @@ def video_path(src):
     return os.path.splitext(src)[0] + EXT
 
 
-def encode_file(src, quality, speed="superfast", check="read", geometry=None, fps=25.0, threads=THREADS, dst=None, stop=None, say=None):
+def encode_file(src, quality, speed="superfast", check="read", geometry=None, fps=25.0, threads=THREADS, dst=None, stop=None, say=None, check_threads=None):
     """Encodes the file of raw frames src (its .csv next to it) into dst (default: the same name in .mkv next to
     it), checked at the level asked. geometry: (width, height, pixel format) of a .bin. stop(): true when the caller
-    wants it to end (Stopped is raised, nothing is left). say(step, done, total): how far it went.
+    wants it to end (Stopped is raised, nothing is left). say(step, done, total): how far it went. check_threads: those that
+    decode the video when it is checked (as many as encode it when not given).
 
     Returns the sheet of the video (see docs/video-format.md). EncodeError when it cannot be made or does not pass
     its check: nothing is left then (but in a folder marked read only meanwhile, where nothing is removed either),
     and the raw file is as it was in every case."""
     if quality not in QUALITIES or speed not in SPEEDS or check not in CHECKS:
         raise EncodeError("quality %r, speed %r, check %r: not offered" % (quality, speed, check))
-    if type(threads) is not int or not 1 <= threads <= 64 or not isinstance(fps, (int, float)) or not 1 <= fps <= 1000:
-        raise EncodeError("threads %r, frames per second %r: not possible" % (threads, fps))
+    check_threads = threads if check_threads is None else check_threads
+    if any(type(t) is not int or not 1 <= t <= 64 for t in (threads, check_threads)) or not isinstance(fps, (int, float)) or not 1 <= fps <= 1000:
+        raise EncodeError("threads %r and %r, frames per second %r: not possible" % (threads, check_threads, fps))
     src = os.path.abspath(src)
     dst = os.path.abspath(dst) if dst else video_path(src)
     if not dst.endswith(EXT):
@@ -629,7 +631,7 @@ def encode_file(src, quality, speed="superfast", check="read", geometry=None, fp
         _probe(fp, part, source)
         top = mean = None
         if check != "count":
-            top, mean = _decode(ff, part, source, threads, fed, quality, check == "compare", folder, stop, say)
+            top, mean = _decode(ff, part, source, check_threads, fed, quality, check == "compare", folder, stop, say)
         t2 = time.monotonic()
         if not source.unchanged():
             raise EncodeError("%s or its .csv changed while it was encoded (still being written?)" % src)

@@ -289,6 +289,18 @@ def test_real(tmp):
               and s["source"] == {**({} if packed else {"sha256": hashlib.sha256(open(src, "rb").read()).hexdigest()}), "file": os.path.basename(src), "bytes": os.path.getsize(src), "pixel_format": fmt, "bits": encode.BITS[fmt],
                                   "shift": encode.BITS[fmt] - 8, "frame_bytes": encode.frame_bytes(W, H, fmt)}
               and s["check"] == {"level": "compare", "max_diff": 0, "mean_diff": 0.0} and (s["quality"], s["crf"], s["speed"], s["keyint"]) == ("lossless", 0, "superfast", 25), s)
+    src, want = make(d, "seg_threads", 8)
+    run, asked = encode._Run, []
+
+    class Seen(run):
+        def __init__(self, cmd, *a, **k):
+            asked.append(cmd[cmd.index("-threads") + 1])
+            super().__init__(cmd, *a, **k)
+    with patched(encode, "_Run", Seen):
+        for n, more in enumerate(({}, {"check_threads": 1})):
+            encode.encode_file(src, "high", check="compare", threads=2, dst=os.path.join(d, "th_%d.mkv" % n), **more)
+    check("the threads that check a video are those that made it, unless others are asked", asked == ["2", "2", "2", "1"], asked)
+    refused("no thread to check with: refused", lambda: encode.encode_file(src, "high", check_threads=0, dst=os.path.join(d, "th_no.mkv")), "threads")
     src, want = make(d, "seg_levels", 60)
     for level in encode.CHECKS:
         for quality in encode.QUALITIES:
