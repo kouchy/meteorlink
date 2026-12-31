@@ -1,4 +1,5 @@
 import {$, api, esc, fmtDur, placePop} from './base/core.js';
+import {std} from './base/level.js';
 import {every} from './base/refresh.js';
 import {pvOf} from './availability.js';
 import {MON} from './monitor/status.js';
@@ -17,7 +18,7 @@ export async function loadLog() {
     LOG.rid = v.runner;
   }
   if (which === 'unit' && !unit) { $('#logPath').textContent = 'click a service of the table above'; LOG.lines = []; drawLog(''); $('#logState').textContent = ''; $('#logRunL').style.display = 'none'; return; }
-  const r = await api(`/api/log?which=${which}&n=${$('#logN').value}&run=${encodeURIComponent(run)}` + (which === 'unit' ? `&unit=${encodeURIComponent(unit)}` : '') +
+  const r = await api(`/api/log?which=${which}&n=${std() ? 2000 : $('#logN').value}&run=${encodeURIComponent(run)}` + (which === 'unit' ? `&unit=${encodeURIComponent(unit)}` : '') +
     (which === 'schedule' ? `&runner=${encodeURIComponent(LOG.rid || '')}` : MON.rid && which !== 'preview' ? `&runner=${encodeURIComponent(MON.rid)}` : '') +   // the camera shown in Monitor
     (which === 'preview' && pvOf($('#c_cam').value) ? `&camera=${encodeURIComponent($('#c_cam').value)}` : ''));   // that of the Viewer
   if (asked !== LOG.asked || r.offline) return;   // (another log was chosen since; no answer: what is shown stays)
@@ -26,6 +27,7 @@ export async function loadLog() {
     const keep = r.run || run;
     $('#logRun').innerHTML = (r.runs || []).slice().reverse().map(x => `<option ${x === keep ? 'selected' : ''}>${esc(x)}</option>`).join('');
   }
+  $('#logPath').toggleAttribute('data-changed', !!r.error);   // (Standard: only when it says why there is nothing)
   $('#logPath').textContent = (r.path || '') + (r.error ? (r.path ? ' · ' : '') + r.error : '') || '(no file)';
   $('#logState').innerHTML = which === 'unit' ? `<b class="mono">${esc(unit)}</b>` + (r.active ? ` · ${esc(r.active)}` : '') : !which.startsWith('fmdt') || r.error ? '' : (r.running ? '<span class="lvl ok">● FMDT is running</span>' : 'this FMDT run is over') + (r.stdout_pending && which === 'fmdt' ? ' · no stdout yet' : '');
   LOG.lines = r.lines || [];
@@ -37,7 +39,7 @@ function drawLog(key) {
   const pre = $('#logOut'), list = $('#logList'), other = key != null && key !== LOG.key;
   if (key != null) LOG.key = key;
   if (other) LOG.prog = '';
-  const E = parseLog(LOG.lines), nice = !!E && !$('#logRaw').checked;
+  const E = parseLog(LOG.lines), nice = !!E && (std() || !$('#logRaw').checked);
   $('#logRawL').hidden = !E; $('#logFindL').hidden = $('#logBadL').hidden = !nice;
   const sig = JSON.stringify([nice, LOG.lines, $('#logFind').value, $('#logBad').checked, LOG.prog]);
   if (sig === LOG.sig && !other) return;   // the same: a text being selected, an entry open stay as they are
@@ -54,9 +56,23 @@ function drawLog(key) {
   if (other || was !== false) box.scrollTop = box.scrollHeight;
 }
 
+// Standard (base/level.js): three logs, each by what it tells, always laid out and followed. Advanced: all of them
+const EASY = [['console', 'the night: what was started, what ended'], ['acq', 'the camera: its rates, its messages'], ['unit', 'the dashboard: its own messages']];
+const EASY_UNIT = 'meteorlink-campaign.service';
+let ALL = null;   // the options of the list, as the page has them
+export function logLevel() {
+  const w = $('#logWhich'), v = w.value;
+  if (!ALL) ALL = [...w.options].map(o => [o.value, o.textContent]);
+  if (w.dataset.level === String(std())) return;
+  w.dataset.level = String(std());
+  w.innerHTML = (std() ? EASY : ALL).map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join('');
+  if (std()) LOG.unit = EASY_UNIT;
+  w.value = [...w.options].some(o => o.value === v) ? v : w.options[0].value;
+  if ($('#tab-logs').classList.contains('active')) loadLog();
+}
 let LOG_BUSY = false;
 const LOG = {unit: '', rid: '', key: null, sig: '', lines: [], open: new Set(), prog: ''};   // unit: the service whose journal is shown (Log: journal of a systemd service); open: the entries whose lines are shown
-const live = () => $('#logAuto').checked && $('#tab-logs').classList.contains('active');
+const live = () => (std() || $('#logAuto').checked) && $('#tab-logs').classList.contains('active');
 const fmdtShown = () => $('#logWhich').value.startsWith('fmdt');
 
 // The units of systemd the campaign relies on: the dashboard, the night runner of each camera, the clock, the network
@@ -96,6 +112,7 @@ function drawUnits() {
   else if (col) shown.sort((x, y) => { const a = col.v(x), b = col.v(y); return a == null ? (b == null ? 0 : 1) : b == null ? -1 : UNITS.dir * cmp(a, b); });
   UNITS.order = shown.map(u => u.unit);
   const bad = all.filter(u => u.level === 'error').length, on = all.filter(u => u.active === 'active').length;
+  $('#logUnitsBox').toggleAttribute('data-changed', bad > 0);   // (Standard: a service that failed is not hidden)
   $('#logUnitsNote').innerHTML = `· ${on} active` + (bad ? ` · <span class="lvl error">${bad} failed</span>` : '') + (shown.length < all.length ? ` · ${all.length - shown.length} not shown` : '');
   // A box per state the services are in. Built again only when the states change (a box keeps the focus); a state
   // unticked stays so when no service is in it any more, and when one comes back
@@ -136,6 +153,7 @@ export async function loadUnits() {
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
 export function init() {
+  logLevel();
   $('#logBtn').onclick = () => { getSelection().removeAllRanges(); loadLog(); loadUnits(); };   // (a text being selected holds the drawing back)
   const ub = $('#logUnitsBox');   // the table of the services, above the log: folded or not as it was left
   ub.open = localStorage.getItem('logUnitsOpen') !== '0';
@@ -179,7 +197,7 @@ export function init() {
     localStorage.setItem('logUnitsHide', JSON.stringify([...UNITS.hide]));
     drawUnits();
   });
-  $('#logWhich').onchange = loadLog;
+  $('#logWhich').onchange = () => { if (std()) LOG.unit = EASY_UNIT; loadLog(); };
   $('#logRaw').checked = localStorage.getItem('logRaw') === '1';
   $('#logRaw').onchange = e => { localStorage.setItem('logRaw', e.target.checked ? '1' : '0'); drawLog(); };
   $('#logFind').oninput = $('#logBad').onchange = () => drawLog();

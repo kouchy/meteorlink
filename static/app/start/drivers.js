@@ -1,4 +1,5 @@
 import {$, api, ask, DEF, esc, notify} from '../base/core.js';
+import {levelMark} from '../base/level.js';
 import {store} from '../base/theme.js';
 
 // ---------------- the cameras of the drivers and their settings (docs/dev/camera-drivers.md) ----------------
@@ -115,28 +116,28 @@ function limFix(el, s, lim) {   // a value out of the range of the camera: broug
 }
 function field(drv, s, v, files, lim) {
   const t = esc((s.help || '') + (s.applies === 'camera' ? '\n(written into the camera)' : '') + limText(s, lim)), lab = esc(s.label || s.name) + (s.unit ? ` (${esc(s.unit)})` : '');
-  const off = lim && lim.off;
+  const off = lim && lim.off, adv = /^(exposure|gain)/.test(s.name) ? '' : ' data-adv';   // Standard (base/level.js): the exposure and the gain, and what was changed
   if (off) v = undefined;   // the field shows the default, greyed: the value kept for another camera of this driver stays stored
   const data = `data-drv="${esc(drv)}" data-set="${esc(s.name)}" data-def="${esc(String(s.default))}"${off ? ' disabled' : ''}`;
   const lclass = off ? ' class="off"' : '';
   if (s.type === 'enum')
-    return `<label${lclass} title="${t}">${lab}<select ${data}>${(s.choices || []).map(c => `<option ${String(c) === String(v !== undefined ? v : s.default) ? 'selected' : ''}` +
+    return `<label${lclass}${adv} title="${t}">${lab}<select ${data}>${(s.choices || []).map(c => `<option ${String(c) === String(v !== undefined ? v : s.default) ? 'selected' : ''}` +
       `${lim && lim.choices && !lim.choices.includes(String(c)) ? ' disabled' : ''}>${esc(c)}</option>`).join('')}</select></label>`;   // a choice the camera has not: greyed
   if (s.type === 'bool')
-    return `<label class="cb${off ? ' off' : ''}" title="${t}"><input type="checkbox" ${data} ${(v !== undefined ? v === true || v === 'true' : s.default) ? 'checked' : ''}> ${lab}</label>`;
+    return `<label class="cb${off ? ' off' : ''}"${adv} title="${t}"><input type="checkbox" ${data} ${(v !== undefined ? v === true || v === 'true' : s.default) ? 'checked' : ''}> ${lab}</label>`;
   if (s.type === 'int' || s.type === 'float') {   // the input bounds: those of the camera, widened to the default
     let [lo, hi, step] = limRange(s, off ? null : lim);
     if (lo != null && Number(s.default) < lo) lo = Number(s.default);
     if (hi != null && Number(s.default) > hi) hi = Number(s.default);
-    return `<label${lclass} title="${t}">${lab}<input type="number" ${data} size="8" step="${s.type === 'int' && !(lim && lim.step) ? 1 : 'any'}"` +
+    return `<label${lclass}${adv} title="${t}">${lab}<input type="number" ${data} size="8" step="${s.type === 'int' && !(lim && lim.step) ? 1 : 'any'}"` +
       `${lo != null ? ` min="${lo}"` : ''}${hi != null ? ` max="${hi}"` : ''} placeholder="${esc(String(s.default))}" value="${v !== undefined ? esc(String(v)) : ''}"></label>`;
   }
   const dl = !!(files && files.length);   // a setting that names a file: the files known, or any path typed
   const ph = lim && lim.names && lim.names.length && !s.default ? `e.g. ${lim.names[0]}=…` : String(s.default || '(none)');   // the controls of the camera
   const inp = `<input ${data}${dl ? ' class="fpin" autocomplete="off" role="combobox" aria-expanded="false"' : ''} size="${Math.min(48, Math.max(12, String(s.default || '').length + 4))}" placeholder="${esc(ph)}" value="${v !== undefined ? esc(String(v)) : ''}">`;
-  if (!dl) return `<label${lclass} title="${t}">${lab}${inp}</label>`;
+  if (!dl) return `<label${lclass}${adv} title="${t}">${lab}${inp}</label>`;
   // our own list, not a <datalist>: a browser shows a datalist only when it likes, and only the files like the text
-  return `<label${lclass} title="${t}\nThe list: the files of the driver, and those saved from the Viewer; any path may be typed.">${lab}<span class="filepick">${inp}` +
+  return `<label${lclass}${adv} title="${t}\nThe list: the files of the driver, and those saved from the Viewer; any path may be typed.">${lab}<span class="filepick">${inp}` +
     `<button type="button" class="fpbtn" tabindex="-1" aria-label="The files"${off ? ' disabled' : ''}><ui-icon name="chevron-down" size="sm"></ui-icon></button>` +
     `<div class="pop fplist" role="listbox" hidden>${files.map(f => `<button type="button" class="fprow" role="option" tabindex="-1" data-v="${esc(f.value)}">` +
       `<span class="mono">${esc(f.value)}</span>${f.label && f.label !== f.value && !f.value.endsWith('/' + f.label) ? `<span class="muted">${esc(f.label)}</span>` : ''}</button>`).join('')}</div></span></label>`;
@@ -187,6 +188,8 @@ export function setFields(box, key, onChange) {   // the fields of the driver of
     el.addEventListener('change', () => { if (limFix(el, s, lim)) el.dispatchEvent(new Event('input')); });
   });
   box.querySelectorAll('.filepick').forEach(filePick);
+  levelMark(box);
+  if (!box.dataset.marks) { box.dataset.marks = '1'; box.addEventListener('change', () => levelMark(box)); }   // (a camera preset, a calibration, the other form: a value that is not the default shows)
   const again = el => { if (deps.has(el.dataset.set)) setTimeout(() => setFields(box, key, onChange)); };   // the ranges that follow it
   box.querySelectorAll('[data-set]').forEach(el => el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', () => {
     if (SYNC.on) { again(el); return; }   // a value copied from the other form: stored already

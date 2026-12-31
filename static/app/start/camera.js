@@ -164,5 +164,6 @@ export function updBlack() {   // the calibration button: only for a driver with
   if (key in BLK) { $('#blackInfo').textContent = BLK[key]; $('#blackInfo').classList.remove('warnc'); return; }
   const values = setValues($('#f_set')), why = blackUncalibrated(key, values);
   $('#blackInfo').textContent = 'black level: ' + blackText(key, values) + (why ? ' · ' + why : ' · calibrated');
+  $('#blkRow').toggleAttribute('data-changed', !!why);   // (Standard: shown as long as it is not calibrated)
   $('#blackInfo').classList.toggle('warnc', Number(setEffective(key, values).black_level) === 0);
 }

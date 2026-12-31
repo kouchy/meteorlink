@@ -50,6 +50,7 @@ without the campaign (this is what MeteorLink Catalog does: `../catalog/viewer.j
 | file | what |
 |---|---|
 | `base/core.js` | `$`, `esc`, `api`, state of the page (`ST`, `DEF`, tab shown...), notifications, confirmation dialog, disabled buttons, bubbles |
+| `base/level.js` | Standard / Advanced: how much of the page is shown |
 | `base/theme.js` | `store`, colours and sizes read from the theme |
 | `base/refresh.js` | `every`, `refreshS`: the refresh period of the page (⚙) |
 | `base/datetime.js` | date and time picker drawn by the page |

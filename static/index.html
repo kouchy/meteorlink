@@ -14,6 +14,7 @@
 <link rel="apple-touch-icon" href="ui/install/icon-touch-180.png">
 <script>/* theme and interface size before the first paint (ui/settings.js keeps them up to date) */
 (() => { try { const s = JSON.parse(localStorage.getItem('ui_settings') || '{}'), r = document.documentElement;
+  r.dataset.level = localStorage.getItem('ui_level') === 'advanced' ? 'advanced' : 'standard';   /* (app/base/level.js) */
   r.dataset.theme = s.theme === 'indoor' || s.theme === 'light' ? s.theme : 'outdoor'; r.style.setProperty('--ui-scale', Math.min(1.6, Math.max(.8, +s.scale || 1))); } catch (e) {} })();
 </script>
 <link rel="stylesheet" href="ui/tokens.css">
@@ -57,6 +58,11 @@
     <button class="btn hicon" id="setBtn" type="button" title="Settings: theme, interface size, full screen, introductions, brightness, night vision, refresh period, sounds" aria-haspopup="true"><ui-icon name="settings"></ui-icon></button>
     <div id="setPop" class="pop" hidden style="min-width:24rem">
       <div class="setgrp">
+        <span class="t">Interface</span>
+        <div class="setrow" title="Standard: the essentials, for a first night. Advanced: every measure, every setting. It changes what is shown, never how a night is recorded (kept in this browser)"><span class="l"><ui-icon name="sliders-horizontal"></ui-icon>Mode</span>
+          <span class="seg" role="group" aria-label="Mode of the interface"><button type="button" data-level-set="standard">Standard</button><button type="button" data-level-set="advanced">Advanced</button></span></div>
+      </div>
+      <div class="setgrp">
         <span class="t">Appearance</span>
         <div class="setrow" title="Outdoor: the observing site, nearly black. Indoor: post-processing in a lit room, more contrast and vivid colours. Light: a light page, for a lit room or by day; the images of the sky stay on black."><span class="l"><ui-icon name="palette"></ui-icon>Theme</span>
           <span class="seg" role="group" aria-label="Theme"><button type="button" data-ui-theme="outdoor"><ui-icon name="moon" size="sm"></ui-icon>Outdoor</button><button type="button" data-ui-theme="indoor"><ui-icon name="contrast" size="sm"></ui-icon>Indoor</button><button type="button" data-ui-theme="light"><ui-icon name="sun" size="sm"></ui-icon>Light</button></span></div>
@@ -99,9 +105,12 @@
   <button data-tab="pre"><ui-icon name="server"></ui-icon>Machine</button>
 </nav>
 <main>
+<div id="levelHint" hidden><span><b>Standard mode</b>: the essentials only. Every measure and every setting are in the <b>Advanced</b> mode; ⚙ goes from one to the other.</span>
+  <button type="button" class="btn primary" data-level-set="standard">Got it</button><button type="button" class="btn" data-level-set="advanced">Advanced mode</button></div>
 <!-- ============================== MONITOR ============================== -->
 <section class="tab active" id="tab-mon">
-  <p class="intro">Live state of the night, refreshed every <span data-refresh-s>5 s</span> (⚙): camera and disk rates, losses, black level, FMDT, meteors, clock and GPS. Alerts and messages are in the notification center (🔔, header): a new alert flashes the bell and shows a few seconds at the top right. Use <b>Stop</b> (header) to end a night cleanly, or to cancel a schedule. A camera that has a schedule (Start, Multiple nights) is listed under <b>Scheduled nights</b>, with its next night and its last evenings.</p>
+  <p class="intro" data-std>The night as it goes: the camera, the meteors found, the room left on the disk and the clock. A tile turns yellow or red when something needs you, and the bell of the header (🔔) says what. <b>Stop</b> (header) ends the night cleanly.</p>
+  <p class="intro" data-adv="only">Live state of the night, refreshed every <span data-refresh-s>5 s</span> (⚙): camera and disk rates, losses, black level, FMDT, meteors, clock and GPS. Alerts and messages are in the notification center (🔔, header): a new alert flashes the bell and shows a few seconds at the top right. Use <b>Stop</b> (header) to end a night cleanly, or to cancel a schedule. A camera that has a schedule (Start, Multiple nights) is listed under <b>Scheduled nights</b>, with its next night and its last evenings.</p>
   <div id="monCamsBox" class="moncams" hidden><span class="muted">Camera</span><span class="seg" id="monCams" role="group" aria-label="The camera Monitor shows"></span><span class="muted" id="monCamsNote"></span></div>
   <div id="schedBox" hidden>
     <h2><ui-icon name="moon"></ui-icon>Scheduled nights <span class="note" id="schedNote"></span></h2>
@@ -109,8 +118,8 @@
   </div>
   <div id="tiles"></div>
   <div id="usbPop" class="pop rolepop" role="dialog" aria-label="What each USB device may ask" hidden></div>
-  <h2 id="chartsH">Last hours</h2>
-  <div class="charts" id="charts"></div>
+  <h2 id="chartsH" data-adv="only">Last hours</h2>
+  <div class="charts" id="charts" data-adv="only"></div>
   <div id="m_endBox" style="display:none">
     <h2>End of the night</h2>
     <p class="mono" id="m_endNow" style="margin:0 0 8px"></p>
@@ -122,7 +131,7 @@
       <span class="note" id="m_endMsg"></span>
     </div>
   </div>
-  <div id="m_box" style="display:none">
+  <div id="m_box" data-adv="state" style="display:none">
     <h2>FMDT detection settings · live</h2>
     <div class="row">
       <button class="btn" id="m_pause" data-op title="Stops FMDT (it ends cleanly, its tracks are written) or starts it again; the acquisition and the raw recording go on">⏸ Stop FMDT</button>
@@ -155,12 +164,13 @@
         <table id="kevents"></table>
       </div>
     </div>
-    <div>
+    <div data-adv="only">
       <h2>Acquisition messages</h2>
       <pre id="msgs">—</pre>
       <div id="summaryBox" style="display:none"><h2>Final summary</h2><pre id="summary"></pre></div>
     </div>
   </div>
+  <div data-adv="only">
   <h2>Files &amp; folders</h2>
   <h3 class="pathsH">This machine <span class="sub">the same for every acquisition</span></h3>
   <table id="pathsFix" class="paths"></table>
@@ -172,11 +182,13 @@
   <p class="note" id="pathsNote"></p>
   <div id="pathsBox"><table id="pathsTbl" class="paths"></table>
   <p class="note" id="paths"></p></div>
+  </div>
 </section>
 
 <!-- ============================== START ============================== -->
 <section class="tab" id="tab-start">
-  <p class="intro">Launch a whole-night acquisition (camera → raw segments in the chosen folder of the nights + real-time FMDT). Pick the folder, the night, the stop time, the camera and the FMDT preset; the pre-flight checks run when you click Start and are shown before you confirm. The night keeps running if this page, the RDP or the SSH link is closed, and if the dashboard itself stops.</p>
+  <p class="intro" data-std>Start a night in four steps: when it stops, its name, the camera, the detection. The machine is checked when you click <b>Start</b>, and you confirm. The night then goes on by itself, even when this page is closed.</p>
+  <p class="intro" data-adv="only">Launch a whole-night acquisition (camera → raw segments in the chosen folder of the nights + real-time FMDT). Pick the folder, the night, the stop time, the camera and the FMDT preset; the pre-flight checks run when you click Start and are shown before you confirm. The night keeps running if this page, the RDP or the SSH link is closed, and if the dashboard itself stops.</p>
   <form id="startForm" onsubmit="return false">
     <div class="fsec"><div class="fsk"><span class="n">1</span>Duration<span class="sub">when the night stops by itself, or a night every evening</span></div>
     <div class="row">
@@ -188,9 +200,9 @@
         <input id="f_schedFirst" type="text" placeholder="YYYY-mm-dd" maxlength="10" autocomplete="off" spellcheck="false"></label>
       <label title="The last evening recorded: its night ends the morning after. Empty: every night until the schedule is cancelled">Last evening (empty: no end)
         <input id="f_schedLast" type="text" placeholder="YYYY-mm-dd" maxlength="10" autocomplete="off" spellcheck="false"></label>
-      <label title="A night starts when the Sun is this far under the horizon in the evening, and ends when it comes back to it in the morning">Night between
+      <label data-adv title="A night starts when the Sun is this far under the horizon in the evening, and ends when it comes back to it in the morning">Night between
         <select id="f_schedTw"><option value="civil">civil twilights (Sun 6° under the horizon)</option><option value="nautical" selected>nautical twilights (Sun 12° under)</option><option value="astronomical">astronomical twilights (Sun 18° under)</option></select></label>
-      <label title="Minutes after the evening twilight and before the morning one: positive, a shorter and darker night; negative, a longer one. From -360 to 360">Margin (min)
+      <label data-adv title="Minutes after the evening twilight and before the morning one: positive, a shorter and darker night; negative, a longer one. From -360 to 360">Margin (min)
         <input id="f_schedMargin" type="number" min="-360" max="360" step="1" value="0" size="5"></label>
       <span class="note" id="f_schedInfo"></span>
     </div>
@@ -207,19 +219,19 @@
     <div class="row">
       <label title="The date of its evening, local time of the site (Machine &gt; Site): a night stays the one of the evening before until 08:00">Night (folder)
         <select name="night" id="f_night"></select></label>
-      <label title="The folder of the camera itself, in place of &lt;folder of the nights&gt;/&lt;night&gt;/&lt;camera&gt;: a try, a folder of its own. A name inside the folder of the nights of the camera (section Camera), never a path: Campaign writes only in the folders chosen in Machine &gt; Disks and folders. One camera only">Custom output folder (optional, replaces the night; a name inside the folder of the nights; one camera)
+      <label data-adv title="The folder of the camera itself, in place of &lt;folder of the nights&gt;/&lt;night&gt;/&lt;camera&gt;: a try, a folder of its own. A name inside the folder of the nights of the camera (section Camera), never a path: Campaign writes only in the folders chosen in Machine &gt; Disks and folders. One camera only">Custom output folder (optional, replaces the night; a name inside the folder of the nights; one camera)
         <input name="out" id="f_out" class="wide" placeholder="(default: folder/night/camera)"></label>
-      <label title="A name of your own for what these nights are part of (Geminids 2026, tests of the new lens...). Optional. Written in night.json, the file at the root of each night, and kept from one start to the next: every night of a schedule carries it">Campaign name (optional)
+      <label data-adv title="A name of your own for what these nights are part of (Geminids 2026, tests of the new lens...). Optional. Written in night.json, the file at the root of each night, and kept from one start to the next: every night of a schedule carries it">Campaign name (optional)
         <input name="campaign" id="f_campaign" size="24" maxlength="80" autocomplete="off" placeholder="(none)"></label>
-      <label title="Every camera stops writing its raw segments when the disk of the night has less free space than this (FMDT goes on): the cameras that write on one disk share its free space. Empty: 20 GB">Keep free on the disk (GB)
+      <label data-adv title="Every camera stops writing its raw segments when the disk of the night has less free space than this (FMDT goes on): the cameras that write on one disk share its free space. Empty: 20 GB">Keep free on the disk (GB)
         <input name="min_free_gb" id="f_minfree" type="number" min="0" max="100000" step="any" size="6" placeholder="20"></label>
     </div>
     </div>
-    <div class="fsec"><div class="fsk"><span class="n">3</span>Keep<span class="sub">what stays on the disk of each night, for every camera of this start; Meteors only needs the detection</span></div>
+    <div class="fsec" data-adv id="f_keepSec"><div class="fsk"><span class="n">3</span>Keep<span class="sub">what stays on the disk of each night, for every camera of this start; Meteors only needs the detection</span></div>
     <div class="row">
       <span title="Full recording: every raw segment of the night stays on the disk. Meteors only: while the night records, each meteor FMDT finds is copied aside with a margin around it, and the images of the raw segments that hold nothing more to keep are REMOVED once they are older than the buffer. For nights that follow one another for weeks on one disk">Keep</span>
       <span class="seg" id="f_keepSeg" role="group" aria-label="Keep"><button type="button" data-keep="full" aria-pressed="true">Full recording</button><button type="button" data-keep="meteors" aria-pressed="false">Meteors only</button></span>
-      <input type="hidden" name="keep" id="f_keep" value="full">
+      <input type="hidden" name="keep" id="f_keep" value="full" data-def="full">
     </div>
     <div class="row" id="f_keepRow" hidden>
       <label title="Seconds of frames kept before and after each meteor, with it. 0 to 60. Empty: 2 s">Margin (s)
@@ -249,11 +261,11 @@
     <div class="row">
       <label title="Where this camera records its night: &lt;this folder&gt;/&lt;night&gt;/&lt;its name&gt;. A choice of each camera (each tab): two cameras may write on two disks. The folders Start may write are chosen in Machine &gt; Disks and folders">Folder of the nights (raw data)
         <select name="folder" id="f_folder"></select></label>
-      <label title="Lossless compression of the raw segments, done by the driver while it records (seg_*.binz instead of seg_*.bin; every frame is given back bit for bit). zstd: the smallest files. lz4: lighter on the processor (small machines). The gain depends on the sky: Measure the compression says it for the camera as it is set. Replay and the live view read both kinds">Compression
+      <label data-adv title="Lossless compression of the raw segments, done by the driver while it records (seg_*.binz instead of seg_*.bin; every frame is given back bit for bit). zstd: the smallest files. lz4: lighter on the processor (small machines). The gain depends on the sky: Measure the compression says it for the camera as it is set. Replay and the live view read both kinds">Compression
         <select name="compress" id="f_cmp"></select></label>
       <span class="note" id="pixInfo"></span>
     </div>
-    <div class="row">
+    <div class="row" id="codecSel" data-adv>
       <label title="What the night is kept in. Raw: the files of the camera driver, every bit. 8-bit: while the night records, each raw file is encoded in a video of the 8 high bits of its pixels, compared with it image by image, then REMOVED. Lossless: these 8 bits come back exactly. High quality: a few gray levels of difference at most, and smaller files. FMDT works on 8 bits too. Chosen again for each start">Codec
         <select name="codec" id="f_codec"></select></label>
       <label id="f_codecSpeedL" hidden title="How much time the encoder takes for each image: ultrafast is the quickest and makes the largest files, fast the slowest and the smallest. A full recording needs a speed that holds the rate of the camera: Measure the encoder says which ones do on this machine">Speed
@@ -264,18 +276,18 @@
       <button class="btn" type="button" id="codecBtn" data-op title="Encodes real frames of this camera at each speed, compares them as during a night, and says how many images per second this machine does. On the preview of the camera when it runs, else on one of about 20 s with the settings of this tab, opened for the measure (after a question). About half a minute, in RAM, with every core: never while a camera records"><ui-icon name="gauge"></ui-icon>Measure the encoder</button>
       <span class="note" id="codecInfo"></span>
     </div>
-    <div class="row" id="recRow">
+    <div class="row" id="recRow" data-adv>
       <label title="The length of one raw segment (seg_*.bin / .binz and its .csv): a new file every so many seconds. Shorter: smaller files, less lost if the machine stops while one is written. Longer: fewer files. Empty: the driver's (120 s)">Segment length (s)
-        <input name="segment_s" id="f_seg" type="number" min="10" max="3600" step="1" size="6" placeholder="120"></label>
+        <input name="segment_s" id="f_seg" data-def="120" type="number" min="10" max="3600" step="1" size="6" placeholder="120"></label>
       <label title="The memory the driver keeps for the frames not yet written: it holds the frames while the disk is slow for a moment. Larger: more seconds held. On a small machine (a Raspberry Pi) keep it well below the memory of the machine. Empty: the driver's own">RAM frame pool (MB)
         <input name="ram_mb" id="f_ram" type="number" min="64" step="1" size="7"></label>
       <span class="note" id="recInfo"></span>
     </div>
-    <div class="row">
+    <div class="row" data-adv="only">
       <button class="btn" type="button" id="cmpBtn" title="Measures what the lossless compression of tools/segz.py gains on the frames of this camera and how fast this machine does it: on its night when it records, else on its preview when it runs, else on a preview of about 20 s with the settings of this tab, opened for the measure (after a question). Nothing is written"><ui-icon name="gauge"></ui-icon>Measure the compression</button>
       <span class="note" id="cmpInfo">what the compression would gain on this camera, measured on its frames</span>
     </div>
-    <div class="row" id="blkRow">
+    <div class="row" id="blkRow" data-adv="state">
       <button class="btn" type="button" id="blkCal" data-op title="Finds the black level of the camera by itself, with the settings of this form: a camera preview of a few seconds with a high level measures where the dark pixels sit, a second one checks the level found (no pixel at 0). In the dark only: at night, or with the cap on. About 30 s, nothing is recorded"><ui-icon name="crosshair"></ui-icon>Calibrate the black level</button>
       <span class="note" id="blackInfo"></span>
     </div>
@@ -284,13 +296,13 @@
     <div class="row">
       <label title="A preset holds every setting of FMDT for a camera and a lens: the shipped ones (presets/fmdt/ of MeteorLink) and those made here. The one used is copied into the night (config/fmdt_preset.json)">FMDT preset
         <select name="fmdt_preset" id="f_preset" class="wide"></select></label>
-      <button class="btn" type="button" id="pe_open" title="See every setting of this preset, change them and save them as a preset of yours"><ui-icon name="sliders-horizontal"></ui-icon>See / edit</button>
+      <button class="btn" type="button" id="pe_open" data-adv="state" title="See every setting of this preset, change them and save them as a preset of yours"><ui-icon name="sliders-horizontal"></ui-icon>See / edit</button>
       <label class="cb" title="The night records without any detection (FMDT can be started later on the recorded frames)"><input type="checkbox" name="fmdt_off" id="f_fmdtOff"> No detection</label>
     </div>
     <p class="note" id="f_noFmdt" hidden>FMDT is not installed on this machine: the nights are recorded without detection
       (install steps <span class="mono">fmdt-src</span> and <span class="mono">fmdt-build</span>).</p>
     <p class="note" id="f_presetNote"></p>
-    <div id="pe_box" class="fmdtbox" style="display:none">
+    <div id="pe_box" class="fmdtbox" data-adv="only" style="display:none">
       <div class="row">
         <label title="The file name: fmdt_ then letters, digits, _ . - (for instance fmdt_sen_acA1920-40um_lens_12_5mm_1_4f: sensor, lens)">Name<input id="pe_name" size="44" class="mono" autocomplete="off"></label>
         <label>Label<input id="pe_label" size="40"></label>
@@ -328,7 +340,7 @@
       <label class="cb" title="The time of the night, kept next to it (time/), whatever the time source (GPS, Internet). The clock: every minute, the source chrony follows and how far the clock of the machine is from it (chrony_&lt;launch&gt;.csv). The GPS, when there is one: its position and its time (gpspipe, gps_&lt;launch&gt;.json). The clock at the start and at the end of the night is kept in every case."><input type="checkbox" name="time_log" id="f_timelog" checked> Time log</label>
       <label class="cb" title="If the machine restarts during the night (power cut, crash), the night runner starts again by itself, in the same folder, until the planned end. Without it a restart stops the night with an error"><input type="checkbox" name="restart_after_reboot" id="f_reboot"> Restart acquisition automatically after reboot</label>
     </div>
-    <details class="adv" id="adv"><summary>Advanced settings <span class="note" id="advNote"></span></summary>
+    <details class="adv" id="adv" data-adv><summary>Advanced settings <span class="note" id="advNote"></span></summary>
     <div class="row">
       <label class="cb" title="Starts even if chrony does not say the clock is synchronized (the times of the frames may be wrong)"><input type="checkbox" name="force" id="f_force"> Start even if the clock is not synchronized</label>
     </div>
@@ -337,6 +349,7 @@
     </div>
     <div class="launch">
     <div id="optIssues"></div>
+    <p class="note" id="advUsed" hidden>Some settings of the Advanced mode are not at their defaults: they are shown above, and used. <button type="button" class="linkbtn" data-level-set="advanced">Show every setting</button></p>
     <div id="modeBar"></div>
     <p class="note" id="modeNote"></p>
     <div class="launchrow">
@@ -345,14 +358,15 @@
     </div>
     </div>
   </form>
-  <p class="note">The night is recorded by the night runner, in its own service: <span class="mono" id="tmuxCmd"></span></p>
+  <p class="note" data-adv="only">The night is recorded by the night runner, in its own service: <span class="mono" id="tmuxCmd"></span></p>
 </section>
 
 <!-- ============================== MACHINE (pre-flight checks, audio, Bluetooth, indexer, configuration) ============================== -->
 <section class="tab" id="tab-pre">
-  <p class="intro">The machine: <b>pre-flight checks</b> to pass before a night (chosen folder of the nights writable with enough free space, clock synchronized on the GPS, GPS fix, camera on USB and free, binaries), the <b>disks and folders</b> where the nights are recorded and read (mounted from here, automatically if you wish), the <b>processor</b> (its speed, and the cores kept for the camera and for FMDT), the <b>site</b> (its position, for the scheduled nights, and its time zone, for the names of the nights), the time source of the clock (<b>Time</b>: GPS, Internet, or the clock set by hand), then the <b>audio output</b>, the <b>Bluetooth</b> speakers and the <b>sounds</b>, the <b>file indexer</b>, the <b>network</b> interfaces (the <b>Wi-Fi</b> in detail under its Details button) and the source of Internet, the <b>remote desktop</b> (read-only), and the <b>configuration</b> of the machine.</p>
+  <p class="intro" data-std>The machine: the <b>checks</b> to pass before a night, the <b>disks and folders</b> where the nights are recorded, the <b>site</b>, the <b>time</b>, the <b>sounds</b> and the <b>network</b>.</p>
+  <p class="intro" data-adv="only">The machine: <b>pre-flight checks</b> to pass before a night (chosen folder of the nights writable with enough free space, clock synchronized on the GPS, GPS fix, camera on USB and free, binaries), the <b>disks and folders</b> where the nights are recorded and read (mounted from here, automatically if you wish), the <b>processor</b> (its speed, and the cores kept for the camera and for FMDT), the <b>site</b> (its position, for the scheduled nights, and its time zone, for the names of the nights), the time source of the clock (<b>Time</b>: GPS, Internet, or the clock set by hand), then the <b>audio output</b>, the <b>Bluetooth</b> speakers and the <b>sounds</b>, the <b>file indexer</b>, the <b>network</b> interfaces (the <b>Wi-Fi</b> in detail under its Details button) and the source of Internet, the <b>remote desktop</b> (read-only), and the <b>configuration</b> of the machine.</p>
   <p class="note obsnote">You are an observer: this tab shows the state of the machine. Its settings are for the operators (log in with the button at the top right).</p>
-  <div class="subnav" role="navigation" aria-label="Sections of this page"><button type="button" class="btn" data-goto="mc-checks"><ui-icon name="shield-check" size="sm"></ui-icon>Pre-flight checks</button><button type="button" class="btn" data-goto="mc-storage"><ui-icon name="hard-drive" size="sm"></ui-icon>Disks and folders</button><button type="button" class="btn" data-goto="mc-cpu"><ui-icon name="cpu" size="sm"></ui-icon>Processor</button><button type="button" class="btn" data-goto="mc-site"><ui-icon name="map-pin" size="sm"></ui-icon>Site</button><button type="button" class="btn" data-goto="mc-clock"><ui-icon name="clock" size="sm"></ui-icon>Time</button><button type="button" class="btn" data-goto="mc-audio"><ui-icon name="speaker" size="sm"></ui-icon>Audio output</button><button type="button" class="btn" data-goto="mc-bt"><ui-icon name="bluetooth" size="sm"></ui-icon>Bluetooth</button><button type="button" class="btn" data-goto="mc-mixer"><ui-icon name="volume-2" size="sm"></ui-icon>Sounds</button><button type="button" class="btn" data-goto="mc-indexer"><ui-icon name="search" size="sm"></ui-icon>File indexer</button><button type="button" class="btn" data-goto="mc-net"><ui-icon name="server" size="sm"></ui-icon>Network</button><button type="button" class="btn" data-goto="mc-rdp"><ui-icon name="monitor" size="sm"></ui-icon>Remote desktop</button><button type="button" class="btn" data-goto="mc-config"><ui-icon name="settings" size="sm"></ui-icon>Configuration</button></div>
+  <div class="subnav" role="navigation" aria-label="Sections of this page"><button type="button" class="btn" data-goto="mc-checks"><ui-icon name="shield-check" size="sm"></ui-icon>Pre-flight checks</button><button type="button" class="btn" data-goto="mc-storage"><ui-icon name="hard-drive" size="sm"></ui-icon>Disks and folders</button><button type="button" class="btn" data-goto="mc-cpu" data-adv="state"><ui-icon name="cpu" size="sm"></ui-icon>Processor</button><button type="button" class="btn" data-goto="mc-site"><ui-icon name="map-pin" size="sm"></ui-icon>Site</button><button type="button" class="btn" data-goto="mc-clock"><ui-icon name="clock" size="sm"></ui-icon>Time</button><button type="button" class="btn" data-goto="mc-audio" data-adv="only"><ui-icon name="speaker" size="sm"></ui-icon>Audio output</button><button type="button" class="btn" data-goto="mc-bt" data-adv="only"><ui-icon name="bluetooth" size="sm"></ui-icon>Bluetooth</button><button type="button" class="btn" data-goto="mc-mixer"><ui-icon name="volume-2" size="sm"></ui-icon>Sounds</button><button type="button" class="btn" data-goto="mc-indexer" data-adv="only"><ui-icon name="search" size="sm"></ui-icon>File indexer</button><button type="button" class="btn" data-goto="mc-net"><ui-icon name="server" size="sm"></ui-icon>Network</button><button type="button" class="btn" data-goto="mc-rdp" data-adv="only"><ui-icon name="monitor" size="sm"></ui-icon>Remote desktop</button><button type="button" class="btn" data-goto="mc-config" data-adv="only"><ui-icon name="settings" size="sm"></ui-icon>Configuration</button></div>
   <div class="msec" id="mc-checks">
   <h2><ui-icon name="shield-check"></ui-icon>Pre-flight checks</h2>
   <div class="row"><button class="btn" id="pfBtn">Refresh</button>
@@ -374,10 +388,10 @@
   <table id="stDisks"><tr><td class="muted">—</td></tr></table>
   <div class="row"><button type="button" class="btn" id="mountBtn" data-op><ui-icon name="hard-drive" size="sm"></ui-icon>Mount the known disks</button>
     <button type="button" class="btn" id="stRefresh"><ui-icon name="refresh-cw" size="sm"></ui-icon>Refresh</button>
-    <button type="button" class="btn" id="stSpeed" data-op title="How fast each disk of the nights reads and writes (Monitor, Disk free) is measured when the disk is mounted. This measures them again: a file of 256 MB written in a folder of the nights of each disk, read again and removed, at most 20 s a disk. Refused while a night records; never in a folder that is read only"><ui-icon name="gauge" size="sm"></ui-icon>Measure the speeds again</button>
+    <button type="button" class="btn" id="stSpeed" data-adv="only" data-op title="How fast each disk of the nights reads and writes (Monitor, Disk free) is measured when the disk is mounted. This measures them again: a file of 256 MB written in a folder of the nights of each disk, read again and removed, at most 20 s a disk. Refused while a night records; never in a folder that is read only"><ui-icon name="gauge" size="sm"></ui-icon>Measure the speeds again</button>
     <span class="note" id="stMsg"></span></div>
   </div>
-  <div class="msec" id="mc-cpu">
+  <div class="msec" id="mc-cpu" data-adv="state">
   <h2><ui-icon name="cpu"></ui-icon>Processor</h2>
   <p class="note"><b>Automatic</b>: the processor slows down when there is little to do, as the system does by itself.
     <b>Performance</b>: it stays at its highest frequency; the machine answers faster, heats more and uses more power
@@ -454,8 +468,9 @@
     <button type="button" class="btn" id="tsSetTyped" data-op title="Click at the moment the watch shows the time typed">Set when the watch shows it</button>
     <span class="note" id="tsTypedNote"></span></div>
   <p class="note" id="tsRtc"></p>
-  <details class="note" id="tsHist" hidden><summary>Last settings</summary><table id="tsHistT"></table></details>
+  <details class="note" id="tsHist" data-adv="only" hidden><summary>Last settings</summary><table id="tsHistT"></table></details>
   </div>
+  <div id="tsMore" data-adv="state">
   <h3>Internet servers</h3>
   <p class="note" id="tsSrvNow"></p>
   <ul id="tsServers"></ul>
@@ -484,7 +499,8 @@
   </details>
   <pre id="chrony">—</pre>
   </div>
-  <div class="msec" id="mc-audio">
+  </div>
+  <div class="msec" id="mc-audio" data-adv="only">
   <h2><ui-icon name="speaker"></ui-icon>Audio output of the machine</h2>
   <p class="note">Sounds played by the machine itself (speaker next to the instrument). With <b>automatic</b>, the first available kind of the order becomes the output; the preferred Bluetooth speaker is reconnected every 30 s when it is off the link (a closed remote desktop session restarts PipeWire and drops it).</p>
   <div class="row" style="align-items:center">
@@ -496,7 +512,7 @@
   </div>
   <table id="mcSinks" style="table-layout:fixed"></table>
   </div>
-  <div class="msec" id="mc-bt">
+  <div class="msec" id="mc-bt" data-adv="only">
   <h2><ui-icon name="bluetooth"></ui-icon>Bluetooth</h2>
   <div class="row">
     <button class="btn" id="mcScan" title="Look for Bluetooth devices for 15 s: put the speaker, the keyboard or the mouse in pairing mode first">🔍 Search devices (15 s)</button>
@@ -519,7 +535,7 @@
   </div>
   <p class="note" id="mixLog"></p>
   </div>
-  <div class="msec" id="mc-indexer">
+  <div class="msec" id="mc-indexer" data-adv="only">
   <h2><ui-icon name="search"></ui-icon>File indexer (GNOME localsearch)</h2>
   <p class="note">Indexes the files of the home folder for the GNOME search. Useless on the machine and costly: up to a full core and a cache of tens of GB on the internal disk. Keep it off during a night.</p>
   <div class="row"><span id="mcIdx">—</span>
@@ -528,22 +544,22 @@
   </div>
   <div class="msec" id="mc-net">
   <h2><ui-icon name="server"></ui-icon>Network</h2>
-  <p class="note">Every network interface of the machine and its role: it <b>serves</b> a network (the Wi-Fi access point, an Ethernet port that gives the addresses, DHCP) and shares Internet with it, or it is a <b>client</b> of a network (a box, a phone shared by USB) that may bring Internet. Read from NetworkManager and <span class="mono">ip</span>, every 10 s. <b>Details</b>, on the line of the Wi-Fi, shows its settings and the devices connected to it. <b>Change…</b> sets the role of an interface; every change is <b>undone by itself after 2 minutes</b> unless it is kept from this page, so a change that cuts the page off comes back on its own. The <b>way back in</b> chosen at the installation is never changed from here.</p>
+  <p class="note" data-adv="only">Every network interface of the machine and its role: it <b>serves</b> a network (the Wi-Fi access point, an Ethernet port that gives the addresses, DHCP) and shares Internet with it, or it is a <b>client</b> of a network (a box, a phone shared by USB) that may bring Internet. Read from NetworkManager and <span class="mono">ip</span>, every 10 s. <b>Details</b>, on the line of the Wi-Fi, shows its settings and the devices connected to it. <b>Change…</b> sets the role of an interface; every change is <b>undone by itself after 2 minutes</b> unless it is kept from this page, so a change that cuts the page off comes back on its own. The <b>way back in</b> chosen at the installation is never changed from here.</p>
   <div class="row"><button class="btn" id="netBtn">Refresh</button></div>
   <div id="netPend" role="status"></div>
   <ul class="netsum" id="netSum"></ul>
   <div class="tbox"><table id="netIf"></table></div>
   <div id="netEdit"></div>
-  <div id="netOrder"></div>
-  <div id="netDev"></div>
+  <div id="netOrder" data-adv="only"></div>
+  <div id="netDev" data-adv="only"></div>
   </div>
-  <div class="msec" id="mc-rdp">
+  <div class="msec" id="mc-rdp" data-adv="only">
   <h2><ui-icon name="monitor"></ui-icon>Remote desktop (RDP)</h2>
   <p class="note">GNOME Remote Desktop serves RDP in two ways: the <b>remote login</b> of the system service (the login screen, no session needs to be open on the machine) and the <b>session sharing</b> of the user (the session already open). Read-only; the credentials are never read: only whether they are set, as <span class="mono">grdctl status</span> reports it.</p>
   <p class="note" id="netRdpSum"></p>
   <div class="tbox"><table id="netRdp" class="chk"></table></div>
   </div>
-  <div class="msec" id="mc-config">
+  <div class="msec" id="mc-config" data-adv="only">
   <h2><ui-icon name="settings"></ui-icon>Machine configuration</h2>
   <p class="note">The settings the installation puts in place, checked read-only. What is not as expected is fixed by a step of the installer of MeteorLink, given as a command to run yourself in a terminal on the machine (it says what it will do, asks before each change, and calls sudo itself when the step needs it); the dashboard never runs it.</p>
   <div class="row"><button class="btn" id="mcChkBtn">Refresh</button></div>
@@ -554,8 +570,9 @@
 <!-- ============================== CAMERA ============================== -->
 <!-- ============================== LOGS ============================== -->
 <section class="tab" id="tab-logs">
-  <p class="intro">Raw log files for troubleshooting: acquisition.log (status every 10 s, errors), the night runner's log (night_runner.log: what it started, FMDT runs, waits), FMDT messages of the current run, the journal of the encoder of the 8-bit videos, the preview log, and the journal of each systemd service of the campaign (the dashboard, the night runners, the schedulers of the nights): click a service of the table.</p>
-  <details class="adv" id="logUnitsBox" open><summary>systemd services <span class="note" id="logUnitsNote"></span></summary>
+  <p class="intro" data-std>What the programs said, line by line: warnings in yellow, errors in red. Useful when an alert is not clear, or to report a problem.</p>
+  <p class="intro" data-adv="only">Raw log files for troubleshooting: acquisition.log (status every 10 s, errors), the night runner's log (night_runner.log: what it started, FMDT runs, waits), FMDT messages of the current run, the journal of the encoder of the 8-bit videos, the preview log, and the journal of each systemd service of the campaign (the dashboard, the night runners, the schedulers of the nights): click a service of the table.</p>
+  <details class="adv" id="logUnitsBox" data-adv="state" open><summary>systemd services <span class="note" id="logUnitsNote"></span></summary>
     <span class="setw" id="logUnitsShowW"><button class="btn" type="button" id="logUnitsShowBtn" title="Which services are listed, by their state">Show ▾</button>
       <div class="pop" id="logUnitsShow" hidden role="group" aria-label="States of the services shown"></div></span>
     <label id="logUnitsSortL">Sort by<select id="logUnitsSort"></select></label>
@@ -569,22 +586,23 @@
       <option value="schedule">scheduler of the nights of this camera (journal of its service)</option>
       <option value="unit">journal of a systemd service (click one in the table above)</option></select></label>
     <label id="logRunL" style="display:none">FMDT run<select id="logRun"></select></label>
-    <label>Lines<input id="logN" type="number" value="2000" size="5"></label>
+    <label data-adv="only">Lines<input id="logN" type="number" value="2000" size="5"></label>
     <button class="btn" id="logBtn">Refresh</button>
-    <label class="cb" title="The FMDT views are refreshed every second, the others at the period chosen in ⚙ > Refresh"><input type="checkbox" id="logAuto" checked> live</label>
+    <label class="cb" data-adv="only" title="The FMDT views are refreshed every second, the others at the period chosen in ⚙ > Refresh"><input type="checkbox" id="logAuto" checked> live</label>
     <label id="logFindL" hidden title="Only the entries that hold all these words, in their message, their program or their lines">Find<input id="logFind" type="search" placeholder="word, program" size="14"></label>
     <label class="cb" id="logBadL" hidden title="Only the warnings and the errors: what the programs say so of, and the lines with a word that tells it (failed, error, timeout…)"><input type="checkbox" id="logBad"> problems only <span class="note" id="logBadN"></span></label>
-    <label class="cb" id="logRawL" hidden title="The text of the log as it is written, for a copy or a report"><input type="checkbox" id="logRaw"> raw text</label>
+    <label class="cb" id="logRawL" data-adv="only" hidden title="The text of the log as it is written, for a copy or a report"><input type="checkbox" id="logRaw"> raw text</label>
     <span class="note onfield" id="logState"></span>
   </div>
-  <p class="note mono" id="logPath"></p>
+  <p class="note mono" id="logPath" data-adv="state"></p>
   <pre id="logOut">—</pre>
   <div id="logList" tabindex="0" role="region" aria-label="The log" hidden></div>
 </section>
 
 <!-- ============================== REPLAY ============================== -->
 <section class="tab" id="tab-replay">
-  <p class="intro" id="r_help"><span class="by-mouse">Watch the running night, replay a recorded one, and label what FMDT found. Pick a <b>source</b>; on the
+  <p class="intro" id="r_help"><span data-std>Watch the running night, or a recorded one: pick a <b>source</b>, play, and go from one meteor to the next with ⏮ ⏭. Click a meteor in the image or in the list, then say what it really is. <span class="by-mouse">The shortcuts of the keyboard: key <b>?</b></span></span>
+    <span data-adv="only"><span class="by-mouse">Watch the running night, replay a recorded one, and label what FMDT found. Pick a <b>source</b>; on the
     timeline, click or drag to move, mouse wheel (unless switched off with “Wheel zoom”) or ↑ ↓ keys to zoom (Shift+↑ ↓ after a click on a row of the list), double-click to see everything. Click a marker (or an object in the
     image) to say what it really is. With no night running, <b>Camera preview</b> shows the camera for focusing and framing.
     Keys: space play, ← → one step (1 frame at ×1, 2 at ×2, 10 at ×10; Shift: 25 steps), ↑ ↓ zoom in / out the timeline (after a click on a row of the list: the row above / below, Shift+↑ ↓ still zooms), n / p next / previous meteor, b back to the first frame, l back to live (recorded night: last frame), h hide the drawings, u next FMDT meteor to review (Shift+u: previous), a add an object, k link FMDT tracks, 1-6 class, q unselect (Esc too, except in full screen), Ctrl+Z / Ctrl+Shift+Z undo / redo the last 10 changes of the ground truth made in this page, d whole timeline (or double-click it).</span>
@@ -593,7 +611,7 @@
     the whole night; the strip under a zoomed timeline moves the part shown. On the <b>image</b>, a tap plays or pauses, a tap on an object selects it
     (to say what it really is), and one finger across goes to the next meteor (to the left) or to the one before (to the right); the button at its
     corner shows it in full screen, with a toolbar that can be hidden. Each block folds with the ▾ of its title. With no night running,
-    <b>Camera preview</b> shows the camera for focusing and framing.</span></p>
+    <b>Camera preview</b> shows the camera for focusing and framing.</span></span></p>
   <div id="r_mount"></div>
   <div id="r_slots" hidden>
     <div id="r_right" style="display:none">
@@ -603,7 +621,7 @@
         <span class="gt-docks" title="Where this panel goes (stored in this browser)"><button class="btn" type="button" data-dock="left" title="left of the preview">◧</button><button class="btn" type="button" data-dock="below" title="under the preview">⬓</button><button class="btn" type="button" data-dock="right" title="right of the preview">◨</button></span>
       </div>
       <div class="cs-body">
-      <p class="note">Used by <b>▶ Start preview</b>: a preview per camera, several at once (choose a camera, start its
+      <p class="note" data-adv="only">Used by <b>▶ Start preview</b>: a preview per camera, several at once (choose a camera, start its
         preview, then another one; the list Camera of the playback bar shows each). <b>Apply &amp; read back</b> writes them into
         the camera (the <span class="mono">configure</span> command of its driver) and shows the values it really took.
         A preview goes to RAM only, nothing is kept, and it stops by itself; starting a night of a camera stops its
@@ -619,13 +637,13 @@
         <div class="row campre" id="c_campre"></div>
         <div id="c_set" class="drvset"></div>
         <div class="row"><button class="btn primary" id="camBtn" data-op>Apply &amp; read back</button>
-          <button class="btn" type="button" id="camReset" data-op title="Puts the settings of this panel that go into the camera back to their defaults (the file of settings, a .pfs, is kept), then applies them; a camera whose driver can do it (a webcam) also gets all its controls back to their factory values first (configure --reset)">↺ Reset</button></div>
-        <div class="row" id="c_saveRow" style="display:none">
+          <button class="btn" type="button" id="camReset" data-adv="only" data-op title="Puts the settings of this panel that go into the camera back to their defaults (the file of settings, a .pfs, is kept), then applies them; a camera whose driver can do it (a webcam) also gets all its controls back to their factory values first (configure --reset)">↺ Reset</button></div>
+        <div class="row" id="c_saveRow" data-adv="only" style="display:none">
           <label title="Applies these settings to the camera, then saves the configuration it took in a file of its driver (a .pfs for a Basler camera), in the configuration folder of this machine. The file is then offered in the list of its setting, in Start and here.">Save the camera configuration as<input id="c_saveName" size="24" placeholder="name (letters, digits, _ . -)"></label>
           <button class="btn" type="button" id="camSave" data-op>Apply &amp; save</button>
         </div>
       </form>
-      <pre id="camOut">—</pre>
+      <pre id="camOut" data-adv="state">—</pre>
       </div>
     </div>
   </div>

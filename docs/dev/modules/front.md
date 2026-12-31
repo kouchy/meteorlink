@@ -67,7 +67,7 @@ viewer ([below](#the-viewer-its-modules-and-the-state-r)).
 
 | Layer | What it holds | May import |
 |---|---|---|
-| `base/` | `core.js` (`$`, `esc`, `api`, page state, notifications, the dialog, disabled buttons, bubbles), `hooks.js`, `theme.js` (`store`, colours and sizes read from the tokens for canvases), `refresh.js` (`every(fn)`, `refreshS()`: the refresh period chosen in ⚙, 5 s in the Catalog), `datetime.js` (a date picker drawn by the page) | `base/` |
+| `base/` | `core.js` (`$`, `esc`, `api`, page state, notifications, the dialog, disabled buttons, bubbles), `hooks.js`, `theme.js` (`store`, colours and sizes read from the tokens for canvases), `level.js` (Standard / Advanced: what a `data-adv` element hides, and when it does not; [below](#standard-and-advanced)), `refresh.js` (`every(fn)`, `refreshS()`: the refresh period chosen in ⚙, 5 s in the Catalog), `datetime.js` (a date picker drawn by the page) | `base/` |
 | `replay/` | the viewer of a recorded night: `source.js` (state `R`), `load.js`, `merge.js` (the detections of a night followed: what changed is merged into the list held), `list.js`, `draw.js`, `overlays.js`, `navigate.js`, `groundtruth.js`, `panels.js`, `markup.js` (the HTML of the viewer, one copy for both pages), `video.js` | `base/`, `replay/` |
 | the rest | drives the campaign: `shell.js` (tabs), `roles.js`, `monitor/` (`status.js`, `end.js`), `start/` (`form.js`, `tabs.js`: a tab per camera, `drivers.js`: the settings a driver declares, `camera.js`, `codec.js`: the 8-bit videos and the measure of the encoder, `kind.js`, `presets.js`, `options.js`), `machine.js`, `cpu.js` (the processor and the cores of the acquisitions), `phone.js` (under 700 px: tables as cards, explanations on a long press, the gestures of the timeline; its rules are `ui/phone.css`), `storage.js` (disks and folders), `timesource.js`, `logs.js` and `logfmt.js` (the logs laid out), `sounds.js`, `availability.js`, `header.js`, `preview.js`, `clip.js`, `proposal.js`, `video.js` | everything |
 | `vendor/` | third-party code, as published: `fzstd.js` and `zstd.wasm`, the two zstd decoders of the frames ([Technical choices](../choices.md)); loaded by `replay/overlays.js` only when a frame comes packed with zstd | nothing |
@@ -90,6 +90,21 @@ export const up = {
 Campaign gives its hooks in `main.js`; the Catalog gives the ones it needs (`imageOver`, `timelineOver`, `gtApi`,
 `gtExport`, `headers`, `infoQuery`) in `catalog/viewer.js`. A hook nobody gives stays a no-op, which is why
 `replay/` runs without the campaign.
+
+## Standard and Advanced
+
+`<html data-level>` says how much of Campaign is shown (`base/level.js`; the Catalog sets none and shows everything). An
+element that a beginner does not need is marked in its markup:
+
+| Mark | In Standard |
+|---|---|
+| `data-adv` | hidden, unless one of its fields is not at its default (`levelMark()` then puts `data-changed`). The default is `data-def`, else what the markup says |
+| `data-adv="state"` | hidden, unless the code that draws it puts `data-changed`: a black level that is not calibrated, FMDT to be started again |
+| `data-adv="only"` | hidden |
+| `data-std` | the other way round: a shorter text, shown in Standard only |
+
+A new setting takes `data-adv` when a first night does without it. **What warns is never hidden**: a tile gets
+`data-changed` with its level. Code that draws differently asks `std()`, and draws again at the event `ui-level`.
 
 ## What the Catalog shares
 

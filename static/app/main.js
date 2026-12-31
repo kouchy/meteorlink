@@ -12,6 +12,7 @@
 // ---- base ----
 import {up} from './base/hooks.js';
 import './base/theme.js';
+import {init as level} from './base/level.js';
 import {init as core} from './base/core.js';
 import {init as refresh} from './base/refresh.js';
 import {formData, init as datetime} from './base/datetime.js';
@@ -103,6 +104,7 @@ proposal();
 videoButton();
 phone();
 schedule();
+level();   // last: it looks at what the fields hold
 
 // For the console of the browser and the regression bench (dev/regress): the state of the viewer, the values of a form.
 window.__meteorlink = {R, formData};

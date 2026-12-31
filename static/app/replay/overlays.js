@@ -1,4 +1,5 @@
 import {$, ask, esc, fmtDur, NET, notify, OV, placePop, setNet, sleep} from '../base/core.js';
+import {levelMark, std} from '../base/level.js';
 import {FKC, GTC, PAL, store} from '../base/theme.js';
 import {rDrawImage, rDrawTimeline} from './draw.js';
 import {gtEntries, gtMoved, gtName, gtOf, rActions} from './groundtruth.js';
@@ -79,6 +80,7 @@ export function ovRows() {
     return (sel ? '<span class="rule"></span>' : '') +
       `<span class="dot${sel ? ' ring' : ''}" style="--c:${col()}"></span><span title="${sel ? 'the object selected for labelling, whatever its type: never hidden (5 % at least); not changed by the global slider' : ''}">${esc(lbl)}</span>` +
       `<input type="range" min="0" max="100" step="5" value="${v}" data-ovt="${esc(k)}"><span class="v" data-ovv="${esc(k)}">${v} %</span>`; }).join('');
+  $('#r_ovTypes').toggleAttribute('data-changed', Object.keys(OVTV).length > 0);
   $('#r_ovRows').querySelectorAll('[data-ovt]').forEach(r => r.addEventListener('input', () => {
     const k = r.dataset.ovt;
     if (k === 'selected' && +r.value < 5) r.value = 5;   // same scale as the other sliders, but never under 5 %
@@ -306,6 +308,7 @@ function rFailed(f) {   // a frame that did not come: said, and the playback sto
     if ($('#r_note')) $('#r_note').hidden = true;
     rDrawImage(); rDrawTimeline();
     $('#r_info').classList.remove('err');
+    $('#r_info').setAttribute('data-changed', '');   // (Standard shows it: why there is no image)
     $('#r_info').textContent = `global ${f.g + 1}/${R.info.total} · not kept: only the frames around the meteors of this night were (frames ${a + 1} to ${b + 1} are not on the disk)`;
     return rPause();
   }
@@ -332,6 +335,7 @@ function rShow(f) {   // a frame that came: drawn, with its facts
   const here = [...rDetected(), ...rExpected()].filter(t => R.g >= t.gbeg && R.g <= t.gend).map(t => { const e = gtOf(t); return e ? `${e.class} ${gtName(e)} (FMDT ${t.type} #${t.tid})` : `${t.type} #${t.tid}`; })
     .concat(gtEntries().filter(e => R.g >= e.gbeg && R.g <= e.gend).map(e => 'truth: ' + e.class));
   $('#r_info').classList.remove('err');
+  $('#r_info').removeAttribute('data-changed');
   $('#r_info').textContent = `${utcStr(meta.utc)} · ${meta.video || (meta.event ? meta.event + ' (event)' : meta.segment)}${meta.encoded ? ` · 8 bits (${meta.encoded})` : meta.fmt ? ' · ' + meta.fmt : ''} · frame ${meta.frame + 1}/${meta.frames} · global ${meta.g + 1}/${I.total}` +
     (I.live ? (R.follow ? ' · LIVE' : ` · ${fmtDur(rSecs(meta.g, I.total - 1))} behind live`) : '') +
     ` · levels ${meta.black}-${meta.white}` + (here.length ? ' · ' + here.join(', ') : '') +
@@ -353,7 +357,7 @@ export async function rLive() {
   rShow(f);
 }
 export async function rFetch(g) {
-  const I = R.info; if (!I || !I.total) { $('#r_info').classList.remove('err'); $('#r_info').textContent = 'no frame yet'; return; }
+  const I = R.info; if (!I || !I.total) { $('#r_info').classList.remove('err'); $('#r_info').setAttribute('data-changed', ''); $('#r_info').textContent = 'no frame yet'; return; }
   const live = g < 0;
   if (!live) g = Math.max(0, Math.min(I.total - 1, Math.round(g)));
   const id = ++R.req; R.loading = true;
@@ -421,7 +425,7 @@ async function rPlayLoop() {
 const PER = {mode: '', live: '1', play: 'native'};
 const perMode = () => (R.src && R.src.kind === 'preview') || (R.info && R.info.live && R.follow && !R.playing) ? 'live' : 'play';
 export function rPeriod() {   // ms between two images, for what is going on now (the select shows that choice)
-  const m = perMode(); if (m !== PER.mode) { PER.mode = m; $('#r_period').value = PER[m]; }
+  const m = perMode(); if (m !== PER.mode) { PER.mode = m; $('#r_period').value = PER[m]; $('#r_period').dataset.def = m === 'live' ? '1' : 'native'; levelMark($('#r_periodL')); }
   rPeriodNames();
   const v = $('#r_period').value, fps = rFps();
   return 1000 * Math.max(0.005, v === 'native' ? 1 / fps : v === 'half' ? 2 / fps : parseFloat(v) || 1);
@@ -644,6 +648,11 @@ export function init() {
   if (cp.selectedOptions[0] && cp.selectedOptions[0].disabled) cp.value = cp.querySelector('option[value=deflate]').disabled ? '' : 'deflate';
   cp.addEventListener('change', () => { store('r_pack', cp.value); });
   // another speed while playing: it goes on from the frame shown (the clock of the playback starts again there)
+  const speeds = () => {   // Standard: three of them
+    const s = $('#r_speed');
+    [...s.options].forEach(o => { o.hidden = o.disabled = std() && !o.selected && !['0.5', '1', '2'].includes(o.value); });   // (the one in use stays)
+  };
+  speeds(); document.addEventListener('ui-level', speeds);
   $('#r_speed').addEventListener('change', () => { if (R.playing) { R.t0 = performance.now(); R.g0 = R.g; } });
   $('#r_live').onclick = () => { rPause(); R.follow = true; $('#r_live').className = 'btn danger';
     // (the part shown goes to the end of the night with the zoom it has)

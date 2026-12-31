@@ -8,6 +8,10 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **A Standard mode, for a first night, and an Advanced one, with everything** (⚙, Mode). The page now opens in
+  Standard: fewer tiles in Monitor, fewer fields in Start, a simpler Viewer, three logs, six sections in Machine. It hides
+  and changes nothing: a night is recorded the same way, what warns is always shown, and so is a setting that is not at its
+  default. **Who used the page before finds everything again with Advanced**, asked once at the top of the page.
 - **Logs: the journals and the logs are laid out, a line per entry**: the time, the program in its colour, the
   message with its paths, values and numbers marked; warnings in yellow, errors in red. **Find** and **problems only**
   leave out the rest, a line repeated is counted, the trace of an error of Python folds into one entry. **raw text**

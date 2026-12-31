@@ -10,7 +10,8 @@ No **Start** tab? Only operators see it: click *observer* in the header and log 
 
 ## The six sections
 
-The form numbers its sections itself.
+The form numbers its sections itself. In the [Standard mode](index.md#standard-and-advanced) it has five of them, with fewer
+fields: **Keep** is not there, and the others move up by one.
 
 | Section | What you choose |
 |---|---|

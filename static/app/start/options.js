@@ -1,4 +1,5 @@
 import {$, DEF, esc, setDis} from '../base/core.js';
+import {levelMark} from '../base/level.js';
 import {formData} from '../base/datetime.js';
 import {nightBase, outPath, tabFolder, updActions} from '../availability.js';
 import {updUntil} from './form.js';
@@ -57,6 +58,7 @@ export function setKeep(mode) {
   // Meteors only: every camera of this start detects (the tab shown: its box, in updDetection; the others: what they hold)
   if (keepMeteors()) TABS.list.forEach(t => { if ((driverOf(t.camera) || {}).fmdt !== false) t.fmdt_off = false; });
   updDetection(); updKeep();
+  levelMark($('#f_keepSec'));
 }
 export function updKeep() {
   const none = noFmdt();   // without FMDT nothing finds the meteors: Meteors only cannot be chosen, and is left if it was

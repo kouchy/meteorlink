@@ -1,4 +1,5 @@
 import {$, api, DEF, esc, num} from '../base/core.js';
+import {levelMark} from '../base/level.js';
 import {updActions} from '../availability.js';
 import {withPreview} from './camera.js';
 import {camOf, pixOf, rateOf, setValues, shapeOf} from './drivers.js';
@@ -78,7 +79,7 @@ export function updCodec() {
 export function codecRaw() {   // back to the raw files, in every tab: chosen again for each start
   TABS.list.forEach(t => { t.codec = 'raw'; });
   $('#f_codec').value = 'raw';
-  updCodec();
+  updCodec(); levelMark($('#codecSel'));
 }
 export const codecAny = () => (TABS.list.length ? TABS.list.map((t, i) => i === TABS.cur ? readDom() : t) : [readDom()]).some(codecOn);
 

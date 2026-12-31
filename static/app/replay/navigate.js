@@ -80,7 +80,7 @@ function rJumpMeteor(dir) {   // goes to the next / previous meteor and selects 
 }
 // wheel zoom of the timeline: can be switched off (a trackpad or a touchy wheel zooms it while scrolling the page)
 const rWheelOn = () => store('r_wheel') !== '0';
-function rWheelShow() { const b = $('#r_wheel'), on = rWheelOn(); b.textContent = 'Wheel zoom: ' + (on ? 'on' : 'off'); b.classList.toggle('primary', on); }   // a switch, not an alarm: lit when on, quiet when off
+function rWheelShow() { const b = $('#r_wheel'), on = rWheelOn(); b.toggleAttribute('data-changed', !on); b.textContent = 'Wheel zoom: ' + (on ? 'on' : 'off'); b.classList.toggle('primary', on); }   // a switch, not an alarm: lit when on, quiet when off
 function rZoomAll() { R.v0 = 0; R.v1 = Math.max(1, rTotal()); rDrawTimeline(); }   // the whole timeline (double-click, d)
 // ↑ / ↓ with an object selected in the list: the row above / below in the list, as it is sorted and filtered (same as a click on it).
 // false when the object was not picked in the list: the keys zoom the timeline then

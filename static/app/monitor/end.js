@@ -45,6 +45,7 @@ export function renderLive(s) {   // Monitor: change the 4 FMDT settings of the 
     $('#m_opts').value = f.params.opts || ''; mCheckOpts();
   }
   const pz = !!f.paused, gone = n.fmdt_state === 'given_up', pb = $('#m_pause');
+  $('#m_box').toggleAttribute('data-changed', pz || gone);   // (Standard, base/level.js: shown when FMDT is to be started again)
   pb.textContent = gone ? '↻ Try FMDT again' : pz ? '▶ Start FMDT' : '⏸ Stop FMDT'; pb.className = 'btn ' + (pz || gone ? 'primary' : 'danger');
   $('#m_pauseMsg').textContent = gone ? 'FMDT was given up (it ended too fast, 5 times in a row): no detection, the raw recording goes on. ' + (n.fmdt_error || '')
     : pz ? 'FMDT is stopped: no detection, the raw recording goes on (the frames can be analyzed later).'

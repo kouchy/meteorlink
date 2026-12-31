@@ -26,11 +26,11 @@ const HTML = `
       <div id="r_imgPop" class="pop" hidden style="right:auto; left:0; min-width:17rem">
         <div class="setgrp">
           <span class="t">Image display <span class="muted" style="text-transform:none; letter-spacing:0; font-weight:400">· the data are not changed</span></span>
-          <div class="setrow" title="Resolution sent to this page: 1 = every pixel, 2 = half (faster)"><span class="l">Resolution 1/</span><select id="r_scale"><option>1</option><option selected>2</option><option>4</option></select></div>
+          <div class="setrow" data-adv title="Resolution sent to this page: 1 = every pixel, 2 = half (faster)"><span class="l">Resolution 1/</span><select id="r_scale"><option>1</option><option selected>2</option><option>4</option></select></div>
           <div class="setrow" title="Digital gain, for display only"><span class="l">Gain</span><select id="r_gain"><option value="0">×1</option><option value="1">×2</option><option value="2">×4</option><option value="3">×8</option><option value="4">×16</option></select></div>
-          <div class="setrow" title="Display curve"><span class="l">Curve</span><select id="r_stretch"><option>linear</option><option>sqrt</option><option>log</option></select></div>
+          <div class="setrow" data-adv title="Display curve"><span class="l">Curve</span><select id="r_stretch"><option>linear</option><option>sqrt</option><option>log</option></select></div>
           <label class="cb setrow" title="Levels adjusted to each image"><span class="l">Auto levels</span><input type="checkbox" id="r_auto" checked></label>
-          <div class="setrow" title="How the server sends the image. none: a PNG. deflate: a compact form this page unpacks, the same image, about 1.5 times fewer bytes on the network (faster on Wi-Fi). zstd: the same compact form, 10 to 25 % smaller again, and quicker to make on the machine, decoded by this page in JavaScript (js) or WebAssembly (wasm, faster); the size and time of each image are shown under it"><span class="l">Transfer compress</span><select id="r_pack"><option value="">none</option><option value="deflate">deflate</option><option value="zstd">zstd (js)</option><option value="zstd-wasm">zstd (wasm)</option></select></div>
+          <div class="setrow" data-adv="only" title="How the server sends the image. none: a PNG. deflate: a compact form this page unpacks, the same image, about 1.5 times fewer bytes on the network (faster on Wi-Fi). zstd: the same compact form, 10 to 25 % smaller again, and quicker to make on the machine, decoded by this page in JavaScript (js) or WebAssembly (wasm, faster); the size and time of each image are shown under it"><span class="l">Transfer compress</span><select id="r_pack"><option value="">none</option><option value="deflate">deflate</option><option value="zstd">zstd (js)</option><option value="zstd-wasm">zstd (wasm)</option></select></div>
         </div>
       </div>
     </span>
@@ -47,27 +47,27 @@ const HTML = `
         <div id="r_drawPop" class="pop movable" hidden style="right:auto; left:0">
           <div class="pophead" id="r_drawHead" title="Drag to move this panel anywhere; its bottom-right corner resizes it">
             <span class="gt-grip">⠿</span><b>Drawn over the image</b>
-            <button class="btn" type="button" id="r_drawReset" title="Back under the Draw button, at its normal size">⟲</button>
+            <button class="btn" type="button" id="r_drawReset" data-adv="only" title="Back under the Draw button, at its normal size">⟲</button>
           </div>
           <div class="setgrp">
             <span class="t">Shown</span>
             <div class="chkgrid">
               <label class="cb" title="What was detected during the night (FMDT; for a recording of RMS, its meteors)"><input type="checkbox" id="r_tracks" checked> <span id="r_tracksName">FMDT tracks</span></label>
               <label class="cb" title="Your ground truth labels"><input type="checkbox" id="r_ovgt" checked> Ground truth</label>
-              <label class="cb" title="Names next to the objects"><input type="checkbox" id="r_ovtxt" checked> Names</label>
-              <label class="cb" title="Also the other tracks of FMDT: stars, noise (planes, satellites... are among them until labelled) — timeline lane and image"><input type="checkbox" id="r_stars"> Stars &amp; noise</label>
-              <label class="cb" style="grid-column: 1 / -1" title="Timeline only: the detections and labels of class “false positive” are not drawn, to see the real objects better, and ⏮ ⏭ (p, n) skip them. The one selected stays visible; the image and the list of objects still show them all"><input type="checkbox" id="r_hidefp"> Hide false positives <span class="muted">(timeline)</span></label>
+              <label class="cb" data-adv title="Names next to the objects"><input type="checkbox" id="r_ovtxt" checked> Names</label>
+              <label class="cb" data-adv title="Also the other tracks of FMDT: stars, noise (planes, satellites... are among them until labelled) — timeline lane and image"><input type="checkbox" id="r_stars"> Stars &amp; noise</label>
+              <label class="cb" data-adv style="grid-column: 1 / -1" title="Timeline only: the detections and labels of class “false positive” are not drawn, to see the real objects better, and ⏮ ⏭ (p, n) skip them. The one selected stays visible; the image and the list of objects still show them all"><input type="checkbox" id="r_hidefp"> Hide false positives <span class="muted">(timeline)</span></label>
             </div>
           </div>
-          <div class="setgrp">
-            <span class="t">Style</span>
-            <div class="setrow" title="Line on the object, or a box around it that does not cover it"><span class="l">Marker</span><select id="r_ovstyle"><option value="line">line</option><option value="box">box</option></select></div>
-            <div class="setrow" title="Size of the names written next to the objects, in pixels of the screen: the same whatever the resolution of the image (16 by default)"><span class="l">Text size</span>
+          <div class="setgrp" id="r_ovStyleG">
+            <span class="t" data-adv="only">Style</span>
+            <div class="setrow" data-adv title="Line on the object, or a box around it that does not cover it"><span class="l">Marker</span><select id="r_ovstyle"><option value="line">line</option><option value="box">box</option></select></div>
+            <div class="setrow" data-adv title="Size of the names written next to the objects, in pixels of the screen: the same whatever the resolution of the image (16 by default)"><span class="l">Text size</span>
               <input type="range" id="r_ovtxtsz" min="8" max="40" step="1" value="16"><span id="r_ovtxtszV" class="v"></span></div>
-            <div class="setrow" title="How visible the drawings are: lower it to see the object through them (5 % at least: a type is hidden with its own slider, at 0 %). Moving it sets every type of object to this value"><span class="l">Global opacity</span>
+            <div class="setrow" data-adv title="How visible the drawings are: lower it to see the object through them (5 % at least: a type is hidden with its own slider, at 0 %). Moving it sets every type of object to this value"><span class="l">Global opacity</span>
               <input type="range" id="r_ovalpha" min="0" max="100" step="5" value="45"><span id="r_ovalphaV" class="v"></span></div>
           </div>
-          <div class="setgrp">
+          <div class="setgrp" id="r_ovTypes" data-adv="state">
             <span class="t">Opacity by type of object <span class="muted" style="text-transform:none; letter-spacing:0; font-weight:400">· 0 % hides a type</span></span>
             <div id="r_ovRows"></div>
             <button class="btn" type="button" id="r_ovSame" title="Every type back to the value of the global opacity slider" style="align-self:flex-start; height:var(--ctl-h-sm); font-size:var(--fs-sm)">All at the global level</button>
@@ -91,10 +91,10 @@ const HTML = `
   <div id="r_transport">
   <div class="transport">
     <span class="tside">
-      <span class="gt-grip" id="r_tpGrip" title="Drag the playback bar above the image (at the right of the toolbar, compact) or back under it">⠿</span>
+      <span class="gt-grip" id="r_tpGrip" data-adv="only" title="Drag the playback bar above the image (at the right of the toolbar, compact) or back under it">⠿</span>
       <button class="btn" id="r_live" title="follow the newest frame of the running night (l)" style="display:none">● Live</button>
-      <label id="r_periodL" style="display:none" title="How often a new image is shown. Live (a running night followed, a camera preview): the newest frame, that often. Playback of a night: one frame every that long, at the Speed chosen (the frames in between are skipped). native: as often as the camera made images (its frame rate), nothing faster exists; half native: one image out of two. The two choices are remembered apart: live starts at 1 s (faster = more CPU on the machine that records, one image made per refresh, and more network traffic), the playback at native. The number beside is what this page really shows, in images per second: when what is asked is not held it becomes a warning, and a slower refresh, a smaller Resolution or a Transfer compress (Image ▾) is the answer; a click on it tells where the time goes.">refresh<select id="r_period"><option value="native" title="every frame of the camera: use Image ▾ Resolution 1/2 or 1/4 and a Transfer compress, at 1/1 an image may take longer than that to come">native</option><option value="half" title="one frame of the camera out of two">half native</option><option value="0.04">1/25 s</option><option value="0.0625">1/16 s</option><option value="0.125">⅛ s</option><option value="0.25">¼ s</option><option value="0.5">½ s</option><option value="1" selected>1 s</option><option value="2">2 s</option><option value="5">5 s</option></select></label>
-      <button type="button" id="r_fps" class="btn rfps" aria-haspopup="true" aria-expanded="false" hidden></button>
+      <label id="r_periodL" data-adv style="display:none" title="How often a new image is shown. Live (a running night followed, a camera preview): the newest frame, that often. Playback of a night: one frame every that long, at the Speed chosen (the frames in between are skipped). native: as often as the camera made images (its frame rate), nothing faster exists; half native: one image out of two. The two choices are remembered apart: live starts at 1 s (faster = more CPU on the machine that records, one image made per refresh, and more network traffic), the playback at native. The number beside is what this page really shows, in images per second: when what is asked is not held it becomes a warning, and a slower refresh, a smaller Resolution or a Transfer compress (Image ▾) is the answer; a click on it tells where the time goes.">refresh<select id="r_period"><option value="native" title="every frame of the camera: use Image ▾ Resolution 1/2 or 1/4 and a Transfer compress, at 1/1 an image may take longer than that to come">native</option><option value="half" title="one frame of the camera out of two">half native</option><option value="0.04">1/25 s</option><option value="0.0625">1/16 s</option><option value="0.125">⅛ s</option><option value="0.25">¼ s</option><option value="0.5">½ s</option><option value="1" selected>1 s</option><option value="2">2 s</option><option value="5">5 s</option></select></label>
+      <button type="button" id="r_fps" data-adv="only" class="btn rfps" aria-haspopup="true" aria-expanded="false" hidden></button>
       <div id="r_fpsPop" class="pop rfpspop" role="status" hidden></div>
     </span>
     <span class="tgrp" id="r_pvgrp" role="group" aria-label="Camera preview" style="display:none">
@@ -126,9 +126,9 @@ const HTML = `
   <div class="tl-head">
     <button class="btn foldbtn" type="button" data-fold="tb" aria-expanded="true" title="Fold the timeline to one line, or unfold it">▾</button>
     <b>Timeline</b>
-    <button class="btn" type="button" data-fold="tl" aria-pressed="false" title="A lower timeline: more room for the rest (again: as high as before)">↕ Low</button>
-    <button class="btn" type="button" id="tl_det" aria-pressed="true" title="Show or hide the details under the timeline: its legend, and the line that says which frame is shown (time, segment, frame, levels...)">Details</button>
-    <button class="btn" type="button" id="r_wheel" title="Zoom of the timeline with the mouse wheel: on / off (off: the wheel scrolls the page as usual; the ↑ ↓ keys still zoom, with Shift after a click on a row of the list)">Wheel zoom: on</button>
+    <button class="btn" type="button" data-adv="state" data-fold="tl" aria-pressed="false" title="A lower timeline: more room for the rest (again: as high as before)">↕ Low</button>
+    <button class="btn" type="button" data-adv="only" id="tl_det" aria-pressed="true" title="Show or hide the details under the timeline: its legend, and the line that says which frame is shown (time, segment, frame, levels...)">Details</button>
+    <button class="btn" type="button" data-adv="state" id="r_wheel" title="Zoom of the timeline with the mouse wheel: on / off (off: the wheel scrolls the page as usual; the ↑ ↓ keys still zoom, with Shift after a click on a row of the list)">Wheel zoom: on</button>
   </div>
   <canvas id="r_tl" style="width:100%; height:84px; display:block; margin-top:6px; cursor:pointer; border:1px solid var(--line); border-radius:4px"></canvas>
   <canvas id="r_map" hidden title="The whole night, with the part the timeline shows: drag it to move along the night, or click where to go"></canvas>
@@ -145,7 +145,7 @@ const HTML = `
     <span><span style="display:inline-block;width:2px;height:12px;background:var(--tl-playhead);vertical-align:middle"></span> current frame</span>
     <span class="lg-live"><span style="display:inline-block;width:2px;height:12px;background:var(--tl-live);vertical-align:middle"></span> newest frame (running night)</span>
   </div>
-  <p class="note mono" id="r_info">—</p>
+  <p class="note mono" id="r_info" data-adv="state">—</p>
   </div>
   <div id="gt_dockB">
   <div id="gt_bar" style="display:none; border:1px solid var(--line); border-radius:6px; padding:8px 10px; margin-bottom:10px">
@@ -157,13 +157,13 @@ const HTML = `
       <button class="btn" id="gt_add" data-op title="Add an object FMDT did not detect, starting at the current frame (a)">＋ Add object here</button>
       <button class="btn" id="gt_undo" data-op title="Undo the last change of the ground truth (Ctrl+Z: the last 10 changes made in this page)" aria-label="Undo"><ui-icon name="undo-2"></ui-icon></button>
       <button class="btn" id="gt_redo" data-op title="Redo the change just undone (Ctrl+Shift+Z)" aria-label="Redo"><ui-icon name="redo-2"></ui-icon></button>
-      <button class="btn" id="gt_export" title="Download the ground truth as an fmdt-check / fmdt-visu --gt-path file">⤓ fmdt-check file</button>
+      <button class="btn" id="gt_export" data-adv="only" title="Download the ground truth as an fmdt-check / fmdt-visu --gt-path file">⤓ fmdt-check file</button>
     </div>
     <div class="gt-body">
     <div id="gt_review"></div>
     <div id="gt_edit"></div>
     <div class="note" id="gt_hint"></div>
-    <details class="gtmore"><summary>Files</summary><div class="note mono" id="gt_file"></div></details>
+    <details class="gtmore" data-adv="only"><summary>Files</summary><div class="note mono" id="gt_file"></div></details>
     </div>
   </div>
   </div>
@@ -177,9 +177,9 @@ const HTML = `
           <b>Objects list</b>
           <span class="setw"><button class="btn" type="button" id="ol_showBtn" title="Which kinds of objects are listed">Show ▾</button>
             <div id="ol_showPop" class="pop" hidden style="right:auto; left:0"><b>Objects listed</b><div id="r_filt" class="filt"></div></div></span>
-          <span class="setw"><button class="btn" type="button" id="ol_colsBtn" title="Which columns are shown (one choice for the panel under the timeline, another one for the panel at a side)">Columns ▾</button>
+          <span class="setw" data-adv="only"><button class="btn" type="button" id="ol_colsBtn" title="Which columns are shown (one choice for the panel under the timeline, another one for the panel at a side)">Columns ▾</button>
             <div id="ol_colsPop" class="pop" hidden style="right:auto; left:0"></div></span>
-          <span class="setw"><button class="btn" type="button" id="ol_statsBtn" title="Precision, recall, tracking rate, number of objects of each kind">Stats ▾</button>
+          <span class="setw" data-adv="only"><button class="btn" type="button" id="ol_statsBtn" title="Precision, recall, tracking rate, number of objects of each kind">Stats ▾</button>
             <div id="ol_statsPop" class="pop" hidden style="right:auto; left:0; white-space:normal; max-width:min(640px, 90vw)"><div id="r_sum" class="sumbox"></div></div></span>
           <span class="gt-docks" title="Where this panel goes (stored in this browser)"><button class="btn" type="button" data-dock="left" title="left of the preview">◧</button><button class="btn" type="button" data-dock="below" title="under the timeline">⬓</button><button class="btn" type="button" data-dock="right" title="right of the preview">◨</button></span>
         </div>

@@ -1,5 +1,6 @@
 import {$, api, ask, busy, DEF, esc, fmtDur, notify, setDEF} from '../base/core.js';
 import {dtAttach, dtVal, formData} from '../base/datetime.js';
+import {levelMark, std} from '../base/level.js';
 import {store} from '../base/theme.js';
 import {camBusy, fillFolders, nightBase, outPath, tabFolder, updActions} from '../availability.js';
 import {tzLabel} from '../header.js';
@@ -72,6 +73,7 @@ export function camChanged() {   // another camera in Start: its driver's settin
   $('#f_camDesc').innerHTML = !c ? '' : esc(d ? d.description : '') + (c.simulated ? ' <span class="lvl warn">SIMULATED: not an observation.</span>' : '') +
     (c.port ? ` · ${esc(c.port)}` : '') + (c.note ? ` · ${esc(c.note)}` : '');
   fillCodecs(); presetFill(key); updPix(); updBlack(); updCmp(); updMode();
+  levelMark($('#tab-start'));
 }
 export function untilErr() {   // why the stop time, or the duration typed in its place, cannot be used ('' when it can)
   if (durTyped()) return durMin() ? '' : 'the duration must be a positive number of minutes';
@@ -136,10 +138,17 @@ function camBlock(x, fd, checks, many) {
   const pre = fpGet(x.fmdt_preset), rate = rateNow(), eff = setEffective(key, values);
   const bad = checks.filter(c => c.level === 'error'), warn = checks.filter(c => c.level === 'warn');
   const row = (k, v) => `<tr><td>${k}</td><td class="mono">${esc(v)}</td></tr>`;
+  const fmdt = x.fmdt_off || d.fmdt === false || DEF.fmdt_built === false ? 'OFF: no detection during the night' : pre ? `${pre.label || pre.name}${std() ? '' : ` (${pre.name})`}` : 'no preset chosen';
+  // Standard: what is not at its default is named, that of the cameras of the other tabs too
+  const more = [...Object.entries(values).filter(([k, v]) => String(((d.settings || []).find(s => s.name === k) || {}).default) !== String(v)).map(([k, v]) => `${k}=${v}`), x.compress && x.compress !== $('#f_cmp').dataset.def ? `compression ${x.compress}` : '',
+    codecOn(x) ? `codec: ${codecText(x)}` : '',
+    x.segment_s && String(x.segment_s) !== '120' ? `segments of ${x.segment_s} s` : '', x.ram_mb ? `RAM pool ${x.ram_mb} MB` : ''].filter(Boolean);
+  const changed = more.length ? row('Settings', more.join(' · ')) : '';
   const html = (many ? `<h4 class="camhead">${real ? '⚠ REAL CAMERA' : 'SIMULATED'} · ${esc(cam.name || cam.model || key)}</h4>` : '') +
     (bad.length ? `<p class="lvl error">${bad.length} check${bad.length > 1 ? 's' : ''} of this camera FAILED:</p><table class="pft">${pfRows(bad)}</table>` : '') +
     (warn.length ? `<p class="lvl warn">${warn.length} warning${warn.length > 1 ? 's' : ''} for this camera:</p><table class="pft">${pfRows(warn)}</table>` : '') +
     (real && blackUncalibrated(key, values) ? `<p class="lvl warn">Black level: ${esc(blackUncalibrated(key, values))}. A level too low cuts the dark half of the sky noise for the whole night: cancel and click <b>Calibrate the black level</b> (about 30 s, in the dark).</p>` : '') +
+    (std() ? '<table>' + row('Camera', `${cam.name || cam.model || cam.id || '?'}${cam.simulated ? ' · SIMULATED' : ''}`) + row('Detection', fmdt) + changed + '</table>' :
     '<table>' + row('Folder', fd.out ? outPath(fd.out, nightBase()) : `${nightBase()}/${fd.night}/${cam.name || '<camera>'}`) +
     row('Camera', `${cam.model || cam.id || '?'}${cam.serial ? ' SN ' + cam.serial : ''} · ${d.label || cam.driver}${cam.simulated ? ' · SIMULATED' : ''}`) +
     row('Settings', Object.entries(eff).map(([k, v]) => `${k}=${v}`).join(' · ') || '(none)') +
@@ -148,7 +157,7 @@ function camBlock(x, fd, checks, many) {
     row('Codec', codecText(x)) +
     row('Segments', `${x.segment_s || 120} s each · RAM pool ${x.ram_mb ? x.ram_mb + ' MB' : d.ram_mb ? d.ram_mb + ' MB (driver)' : 'of the driver'}`) +
     (hasSetting(key, 'black_level') && real ? row('Black level', blackText(key, values)) : '') +
-    row('FMDT', x.fmdt_off || d.fmdt === false || DEF.fmdt_built === false ? 'OFF: no detection during the night' : pre ? `${pre.label || pre.name} (${pre.name})` : 'no preset chosen') + '</table>';
+    row('FMDT', fmdt) + '</table>');
   return {real, html};
 }
 export async function preflight() {   // Pre-flight tab
@@ -238,12 +247,12 @@ export function init() {
       (bad.length ? `<p class="lvl error">${bad.length} pre-flight check${bad.length > 1 ? 's' : ''} FAILED${many ? ' (every camera)' : ''}:</p><table class="pft">${pfRows(bad)}</table>` : '') +
       (warn.length ? `<p class="lvl warn">${warn.length} warning${warn.length > 1 ? 's' : ''}${many ? ' (every camera)' : ''}:</p><table class="pft">${pfRows(warn)}</table>` : '') +
       (!nBad && !all.flat().some(c => c.level === 'warn') ? '<p class="lvl ok">✔ All pre-flight checks passed.</p>' : '') +
-      '<table>' + (many ? row('Cameras', `${tabs.length}, each in its folder ${fd.out ? '' : where.length > 1 ? `<its folder of the nights>/${fd.night}/<its name>` : `${nightBase()}/${fd.night}/<its name>`} with its own night runner`) : '') +
+      '<table>' + (many && !std() ? row('Cameras', `${tabs.length}, each in its folder ${fd.out ? '' : where.length > 1 ? `<its folder of the nights>/${fd.night}/<its name>` : `${nightBase()}/${fd.night}/<its name>`} with its own night runner`) : '') +
       row('Stops', fd.until ? fd.until + ' UTC · ' + hm(Date.parse(fd.until + 'Z')) + ' ' + tzLabel(Date.parse(fd.until + 'Z')) + ' (in ' + fmtDur((Date.parse(fd.until + 'Z') - Date.now()) / 1000) + ')' : fd.duration_min ? 'after ' + fd.duration_min + ' min' : 'only when you stop it') +
       (fd.campaign ? row('Campaign', fd.campaign + (fd.out && !schedEvery() ? ' (kept in the plan only: a custom output folder has no night.json)' : '')) : '') +
-      row('Keep free', `${fd.min_free_gb || 20} GB on the disk of the night (each camera stops writing its segments below)`) +
+      (std() ? (fd.min_free_gb ? row('Keep free', fd.min_free_gb + ' GB') : '') + (fd.out ? row('Folder', fd.out) : '') : row('Keep free', `${fd.min_free_gb || 20} GB on the disk of the night (each camera stops writing its segments below)`) +
       row('Keep', fd.keep === 'meteors' ? `METEORS ONLY · margin ${fd.keep_margin_s || 2} s · buffer ${fd.keep_buffer_min || 60} min` : 'the full recording') +
-      row('After a reboot', fd.restart_after_reboot ? 'the night starts again by itself' : 'the night stops (an error, not restarted)') + '</table>' +
+      row('After a reboot', fd.restart_after_reboot ? 'the night starts again by itself' : 'the night stops (an error, not restarted)')) + '</table>' +
       blocks.map(b => b.html).join('');
     if (schedEvery()) return scheduleConfirm(tabs, fd, html, nBad, many, pv0);
     if (!await ask({title: nBad ? 'Start anyway?' : adds.length ? 'Add to a folder that exists already?' : many ? `Start ${tabs.length} cameras?` : 'Start the night?', html, danger: nBad > 0,
@@ -299,6 +308,7 @@ export function init() {
     $('#camOut').textContent = 'configuring the camera…';
     const r = await api('/api/configure', {camera: $('#c_cam').value, settings: setValues($('#c_set'))});
     $('#camOut').textContent = r.error ? 'ERROR: ' + r.error : `$ ${r.cmd}\n\n${r.output}\n${r.ok ? 'OK' : 'FAILED'}`;
+    $('#camOut').toggleAttribute('data-changed', !!r.error || !r.ok);   // (Standard: the output of what failed is not hidden)
     if (r.error || !r.ok) notify('error', 'Camera not configured: ' + (r.error || 'the driver refused, see the output'));
     else notify('ok', 'Camera configured');
   });
@@ -309,6 +319,7 @@ export function init() {
     $('#camOut').textContent = d.reset ? 'putting the controls of the camera back to their defaults…' : 'configuring the camera with the defaults…';
     const r = await api('/api/configure', {camera: key, settings: setValues($('#c_set')), reset: !!d.reset});
     $('#camOut').textContent = r.error ? 'ERROR: ' + r.error : `$ ${r.cmd}\n\n${r.output}\n${r.ok ? 'OK' : 'FAILED'}`;
+    $('#camOut').toggleAttribute('data-changed', !!r.error || !r.ok);   // (Standard: the output of what failed is not hidden)
     if (r.error || !r.ok) notify('error', 'Camera not reset: ' + (r.error || 'the driver refused, see the output'));
     else notify('ok', d.reset ? 'Camera controls back to their defaults' : 'Camera configured with the defaults');
   });

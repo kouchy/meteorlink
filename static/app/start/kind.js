@@ -1,4 +1,5 @@
 import {$, DEF, esc, num} from '../base/core.js';
+import {std} from '../base/level.js';
 import {dtParse, dtVal, formData} from '../base/datetime.js';
 import {selFolder} from '../availability.js';
 import {cmpRatio} from './camera.js';
@@ -38,7 +39,7 @@ export function updPix() {
   else if (rate && durMin()) txt += ` · needed for ${num(durMin())} min: ${num(durMin() / 60 * rate, 1)} GB`;
   const cr = fd.compress && fd.compress !== 'none' ? cmpRatio(key, fd.compress) : null;
   if (rate && fd.compress && fd.compress !== 'none') txt += cr && d && d.free_gb != null ? ` · with ${fd.compress} ÷${num(cr, 2)} (measured): ≈ ${num(Math.max(0, d.free_gb - keep) / (rate / cr), 1)} h`
-    : ` · with ${fd.compress}: fewer GB/h, Measure the compression says how many`;
+    : ` · with ${fd.compress}: fewer GB/h${std() ? '' : ', Measure the compression says how many'}`;
   const kept = codecRate(readDom(), cr);
   if (kept) txt += ` · with the codec: ≈ ${num(kept)} GB/h stay` + (d && d.free_gb != null ? `, ${num(Math.max(0, d.free_gb - keep) / kept, 1)} h` : '');
   $('#pixInfo').textContent = txt;
@@ -58,6 +59,7 @@ export function updRec() {   // the note of the segment length, free space and R
   $('#f_ram').placeholder = d && d.ram_mb ? String(d.ram_mb) : 'driver';
   const ram = fd.ram_mb !== '' && fd.ram_mb != null ? Number(fd.ram_mb) : d && d.ram_mb, err = recIssue();
   ['#f_seg', '#f_minfree', '#f_ram'].forEach(s => $(s).classList.toggle('bad', !!err && err.startsWith({'#f_seg': 'segment', '#f_minfree': 'free', '#f_ram': 'RAM'}[s])));
+  $('#recRow').toggleAttribute('data-warns', !!err);   // (Standard: the fields that set it right are there)
   if (err) { $('#recInfo').innerHTML = `<span class="lvl error">${esc(err)}</span>`; return; }
   const parts = [];
   if (ram) {
@@ -73,4 +75,5 @@ export function fillCodecs() {   // the codecs the driver of the camera can writ
   const keep = c.value || localStorage.getItem('compress') || def;
   c.innerHTML = have.map(k => `<option value="${k}">${names[k] || k}</option>`).join('');
   c.value = have.includes(keep) ? keep : def;
+  c.dataset.def = def;   // (base/level.js: another one is shown in Standard too)
 }

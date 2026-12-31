@@ -1,4 +1,5 @@
 import {$, api, ask, DEF, esc, notify, setDis} from '../base/core.js';
+import {std} from '../base/level.js';
 import {store} from '../base/theme.js';
 import {updActions} from '../availability.js';
 import {camOf} from './drivers.js';
@@ -26,12 +27,17 @@ export function presetFill(camKey) {   // the presets of the camera model first;
     (other.length ? `<optgroup label="${mine.length ? 'Other cameras' : 'Presets'}">${other.map(opt).join('')}</optgroup>` : '') +
     (bad.length ? `<optgroup label="Unreadable">${bad.map(p => `<option disabled>${esc(p.name)}: ${esc(p.error)}</option>`).join('')}</optgroup>` : '') +
     (!ok.length ? '<option value="">no preset: make one with See / edit</option>' : '');
+  $('#pe_open').toggleAttribute('data-changed', !ok.length);   // (Standard, base/level.js: the way to make one)
   presetNote();
 }
 export function presetNote() {
   const p = fpGet($('#f_preset').value), cam = camOf($('#f_cam').value) || {};
   if (!p) { $('#f_presetNote').textContent = ''; return; }
   const other = p.camera && cam.model && !cam.model.toLowerCase().includes(p.camera.toLowerCase()) && !p.camera.toLowerCase().includes(cam.model.toLowerCase());
+  if (std()) {   // what warns, not the details
+    $('#f_presetNote').innerHTML = other ? `<span class="lvl warn">This preset was made for another camera than ${esc(cam.model)}</span>` : '';
+    return;
+  }
   $('#f_presetNote').innerHTML = `<span class="mono">${esc(p.name)}</span> · ${p.source === 'user' ? 'yours' : 'shipped with MeteorLink'}` +
     (p.camera ? ` · for ${esc(p.camera)}${p.lens ? ', ' + esc(p.lens) : ''}` : '') +
     (other ? ` <span class="lvl warn">· made for another camera than ${esc(cam.model)}</span>` : '') +
@@ -138,6 +144,7 @@ export function init() {
     </div></div>`;
   $('#m_preset').onchange = () => { const p = fpGet($('#m_preset').value); if (p) FP_KEYS.forEach(k => $('#m_' + k).value = p.params[k]); updActions(); };
   FP_KEYS.forEach(k => $('#m_' + k).oninput = () => updActions());
+  document.addEventListener('ui-level', presetNote);
   $('#f_preset').addEventListener('change', () => { store('preset:' + $('#f_cam').value, $('#f_preset').value); presetNote(); if ($('#pe_box').style.display !== 'none') peFill(fpGet($('#f_preset').value) || {}); });
   $('#pe_open').onclick = () => {
     if (!FP) return;

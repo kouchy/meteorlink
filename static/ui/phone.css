@@ -395,3 +395,5 @@
   #gt_bar .gtends > :nth-child(n) { grid-area: auto; padding-left: 0; }
   #gt_bar .gtends > .acts { grid-column: 1 / -1; }
 }
+/* the settings: three themes side by side on a narrow screen, by their names alone */
+@media (max-width: 700px) { #setPop [data-ui-theme] ui-icon { display: none; } #setPop [data-ui-theme] { padding-inline: var(--sp-2); } }

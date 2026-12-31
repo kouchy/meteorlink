@@ -96,6 +96,7 @@ They are kept in your browser: each person has their own.
 
 | Setting | What it does |
 |---|---|
+| **Mode** | *Standard*: the essentials. *Advanced*: everything ([below](#standard-and-advanced)) |
 | **Theme** | *Outdoor*: nearly black, for the observing site. *Indoor*: dark, more contrast, for a lit room. *Light*: a light page; the images of the sky stay on black |
 | **Interface size** | the size of everything: text, buttons, icons |
 | **Full screen** | the page over the whole screen, without the bars of the browser; not on an iPhone |
@@ -103,6 +104,27 @@ They are kept in your browser: each person has their own.
 | **Refresh every** | how often the page asks the machine for news: 0.5, 1, 2, 5 or 10 s. Shorter is more work for the machine |
 | **Night vision** | *Outdoor* theme only. **Brightness**: 55 % at first. **Red light**: everything in red, to keep your eyes used to the dark; on at first |
 | **Sounds** | a sound at each error and at each meteor, played by the machine or by your browser |
+
+### Standard and Advanced
+
+The page opens in the **Standard** mode, which shows what a first night needs. **Advanced** shows every measure and every
+setting. The mode changes **what is shown, never how a night is recorded**; choose it in ⚙, **Mode**.
+
+| Tab | Standard leaves out |
+|---|---|
+| **Monitor** | the tiles *Gaps*, *Disk write*, *RAM pool free*, *Pixels at 0*, *CPU*, *RAM used*, *Power*, *Keeper*, *Encoder*, and *GPS* when the clock does not follow it; the small line of each tile; the curves; the settings of FMDT; the messages of the acquisition; the files and folders |
+| **Start** | the custom output folder, the campaign name, the space to keep free, **Keep** (the full recording is kept), the compression (the best lossless one is used), the codec (the raw files are kept), the segment length and the RAM pool, the details of the FMDT preset, the settings of the camera other than its exposure, its gain and its presets, the advanced settings |
+| **Viewer** | the images per second, the refresh, the finer choices of **Image ▾** and **Draw ▾**, two of the speeds, the buttons that move the panels, the line of the segment and the frame, the files, the choice of the columns, the stars and the noise |
+| **Logs** | the table of the services, the console of FMDT, the raw text: three logs are left, laid out |
+| **Machine** | the processor, the audio output, Bluetooth, the file indexer, the remote desktop, the configuration, the time servers, the roles of the network interfaces |
+
+Two things are always shown, whatever the mode:
+
+- **what goes wrong**: every alert, and a tile that is yellow or red;
+- **a setting that you changed**: it stays in the form, and Start says so near its button.
+
+This guide describes the page in the **Advanced** mode, and its pictures show it: when something it names is not on your page,
+switch to it.
 
 ## On a phone
 

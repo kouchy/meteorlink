@@ -1,5 +1,6 @@
 import {$, api, ask, busy, CLK, esc, fmtDur, notify, num, PHASE, placePop, renderAlerts, setPHASE, setST, ST} from '../base/core.js';
 import {renderSchedules} from '../schedule.js';
+import {std} from '../base/level.js';
 import {refreshS} from '../base/refresh.js';
 import {PAL, tok, US} from '../base/theme.js';
 import {updActions} from '../availability.js';
@@ -18,8 +19,8 @@ const lvlIcon = lvl => ({ok: '<ui-icon name="check" size="sm"></ui-icon>', warn:
   error: '<ui-icon name="octagon-alert" size="sm"></ui-icon>'})[lvl] || '';
 // how long ago, in a few words, as the server says it (timesource.span): 45 s, 12 min, 5 h, 3 days
 const agoTxt = s => (s = Math.abs(s || 0), s < 90 ? `${Math.floor(s)} s` : s < 5400 ? `${Math.floor(s / 60)} min` : s < 172800 ? `${Math.floor(s / 3600)} h` : `${Math.floor(s / 86400)} days`);
-function tile(k, v, s, lvl) {
-  return `<div class="tile ${lvl || ''}"><div class="k">${esc(k)}${lvlIcon(lvl)}</div><div class="v">${v}</div><div class="s">${s || ''}</div></div>`;
+function tile(k, v, s, lvl, adv) {   // adv: not in the Standard mode, unless it warns (base/level.js)
+  return `<div class="tile ${lvl || ''}"${adv ? ` data-adv${lvl === 'warn' || lvl === 'error' ? ' data-changed' : ''}` : ''}><div class="k">${esc(k)}${lvlIcon(lvl)}</div><div class="v">${v}</div><div class="s">${s || ''}</div></div>`;
 }
 // the bubble of the tile Power: what each USB device of a Raspberry Pi may ask (the tile is drawn again at every status)
 function usbPop(open) {
@@ -108,7 +109,7 @@ function encTile(e) {
     e.failed ? `<span title="${esc(e.failure || '')}">${n(e.failed, 'file')} not encoded</span>` : '',
     p === 'silent' && e.age_s != null ? `no news for ${fmtDur(e.age_s)}` : '',
     esc(e.why || e.lack || ''), e.starts > 1 ? `started ${e.starts} times` : ''].filter(Boolean).join(' · '),
-  ['off', 'error', 'blocked', 'silent', 'left'].includes(p) || (e.late && p !== 'finishing') || e.failed ? 'warn' : ['encoding', 'idle', 'starting', 'finishing'].includes(p) ? 'ok' : '');
+  ['off', 'error', 'blocked', 'silent', 'left'].includes(p) || (e.late && p !== 'finishing') || e.failed ? 'warn' : ['encoding', 'idle', 'starting', 'finishing'].includes(p) ? 'ok' : '', true);
 }
 // The nights that kept the meteors only and did not reach their end: what is left of their buffer, and the button
 // that has the keeper remove it (drawn again only when it changed: a button being pressed is not replaced).
@@ -162,7 +163,7 @@ function camPhases(s) {   // what changed since the last refresh, camera by came
     if (was === undefined || was === b.phase) return;
     if (b.phase === 'running') notify('ok', who + 'the night is running' + (n.out ? ': ' + n.out : ''));
     else if (b.phase === 'stopping') notify('warn', who + 'the night is stopping (clean shutdown, up to a minute)…');
-    else if (was === 'running' || was === 'stopping') notify('info', who + 'the night is over: the acquisition stopped. See the final summary in Monitor.', 15000);
+    else if (was === 'running' || was === 'stopping') notify('info', who + 'the night is over: the acquisition stopped.' + (std() ? '' : ' See the final summary in Monitor.'), 15000);
   });
   MON.phases = now;
 }
@@ -197,10 +198,10 @@ export function render(s) {
     !n.running ? '' : (a.grab_fps != null && a.grab_fps < 20 ? 'warn' : 'ok')));
   tA.push(tile('Gaps / err / overflow', L ? `${L.gaps} / ${L.err} / ${L.overflow}` : '—',
     L ? (off ? 'last night, in total' : `last 5 min: +${a.gaps_5min} / +${a.err_5min} / +${a.overflow_5min}`) : '',
-    L && off ? (L.gaps || L.overflow || L.err ? 'warn' : '') : L ? (a.gaps_5min || a.overflow_5min ? 'error' : (L.gaps || L.overflow || L.err ? 'warn' : 'ok')) : ''));
+    L && off ? (L.gaps || L.overflow || L.err ? 'warn' : '') : L ? (a.gaps_5min || a.overflow_5min ? 'error' : (L.gaps || L.overflow || L.err ? 'warn' : 'ok')) : '', true));
   tA.push(tile('Disk write', L ? (off ? 'stopped' : num(L.disk_fps, 1) + ' fps') : '—',
     L ? `${was}written ${L.written}` + (L.raw_paused ? ' · PAUSED, disk full' : L.raw_disabled ? ' · DISABLED' : '') + (d.rate_gb_h && !off ? ` · ${num(d.rate_gb_h)} GB/h` + (d.compress_ratio ? ` (${d.compression} ÷${num(d.compress_ratio, 2)}, ${num(d.rate_raw_gb_h)} raw)` : '') : '') : '',
-    L && !off ? (L.raw_disabled ? 'error' : 'ok') : ''));
+    L && !off ? (L.raw_disabled || L.raw_paused ? 'error' : 'ok') : '', true));
   // Disk free: one regular table, one line per disk (the disk of the night first, bold and coloured by its level).
   // The internal disk has a line of its own unless it holds a folder of the nights: then it is one of the disks.
   const intLow = d.int_free_gb != null && d.int_free_gb < 10;   // the internal disk holds the FMDT per-frame logs and the dashboard files
@@ -232,12 +233,12 @@ export function render(s) {
   tM.unshift(`<div class="tile wide ${dlvl}"><div class="k">Disk free${lvlIcon(dlvl)}</div><table class="dktab${hrs ? ' hrs' : ''}"><colgroup><col><col class="n"><col class="w"><col class="n"><col class="n">${hrs ? '<col class="h">' : ''}</colgroup>` +
     `<tr><th>disk</th><th title="Free space">free<br>GB</th><th title="Size of the disk">size<br>${sizeTB ? 'TB' : 'GB'}</th><th title="Reading a large file from its start to its end, as the Viewer reads a night">read<br>MB/s</th><th title="Writing a large file from its start to its end, as a night is recorded">write<br>MB/s</th>${hrs ? '<th title="Hours of recording left at the rate measured now">left<br>h</th>' : ''}</tr>${rows.join('')}</table>` +
     (dnote ? `<div class="s lvl warn">${dnote}</div>` : '') + '</div>');
-  tA.push(tile('RAM pool free', L && !off ? `${L.pool_free}/${L.pool}` : '—', off && L ? 'released' : '', L && !off ? (L.pool_free < L.pool / 2 ? 'warn' : 'ok') : ''));
+  tA.push(tile('RAM pool free', L && !off ? `${L.pool_free}/${L.pool}` : '—', off && L ? 'released' : '', L && !off ? (L.pool_free < L.pool / 2 ? 'warn' : 'ok') : '', true));
   // pixels at exactly 0 in the latest frame: a black level that clips the sky (measured while a night or a preview runs)
   const bk = s.black;
   tA.push(tile('Pixels at 0', bk ? num(bk.zero_pct, bk.zero_pct < 10 ? 1 : 0) + ' %' : '—',
     !bk ? 'measured while the camera runs' : !bk.real ? 'a simulated camera, not a real one' : bk.clipped ? 'black level clipped: sky noise cut' : 'black level above zero',
-    bk && bk.real ? (bk.clipped ? 'warn' : 'ok') : ''));
+    bk && bk.real ? (bk.clipped ? 'warn' : 'ok') : '', true));
   if (s.encoder) tA.push(encTile(s.encoder));
   tD.push(tile('FMDT', f.running && off ? 'running' : L && L.fmdt ? (off ? 'stopped' : L.fmdt) : (f.running ? 'running' : '—'),
     L && L.fmdt ? `${was}sent ${L.sent} · dropped ${L.dropped} · queue ${L.queue}` + (L.black != null ? ` · black ${L.black}${L.black_auto ? ' (auto)' : ''}` : '') + (L.noise != null ? ` · noise ${num(L.noise, 1)}` : '') + (f.runs ? ` · run ${f.runs}` : '') : (f.runs ? `runs ${f.runs}` : ''),
@@ -266,7 +267,7 @@ export function render(s) {
     ck.available ? (ck.leap !== 'Normal' ? 'error' : (ck.chosen ? (ck.follows_choice ? 'ok' : 'warn') : (ck.gps_selected ? 'ok' : 'warn'))) : noChrony && ck.system_sync !== false ? '' : 'warn'));
   if (g.here !== false) tM.push(tile('GPS', g.fix || '—', [g.lat != null ? `${num(g.lat, 4)}, ${num(g.lon, 4)}` : '', g.sats_used != null ? `${g.sats_used}/${g.sats_seen} sats` : '',
                                     viaGps ? '' : 'not used by the clock'].filter(Boolean).join(' · '),
-    g.mode >= 3 ? 'ok' : !viaGps ? '' : (g.mode === 2 ? 'warn' : 'error')));
+    g.mode >= 3 ? 'ok' : !viaGps ? '' : (g.mode === 2 ? 'warn' : 'error'), !viaGps));
   const Y = s.sys || {};
   if (Y.cpu_pct != null) {
     const pc = (g, lbl) => Y[g] && Y[g].cpu_pct_core != null ? `${lbl} ${num(Y[g].cpu_pct_core)}%` : null;
@@ -278,21 +279,21 @@ export function render(s) {
     tM.push(tile('CPU', `<span title="Mean of all the cores over the last ${num(Y.cpu_window_s || 10)} s (not the last measure alone)">${num(Y.cpu_pct)} %</span>`,
       [top, speed, used && used + ' (of 1 core)', `${Y.cores} cores · load ${num(Y.load, 1)}`].filter(Boolean).join(' · ') +
       (Y.temp_avg30_c != null ? ` · ${num(Y.temp_avg30_c)} °C` : (Y.temp_c != null ? ` · ${num(Y.temp_c)} °C` : '')) + (Y.iowait_pct > 5 ? ` · iowait ${num(Y.iowait_pct)}%` : ''),
-      Y.cpu_pct > 90 || (Y.temp_avg30_c ?? Y.temp_c ?? 0) > 90 ? 'warn' : 'ok'));
+      Y.cpu_pct > 90 || (Y.temp_avg30_c ?? Y.temp_c ?? 0) > 90 ? 'warn' : 'ok', true));
   }
   if (Y.power) {   // the watts measured and what they cover; the USB ports of a Raspberry Pi: what their devices may ask
     const p = Y.power, u = p.usb && p.usb.devices.length ? p.usb : null, over = u && u.asked_ma > u.given_ma;
     const usb = u ? `USB devices may ask <button type="button" id="usbBtn" class="numlink" aria-haspopup="dialog" aria-expanded="false" title="What each device may ask">${u.asked_ma} mA</button>, the ports give ${u.given_ma} mA` : '';
     tM.push(tile('Power', p.watts != null ? num(p.watts, 1) + ' W' : p.source ? '…' : 'Not detected',
       [p.covers ? `<span title="${esc('Measured by: ' + p.source)}">${esc(p.covers)}</span>` : esc(p.note), p.supply_v ? `supply ${num(p.supply_v, 2)} V` : '', usb].filter(Boolean).join(' · '),
-      over || p.low_supply ? 'warn' : p.source ? 'ok' : ''));
+      over || p.low_supply ? 'warn' : p.source ? 'ok' : '', true));
   }
   if (Y.ram_total_gb) {
     const rs = (g, lbl) => Y[g] && Y[g].rss_gb != null ? `${lbl} ${num(Y[g].rss_gb, 1)}` : null;
     tM.push(tile('RAM used', `${num(Y.ram_used_gb, 1)} / ${num(Y.ram_total_gb, 0)} GB`,
       [`available ${num(Y.ram_avail_gb, 1)} GB`, rs('acq', 'acq'), rs('fmdt', 'FMDT'), rs('dashboard', 'dashboard'), Y.swap_used_gb > 0.05 ? `swap ${num(Y.swap_used_gb, 1)}` + ((Y.swap_pages_s || 0) > 20 ? ` (active ${num(Y.swap_pages_s)} p/s)` : '') : null,
        Y.shm_gb > 0.2 ? `shm ${num(Y.shm_gb, 1)}` : null].filter(Boolean).join(' · ') + ' GB',
-      Y.ram_avail_gb < 1 ? 'error' : (Y.ram_avail_gb < 2 || Y.mem_pressure ? 'warn' : 'ok')));
+      Y.ram_avail_gb < 1 ? 'error' : (Y.ram_avail_gb < 2 || Y.mem_pressure ? 'warn' : 'ok'), true));
   }
   if (s.preview && s.preview.running) { const n = (s.preview.list || []).length || 1; tM.push(tile('Preview', n > 1 ? `${n} cameras` : 'on', n > 1 ? (s.preview.list || []).map(x => x.camera_name || x.label).join(', ') : `ends in ${fmtDur(s.preview.remaining_s)}`, 'warn')); }
   const K = s.keeper;
@@ -317,7 +318,7 @@ export function render(s) {
        told && st.over && st.missing ? `${st.missing} image${st.missing === 1 ? '' : 's'} not written` : '', told && st.over && st.unread ? `${st.unread} segment${st.unread === 1 ? '' : 's'} not read` : '',
        stuck ? `no news for ${num(st.age_s)} s` : '',
        fin && r.last === 'keeps' && K.mode === 'meteors' && !st.drain ? 'the buffer is kept' : '', esc((fin && st.why) || off || (live && st.why) || ''), r.starts > 1 ? `started ${r.starts} times` : ''].filter(Boolean).join(' · '),
-      K.error || K.key_problem || stuck || (told && st.refused) || (told && st.events_wrong) || (told && st.unanalysed) || (live && st.paused) || (told && st.over && (st.missing || st.unread)) ? 'warn' : r.pid != null ? 'ok' : ''));
+      K.error || K.key_problem || stuck || (told && st.refused) || (told && st.events_wrong) || (told && st.unanalysed) || (live && st.paused) || (told && st.over && (st.missing || st.unread)) ? 'warn' : r.pid != null ? 'ok' : '', true));
   }
   $('#keepBox').hidden = !K;
   if (K) {

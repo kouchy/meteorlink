@@ -20,7 +20,7 @@ export function rPreviewInfo() {
   $('#prevStopAll').hidden = L.length < 2;
   updActions();   // Start preview: updActions says why it cannot start
   $('#r_srcbar').style.display = 'none';   // the button of the camera says which one is shown, real or simulated
-  if (!cur) $('#r_info').textContent = '';
+  if (!cur) { $('#r_info').textContent = ''; $('#r_info').removeAttribute('data-changed'); }
 }
 // The menu Camera ▾ of the toolbar: the cameras of the Camera panel, what each does now (a preview, a night), real or
 // simulated; a click shows it (no banner over the image in a preview: the button names the camera shown)
@@ -48,6 +48,7 @@ export async function rFetchPreview() {
   const t0 = performance.now();
   try {
     const r = await fetch('/api/frame.png?' + q).catch(() => null);
+    if (!r || !r.ok) $('#r_info').setAttribute('data-changed', '');
     if (!r) { $('#r_info').textContent = 'no answer from the dashboard'; return; }
     if (!r.ok) { $('#r_info').textContent = 'waiting for a frame: ' + ((await r.json().catch(() => ({}))).error || r.status); return; }
     const meta = JSON.parse(r.headers.get('X-Frame-Meta') || '{}'), t1 = performance.now();
@@ -59,10 +60,11 @@ export async function rFetchPreview() {
     const c = $('#r_img'), b = R.img;
     if (c.width !== b.width || c.height !== b.height) { c.width = b.width; c.height = b.height; rFitCanvas(); }
     const x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); rPaint(x, b, b.width, b.height);   // (a night may have left its scale: draw.js)
+    $('#r_info').removeAttribute('data-changed');   // (Standard, base/level.js: hidden only while it says which frame is shown)
     $('#r_info').textContent = `${meta.segment} #${meta.frame_in_segment} · ${meta.w}x${meta.h} ${meta.fmt} · 1/${meta.scale} · levels ${meta.black}-${meta.white}` +
       ` · p50 ${meta.p50} p99 ${meta.p99} max ${meta.max} · at 0 ${meta.zero_pct}% · saturated ${meta.saturated_pct}% · ${buf.byteLength < 10000 ? (buf.byteLength / 1000).toFixed(1) : Math.round(buf.byteLength / 1000)} kB ${packName(meta)} · ${Math.round(performance.now() - t0)} ms`;
     R.tm = {...tm, draw: performance.now() - t3, kb: buf.byteLength / 1000, srv: meta.srv, pack: packName(meta)};   // where the time went (the bubble of the refresh)
-  } catch (e) { $('#r_info').textContent = 'error: ' + e; }
+  } catch (e) { $('#r_info').setAttribute('data-changed', ''); $('#r_info').textContent = 'error: ' + e; }
 }
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
 export function init() {

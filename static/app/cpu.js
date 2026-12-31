@@ -15,6 +15,8 @@ export async function cpuLoad() {
   if (CUR_TAB === 'pre') CP.t = setTimeout(cpuLoad, 5000);
 }
 
+// Standard (base/level.js) leaves this section out, unless it warns or a core is dedicated
+const marks = () => document.querySelectorAll('#mc-cpu, [data-goto="mc-cpu"]').forEach(e => e.toggleAttribute('data-changed', !!CP.warn || !!CP.co && CP.co.mode !== 'off'));
 function cpuRender() {
   const s = CP.st, row = (k, v) => `<tr><td class="nm">${k}</td><td class="dt">${v}</td></tr>`;
   const cur = !s.cur_khz ? '—' : s.cur_khz[0] === s.cur_khz[1] ? ghz(s.cur_khz[0]) : `${ghz(s.cur_khz[0])} to ${ghz(s.cur_khz[1])}, core by core`;
@@ -39,6 +41,7 @@ function cpuRender() {
     : s.mode === 'other' ? 'The governor of Linux is neither automatic nor performance: choose one of the two.'
     : s.limit_khz < s.max_khz ? `Limited to ${ghz(s.limit_khz)}: the detection and the compression of a night may not keep up.`
     : !s.kept && s.mode === 'performance' ? 'Not chosen from this page: it is forgotten when the machine restarts. Click Performance to keep it.' : '';
+  CP.warn = !!warn; marks();
   $('#cpuWarn').textContent = warn; $('#cpuWarn').hidden = !warn;
 }
 
@@ -50,6 +53,7 @@ function coresRender() {
   $('#coNow').innerHTML = (s.used.length ? s.used.map(u => `<tr><td class="nm">In use now</td><td class="dt">${coreName(u)}: ${esc(u.camera || 'a camera')}</td></tr>`).join('')
     : '<tr><td class="nm">In use now</td><td class="dt">none</td></tr>')
     + `<tr><td class="nm">Next nights</td><td class="dt">${s.next.length ? names(s.next) : 'no dedicated core'}</td></tr>`;
+  marks();
   $('#coSet').hidden = !!s.why_not;
   $('#coWhy').textContent = s.why_not ? `Not on this machine: ${s.why_not}.`
     : `Up to ${s.most} of the ${s.cores.length} cores; the camera driver must know how to use one (Basler does).`;

@@ -1,4 +1,5 @@
 import {$, DEF, esc, notify} from '../base/core.js';
+import {levelMark} from '../base/level.js';
 import {store} from '../base/theme.js';
 import {camBusy, fillFolders, folderOf, tabFolder, updActions} from '../availability.js';
 import {camChanged} from './form.js';
@@ -68,6 +69,7 @@ function applyNow(t) {
   ['#f_cmp', '#f_preset', '#f_fmdtOff'].forEach(s => $(s).dispatchEvent(new Event('change')));
   $('#f_set').dispatchEvent(new Event('change'));   // the camera preset of these values (its row says it)
   updPix(); updBlack(); updMode();
+  levelMark($('#tab-start'));
 }
 // A value given for a camera (the black level calibrated): kept in every tab of that camera, the one shown by its field
 export function setTabValue(key, name, value) {

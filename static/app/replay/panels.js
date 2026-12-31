@@ -49,7 +49,7 @@ function detSet(v) {
 function foldSet(k, on, init) {
   const box = $(FOLD[k]), b = foldBtn(k);
   box.classList.toggle('folded', on);
-  if (k === 'tl') { b.classList.toggle('primary', on); b.setAttribute('aria-pressed', String(on)); }   // (the timeline draws itself again when its size changes)
+  if (k === 'tl') { b.classList.toggle('primary', on); b.setAttribute('aria-pressed', String(on)); b.toggleAttribute('data-changed', on); }   // (the timeline draws itself again when its size changes)
   else { b.textContent = on ? '▸' : '▾'; b.setAttribute('aria-expanded', String(!on)); }
   if (init) return;
   store('r_fold_' + k, on ? '1' : '0');

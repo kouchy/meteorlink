@@ -1,4 +1,5 @@
 import {$, esc} from '../base/core.js';
+import {std} from '../base/level.js';
 import {FKC, GTC, RCATS, store} from '../base/theme.js';
 import {
   GT, gtByTip, gtEntries, gtHas, gtName, gtOf, gtPairs, gtPick, gtSame, gtStats,
@@ -22,7 +23,9 @@ function gtTrackRate(e) {   // frames of a ground truth label covered by its FMD
   if (cur) cov += cur[1] - cur[0] + 1;
   return {rate: n > 0 ? Math.min(1, cov / n) : 0, approx: T.some(t => t.approx), n: T.length};
 }
-export function rWantOthers() { const F = rFilt(); return $('#r_stars').checked || F.star !== false || F.noise !== false; }
+// Standard (base/level.js): the stars and the noise are left out, and four columns are enough
+const rShown = () => std() ? {...rFilt(), star: false, noise: false} : rFilt();
+export function rWantOthers() { const F = rShown(); return $('#r_stars').checked || F.star !== false || F.noise !== false; }
 function rAllTracks() {   // every FMDT track loaded, whatever "other objects" (that box is for the image and the timeline only)
   if (!R.info || !R.src || R.src.kind === 'preview') return [];
   return R.info.detected || [];
@@ -33,7 +36,7 @@ export function rList() {
   const all = [...DA.map(t => ({t, c: 'det'})), ...G.map(t => ({t, c: 'gt'}))];
   all.forEach(r => r.k = rCat(r.t, r.c));
   const cnt = {}; all.forEach(r => cnt[r.k] = (cnt[r.k] || 0) + 1);
-  const oth = !!(R.info && R.info.allLoaded), F = rFilt(), on = k => F[k] !== false;
+  const oth = !!(R.info && R.info.allLoaded), F = rShown(), on = k => F[k] !== false;
   // summary: precision / recall as in the ground truth panel, tracking rate of each labelled meteor detected by FMDT
   const S = gtStats(), M = gtEntries().filter(e => e.class === 'meteor');
   const TR = new Map(M.map(e => [e, gtTrackRate(e)])), det = M.filter(e => TR.get(e).n);
@@ -46,7 +49,7 @@ export function rList() {
     `<b>Tracking rate</b> · mean <b>${pc(mean)}</b>${det.length ? ` over ${det.length} meteor${det.length === 1 ? '' : 's'} · lowest ${pc(minr)}` : ''}</div>` +
     `<div><b>Other objects</b> · labels: ${lab('plane')} plane${lab('plane') === 1 ? '' : 's'} · ${lab('satellite')} satellite${lab('satellite') === 1 ? '' : 's'} · ${lab('star')} star${lab('star') === 1 ? '' : 's'} · ${lab('other')} other` +
     (oth ? ` · FMDT: ${cnt.star || 0} star${cnt.star === 1 ? '' : 's'} · ${cnt.noise || 0} noise` : ' · <span class="muted">tick stars / noise below to count them</span>') + '</div>';
-  $('#r_filt').innerHTML = RCATS.map(([k, l, col, tip]) =>
+  $('#r_filt').innerHTML = RCATS.filter(c => !std() || !['star', 'noise'].includes(c[0])).map(([k, l, col, tip]) =>
     `<label class="cb" title="${esc(tip)}"><input type="checkbox" data-f="${k}" ${on(k) ? 'checked' : ''}><span style="color:${col}">■</span> ${l} (${!oth && ['star', 'noise'].includes(k) ? (on(k) ? '…' : '?') : cnt[k] || 0})</label>`).join('') +
     '<span><a href="#" id="r_fAll" title="Every category">all</a> · <a href="#" id="r_fMet" title="Only the meteors (true, not reviewed, missed)">meteors only</a></span>';
   // stars / noise asked by the list but not loaded yet: load them (the image and the timeline still follow "other objects")
@@ -109,7 +112,7 @@ export function rList() {
   const side = $('#ol_bar').classList.contains('side'), ck = side ? 'ol_cols_side' : 'ol_cols_below';
   let sel = null; try { sel = JSON.parse(store(ck) || 'null'); } catch (e) {}
   if (!Array.isArray(sel)) sel = side ? ['utc', 'dur', 'fmdt', 'gt'] : null;   // null: every column
-  const VIS = COLS.filter(C => !sel || sel.includes(C[0]));
+  const VIS = COLS.filter(C => std() ? ['utc', 'durs', 'fmdt', 'gt'].includes(C[0]) : !sel || sel.includes(C[0]));
   $('#ol_colsPop').innerHTML = `<b>Columns shown</b><span class="note">${side ? 'panel at a side of the preview' : 'panel under the timeline'}</span>` +
     COLS.map(C => `<label class="cb" title="${esc(C[2])}"><input type="checkbox" data-c="${C[0]}" ${!sel || sel.includes(C[0]) ? 'checked' : ''}> ${C[1]}</label>`).join('') +
     '<span><a href="#" data-set="all" title="Every column">all</a> · <a href="#" data-set="def" title="The default choice for this place">default</a></span>';

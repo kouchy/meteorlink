@@ -362,3 +362,28 @@ input:disabled:not([type=checkbox]):not([type=radio]):not([type=range]), select:
 #dtPop .dtt span { font-size: var(--fs-xs); color: var(--text-muted); }
 #dtPop .dtfoot { display: flex; gap: var(--sp-2); justify-content: flex-end; }
 #dtPop .dtfoot .btn { height: var(--ctl-h-sm); }
+
+/* Standard / Advanced (app/base/level.js): what only the Advanced mode shows. A setting that is not at its default, a tile
+   that warns (data-changed) stay in Standard */
+:root[data-level="standard"] [data-adv]:not([data-changed]):not([data-warns]), :root[data-level="standard"] [data-adv="only"] { display: none !important; }
+:root[data-level="standard"] :is(#gt_bar, #ol_bar, #r_right):not(.side) :is(.gt-docks, .gt-grip) { display: none !important; }
+:root[data-level="standard"] .tile:not(.warn):not(.error):not(.wide) .s { display: none; }
+:root[data-level="standard"] #tab-mon .two { grid-template-columns: 1fr; }
+:root[data-level="standard"] #r_ovStyleG:not(:has([data-changed])) { display: none; }
+/* (the network: what each interface is, its address and its link; not its role nor how to change it) */
+:root[data-level="standard"] #netIf :is(th, td):is(:nth-child(2), :nth-child(5), :nth-child(6)), :root[data-level="standard"] #netIf [data-netedit] { display: none; }
+/* the sections of Start are numbered as they are shown */
+#startForm { counter-reset: sec; }
+#startForm .fsec { counter-increment: sec; }
+:root[data-level="standard"] #startForm .fsk > .n { font-size: 0; }
+:root[data-level="standard"] #startForm .fsk > .n::before { content: counter(sec); font-size: var(--fs-sm); }
+#levelHint { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin: var(--sp-3) 0; padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--accent-border); border-radius: var(--r-md); background: var(--accent-bg); }
+#levelHint > span { flex: 1 1 20rem; }
+.linkbtn { all: unset; cursor: pointer; color: var(--accent-strong); text-decoration: underline; }
+.linkbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:root[data-level="standard"] #r_info.err { display: block !important; }
+/* a text that stands for a longer one in Standard */
+:root:not([data-level="standard"]) [data-std] { display: none !important; }
+:root[data-level="standard"] :is(#gt_bar:not(.side) .gt-head, #ol_bar:not(.side) .ol-head) { padding-right: 0; }
+:root[data-level="standard"] #gt_bar:not(.side) .gt-head::after { margin-right: 0; }

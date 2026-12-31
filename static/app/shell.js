@@ -1,6 +1,7 @@
 import {$, CUR_TAB, setCUR_TAB, ST} from './base/core.js';
+import {levelMark} from './base/level.js';
 import {palLoad, store, US} from './base/theme.js';
-import {loadLog, loadUnits} from './logs.js';
+import {loadLog, loadUnits, logLevel} from './logs.js';
 import {mcChecks, mcLoad, mixLoad, netLoad} from './machine.js';
 import {stLoad} from './storage.js';
 import {tsLoad} from './timesource.js';
@@ -45,7 +46,7 @@ export function init() {
     if (b.dataset.tab === 'logs') { loadLog(); loadUnits(); }
     if (b.dataset.tab === 'replay') rOnEnter();
     setCUR_TAB(b.dataset.tab);
-    if (b.dataset.tab === 'start') updMode();
+    if (b.dataset.tab === 'start') { updMode(); levelMark($('#tab-start')); }
     // remember the tab in the URL (#monitor, #start, ...) so that a refresh comes back to it
     const name = TAB_NAMES[b.dataset.tab] || b.dataset.tab;
     if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
@@ -97,6 +98,9 @@ export function init() {
     if (document.documentElement.dataset.theme === palTheme && US(1) === palScale) return;
     palTheme = document.documentElement.dataset.theme; palScale = US(1); palLoad();
     try { dockLayout(); rFitCanvas(); if (R.info) { rList(); rDrawTimeline(); rDrawImage(); ovRows(); } gtBar(); if (ST) render(ST); } catch (e) { console.error(e); }
+  });
+  document.addEventListener('ui-level', () => {   // Standard / Advanced (base/level.js): what was drawn for the other one is drawn again
+    try { dockLayout(); rFitCanvas(); if (R.info) { rList(); rDrawTimeline(); } if (ST) { render(ST); drawCharts(ST); } logLevel(); updMode(); } catch (e) { console.error(e); }
   });
   $('#introBtn').onclick = () => introSet(document.documentElement.classList.contains('no-intro'));
   introSet(store('ui_intro') !== '0');

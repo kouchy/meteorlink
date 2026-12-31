@@ -291,6 +291,7 @@ async function tsSetTyped(click) {   // click: {p: the stopwatch of this page (p
 }
 
 function tsServers() {   // the Internet servers: Ubuntu's, or our own list (being edited: TS.draft)
+  $('#tsMore').toggleAttribute('data-changed', !TS.st.ubuntu);   // (Standard: shown when they are not Ubuntu's)
   const s = TS.st, list = TS.draft ?? (s.ubuntu ? [] : s.servers);
   const edited = TS.draft !== null && JSON.stringify(TS.draft) !== JSON.stringify(s.ubuntu ? [] : s.servers);
   $('#tsSrvNow').innerHTML = (s.ubuntu
