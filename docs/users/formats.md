@@ -321,7 +321,6 @@ gives the thumbnail of a format the viewer does not read.
 
 | Format | Status |
 |---|---|
-| MALBEC | planned: samples or a specification are needed |
 | Watec | planned: samples or a specification are needed |
 | Prophesee event cameras | planned: the interface already has `kind = "events"` for a session that is a stream of events, not frames; samples or a specification are needed |
 

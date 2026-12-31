@@ -126,7 +126,7 @@ Processor**, *Cores of the cameras*; off by default). After an update that bring
 
 !!! info "Other kinds of sensors"
     The **Catalog** and the replay also read recordings made by other systems: the FF files of the **RMS** network
-    and **videos** (any format ffmpeg reads). MALBEC, Watec and event cameras (Prophesee) are planned: see
+    and **videos** (any format ffmpeg reads). Watec and event cameras (Prophesee) are planned: see
     [Formats](formats.md). An event camera does not fit the frame contract of the drivers: it will need its own.
 
 ## Programs
