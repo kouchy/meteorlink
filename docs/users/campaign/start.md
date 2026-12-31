@@ -255,6 +255,9 @@ The mode is refused, and the line beside the button says why, when:
   night, or a custom output folder. The other way round, a full recording is refused in a folder that keeps only
   its meteors.
 
+On a machine without FMDT, **Meteors only** is greyed out and the form says why: nothing would find the meteors to keep
+(install steps `fmdt-src` and `fmdt-build`).
+
 The choice is the same for every camera of the start. The form never opens on **Meteors only**: it is chosen again at
 each start, and the confirmation says it in capitals. Its margin and its buffer are kept from one start to the next.
 A [schedule](#multiple-nights) keeps the choice for all its nights; an evening that cannot keep only its meteors (its
