@@ -6,7 +6,7 @@ import {rList, rListSel} from './list.js';
 import {rLoadInfo} from './load.js';
 import {rMeteorNav} from './navigate.js';
 import {rForget, rPause, rSeek} from './overlays.js';
-import {R, rDet, rDetected, rDurOf, rExpected, rFixedRO, rReadOnly, rRecorded, rSrcKey, rTotal, rWhere, utcStr} from './source.js';
+import {R, rDet, rDetected, rDurOf, rExpected, rFixedRO, rReadOnly, rRecorded, rSrcKey, rTotal, rWait, rWaiting, rWhere, utcStr} from './source.js';
 
 // ---- ground truth: labels made by hand (bottom lane of the timeline)
 // ONE colour per kind of object, used everywhere (image, timeline, list, legend, aiming cursor):
@@ -328,6 +328,7 @@ export const gtByTip = e => (e.author ? 'last change by ' + e.author : 'last cha
 export function gtBar() {
   rListSel();
   const bar = $('#gt_bar'), D = GT.data, ro = rReadOnly();
+  if (!D && rWaiting.gt) return;   // (another source is being opened: the panel stays where it is, greyed, rather than going and coming back)
   bar.style.display = (D && R.src && R.src.kind !== 'preview') ? '' : 'none';
   bar.classList.toggle('ro', ro);   // read only: no button that changes it (ui/replay.css)
   if (!D || !R.info) return;
@@ -508,6 +509,7 @@ export async function rSelect(v) {
 }
 export async function rOpen(src) {   // show this source (see R.src in source.js): the choice of the Source list, or a page that names one
   rPause();
+  for (const w of ['info', 'gt']) rWait(w, src.kind !== 'preview');
   R.src = src;
   R.info = null; R.img = null; R.meta = null; R.gone = null; R.shownG = null;   // (gone, shownG: what overlays.js showed last)
   R.era = (R.era || 0) + 1;   // (an answer on its way for the source of before is not taken for this one)

@@ -1,6 +1,19 @@
 import {$, fmtDur} from '../base/core.js';
 import {GT, gtEntries, gtHas, gtOf, gtSame, rRows} from './groundtruth.js';
 
+// A source is being opened: what the blocks show is still of the one before. They are greyed and take no click until
+// theirs came: 'info' the image, the timeline and the list, 'gt' the ground truth (ui/replay.css, .waiting).
+const WAITS = {info: ['#tl_bar', '#ol_bar', '#r_img'], gt: ['#gt_bar']};
+export const rWaiting = {info: false, gt: false};
+export function rWait(what, on) {
+  rWaiting[what] = on;
+  for (const el of WAITS[what].map(s => document.querySelector(s))) {
+    if (!el) continue;
+    el.classList.toggle('waiting', on); el.inert = on;
+    on ? el.setAttribute('aria-busy', 'true') : el.removeAttribute('aria-busy');
+  }
+}
+
 // ---------------- replay: running night / recorded nights / camera preview ----------------
 // R.src, the source shown: {kind: 'night', folder} (MeteorLink Campaign: a night of this machine), {kind: 'catalog',
 // d, s, readonly} (MeteorLink Catalog: a session of a dataset, named by ids, never by a path), {kind: 'preview'} (the

@@ -390,6 +390,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- **Viewer: while another night is being opened, the timeline, the ground truth and the list of objects are greyed**
+  and say that they load. They went on showing the night of before, or went and came back.
 - **Monitor on a phone: the curves of the last hours no longer go past the right edge of the screen**, which made the
   whole page wider than the phone. The cards of the Catalog had the same fault on very narrow screens.
 - **A disk checked after it was not properly unmounted is no longer marked again when Campaign restarts.** Campaign

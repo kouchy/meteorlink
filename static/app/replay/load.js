@@ -5,7 +5,7 @@ import {GT, gtBar, gtKey, gtLoad, gtRenumbered, rActions, rNightTxt} from './gro
 import {rList, rWantOthers} from './list.js';
 import {rHeld, rMerge} from './merge.js';
 import {rFetch} from './overlays.js';
-import {R, rDurOf, rQuery, rRecorded} from './source.js';
+import {R, rDurOf, rQuery, rRecorded, rWait} from './source.js';
 
 // The loading bar of a night being opened: shown only if the answer takes more than 0.4 s (the first opening since the
 // dashboard started reads the times of every frame); the server tells how far it is. Returns the function that ends it.
@@ -25,7 +25,7 @@ function rLoadBar() {
 }
 export async function rLoadInfo(reset) {
   if (!R.src) return;
-  const src = R.src;   // the source asked: another one may be opened before the answer comes
+  const src = rQuery();   // the source asked: another one may be opened before the answer comes (the same one may be named anew: the Catalog, its labels switched)
   let I;
   // stars & noise are loaded when the image / timeline shows them ("other objects") OR when the list asks for them
   const all = rWantOthers();
@@ -38,7 +38,12 @@ export async function rLoadInfo(reset) {
   try { I = await api(`/api/replay/info?${rQuery()}&all=${all ? 1 : 0}&since=${held ? encodeURIComponent(held.stamp) : 0}${gen}${up.infoQuery()}`); }
   finally { if (bar) bar(); }
   if (!I.error) I.allLoaded = all;
-  if (R.src !== src) return;   // an answer for a source no longer shown: it must not replace the one of the source shown
+  if (!R.src || rQuery() !== src) return;   // an answer for a source no longer shown: it must not replace the one of the source shown
+  if (reset) for (const c of [$('#r_img'), $('#r_tl')]) c.width = c.width;   // (emptied: the image comes a moment later, or never)
+  if (I.error && reset) {   // nothing of the source of before stays in the place of the one that cannot be opened
+    rWait('info', false); rWait('gt', false);
+    rList(); gtBar();
+  }
   if (I.error) { $('#r_info').classList.add('err'); $('#r_info').textContent = 'error: ' + I.error; if (reset && !I.offline) notify('error', 'This night cannot be opened: ' + I.error); return; }
   if (I.delta) {
     const m = rMerge(held, I, R.info);
@@ -74,9 +79,12 @@ export async function rLoadInfo(reset) {
     const n = R.sources.nights.find(x => x.folder === R.src.folder), o = $('#r_src').selectedOptions[0];
     if (n && o) o.textContent = (n.running ? `● ${I.live ? 'RUNNING ' : ''}${I.simulated ? 'SIMULATED night' : 'Night'} ` : (I.simulated ? 'Simulated night ' : 'Night ')) + rNightTxt(n, I.total);
   }
+  if (reset) rWait('info', false);
   rList();
   if (R.follow) R.g = I.total - 1;
   rDrawTimeline();
   if (reset || !R.img) rFetch(R.follow ? -1 : R.g); else rDrawImage();   // new tracks drawn on the image shown
-  gtBar(); gtLoad(); rActions();
+  gtBar(); rActions();
+  const gt = gtLoad();
+  if (reset) gt.finally(() => { if (R.src && rQuery() === src) { rWait('gt', false); gtBar(); } });
 }

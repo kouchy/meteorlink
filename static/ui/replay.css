@@ -434,3 +434,12 @@ button.btn.primary.kflash { background: var(--accent); border-color: var(--accen
 /* a finger across the image goes from a meteor to the next (app/replay/groundtruth.js): the browser keeps the scroll
    up and down and the zoom with two fingers, and leaves the sideways move to the page */
 #r_img { touch-action: pan-y pinch-zoom; }
+
+/* another source is being opened (source.js, rWait): what the blocks still show is of the one before. Greyed, after a
+   moment (a night that opens at once does not blink), with a bar that moves at the top */
+#tl_bar.waiting, #ol_bar.waiting, #gt_bar.waiting { position: relative; }
+#tl_bar.waiting > *, #ol_bar.waiting > *, #gt_bar.waiting > *, #r_img.waiting { opacity: .3; filter: grayscale(1); transition: opacity .15s .15s, filter .15s .15s; }
+#ol_bar.waiting > .ol-head, #gt_bar.waiting > .gt-head, #tl_bar.waiting > .tl-head { opacity: .75; }
+#ol_bar.waiting .ol-head > b::after, #gt_bar.waiting .gt-head > b::after, #tl_bar.waiting .tl-head > b::after { content: " · loading…"; color: var(--text-muted); font-weight: 400; }
+#tl_bar.waiting::before, #ol_bar.waiting::before, #gt_bar.waiting::before { content: ""; position: absolute; z-index: 1; top: 0; left: 0; width: 30%; height: 2px; border-radius: 2px;
+  background: var(--accent); animation: loadslide 1.1s ease-in-out .15s infinite alternate both; }
