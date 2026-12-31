@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The encoder of a night that keeps its meteors in a video: the raw file of each event is replaced by a checked video
-of its 8 high bits, for the launches that asked for it, and no other. Run with --help for the options.
+"""The encoder of a night: the raw file of each event, or of each segment of a full recording, is replaced by a checked
+video of its 8 high bits, for the launches that asked for it, and no other. Run with --help for the options.
 
 The code is in meteorlink/recording/encoder.py.
 """

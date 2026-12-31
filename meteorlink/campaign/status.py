@@ -8,6 +8,7 @@ import time
 
 from meteorlink.recording import layout
 from meteorlink.recording import segz
+from meteorlink.recording import vidseg
 
 from meteorlink.campaign import camnames, campresets, diskspeed, drivers, keepmode, nightctl, presets
 from meteorlink.campaign.acqlog import LogParser
@@ -86,6 +87,7 @@ def night_rows(out, planned=False, plan=None, fmdt=None, nightn=None, live=False
     p = layout.Paths(out, None if os.path.isdir(out) else layout.LAYOUT)   # a night to come: layout 2
     n, size = dir_summary(os.path.join(p.recording, "seg_*.bin"))
     nz, zsize = dir_summary(os.path.join(p.recording, "seg_*" + segz.EXT))   # compressed segments (docs/segment-format.md)
+    nv, vsize = dir_summary(os.path.join(p.recording, "seg_*" + vidseg.EXT))   # encoded segments (docs/video-format.md)
     if planned or plan.get("layout") == layout.NIGHT_LAYOUT or layout.cameras_of(os.path.dirname(out)):   # layout 3: <night>/<camera>
         w.append(("Night folder (%s)" % os.path.basename(disk_of(out) or "disk"), os.path.dirname(out),
                   "%s and a folder per camera" % layout.MANIFEST))
@@ -93,10 +95,12 @@ def night_rows(out, planned=False, plan=None, fmdt=None, nightn=None, live=False
     else:   # a folder of its own, a night of before
         w.append(("Night folder (%s)" % os.path.basename(disk_of(out) or "disk"), out, ""))
     past = not planned and not live   # it has ended: what it holds none of is not listed
-    if n or not (nz or past):   # (none, with compressed segments: a night recorded compressed, or compressed since)
+    if n or not (nz or nv or past):   # (none, with compressed segments: a night recorded compressed, or compressed since)
         w.append(("Raw video segments", os.path.join(p.recording, "seg_<UTC>.bin + .csv"), "%d files, %.1f GB" % (n, size / 1e9)))
     if nz:
         w.append(("Compressed video segments", os.path.join(p.recording, "seg_<UTC>%s + .csv" % segz.EXT), "%d files, %.1f GB" % (nz, zsize / 1e9)))
+    if nv:
+        w.append(("Encoded video segments", os.path.join(p.recording, "seg_<UTC>%s + .csv" % vidseg.EXT), "%d files, %.1f GB" % (nv, vsize / 1e9)))
     n, size = dir_summary(os.path.join(p.clips, "*.mp4"))
     if n or not past:
         w.append(("Meteor clips (mp4)", p.clips, "%d clips, %.1f MB" % (n, size / 1e6)))

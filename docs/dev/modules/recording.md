@@ -429,7 +429,10 @@ who removes a raw file for good asks for `compare`.
 ffmpeg is stopped when it takes longer than `TIMEOUT_S` plus `TIMEOUT_FRAME_S` per frame. With numpy the 8 high
 bits and the comparison are several times faster; without it the same is done in plain Python. A Mono12p frame of a
 `.binz` stored split already starts with its 8 high bits: they are taken there, after the CRC-32 of the frame was
-checked.
+checked. The source is read by a thread a few frames ahead of ffmpeg (`_ahead`). Measured on a Raspberry Pi 5, a segment of
+119 s (1920 x 1200, `high`, `superfast`, `compare`): 161 s without these, 122 s with them. On that machine, with
+nothing else running, `compare` included: `high` 24 frames per second with `superfast` and 30 with `ultrafast`, `lossless`
+30 and 47.
 
 ### keeper: the events of a launch, and what could go
 
@@ -577,15 +580,15 @@ it stops by itself once it is no more the child of that process.
   that is full). Once its input is closed FMDT has 10 minutes to write its tracks. On SIGTERM the program ends
   FMDT first.
 
-#### encoder: the events in a video
+#### encoder: the events and the segments in videos
 
 `encoder.py` (the program `tools/encoder.py`) replaces the raw file of each event by a [checked video](../../video-format.md)
-of its 8 high bits. It is a program apart from the keeper, which never knows of it: `events.verify` answers for an event
-whether its frames are in the raw file or in the video. Only the events of a launch whose record says `"mode": "meteors"`
-and `"codec": {"quality", "speed"}` are touched. The night runner writes `codec` from the plan of the night; Start does
+of its 8 high bits, or, in a full recording, the one of each segment. It is a program apart from the keeper, which never knows of it: `events.verify` answers for an event
+whether its frames are in the raw file or in the video. Only a launch whose record holds `"codec": {"quality", "speed"}`
+is touched: its events when its mode is `meteors`, its segments when it is `full`. The night runner writes `codec` from the plan of the night; Start does
 not put one there yet.
 
-`convert()` does it in this order, and the raw file goes last:
+`convert()` does it in this order for an event, and the raw file goes last:
 
 1. the event is verified: its raw file, read again from the disk, is the one its sheet describes;
 2. the video is made and compared with it, frame by frame (`encode_file(check="compare")`);
@@ -599,11 +602,30 @@ not put one there yet.
 As long as the raw file is there it is the event. What a stop leaves next to it is made again, or, when the video and
 its sheet are whole, only 5 and 6 are done.
 
-The night runner starts it with the driver (`nice 19`, disk class idle, one thread) and starts it again when it ends, as it does for
+**The segments of a full recording** (`convert_segment()`) go the same way, always compared frame by frame before the
+raw file is removed:
+
+| Step | What differs |
+|---|---|
+| which | a segment its launch is proven to have written (`launches.Launches`), closed for good: its driver announced a later one, or is over. The oldest first. One that a power cut left without its end (a `.binz` without its footer, a `.csv` that has not one row per frame), or that has two raw files, stays raw. Not in a night that has a witness keeper |
+| 1 | there is no sheet: each frame of a `.binz` is checked against its CRC-32 while it is read. A `.bin` has none: it is trusted as it reads |
+| 3 | the first, the middle and the last frame, read as the Viewer does, are compared once more with the raw file |
+| 4 | the sheet of the video goes to a line of `recording/encoded.jsonl` (`encoded.py`), on the disk before the raw file goes, with the size and the SHA-256 of the `.csv`: no frame of a video is read without it, and a driver does not sync it, so it is synced here |
+| 5 | the video and the `.csv` are read again from the disk against that line, also by a program that starts again and finds them next to the raw file |
+
+One segment is encoded at a time: with `compare` one takes three of the four cores of a Raspberry Pi 5, and two at the same
+time each took twice as long. An encoder that does not hold the rate of the
+camera loses nothing: the raw files wait and take room. It says so (`LATE`) when the oldest has waited for `LATE_S` (10 minutes) and each time
+that doubles; `since` and `rate` in the state file say it at any moment. The room asked on the disk is the size of the
+raw file, then twice the share the last video took, and the size of one more raw file for the segment being written. When none is
+written (a driver that waits for room, a night that is over) little is asked: only the encoder can then make room. The driver must announce its segments (`segment_lines`).
+
+The night runner starts it with the driver (for events `nice 19`, disk class idle, one thread; for segments the usual priority and two threads: it has a
+rate to hold) and starts it again when it ends, as it does for
 the keeper. At the end of the launch what is left goes to a unit `meteorlink-encode-…`, which ends by itself once the
-launch is over, no keeper holds its lock and nothing is left. An event that fails three times stays raw. Exit codes: 0
-done, 1 stopped or an event failed, 2 a later launch that asked for a codec has its own encoder, 3 nothing is written there, 4 another encoder works there.
-`events/encoder.jsonl` has a line for each event (`encoded`, or `failed` and why), `events/encoder_state.json` says what
+launch is over, no keeper holds its lock and nothing is left. A file that fails three times stays raw. Exit codes: 0
+done, 1 stopped or a file failed, 2 a later launch that asked for a codec has its own encoder, 3 nothing is written there, 4 another encoder works there.
+`events/encoder.jsonl` has a line for each event or segment (`encoded`, or `failed` and why), `events/encoder_state.json` says what
 waits and what was done.
 
 #### The keeper asks for the second looks

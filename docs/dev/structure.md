@@ -10,7 +10,7 @@ tools/                    command line tools, thin entry points into the package
   segz.py                 compressed raw segments (.binz)
   logz.py                 FMDT per-frame logs (.logz)
   keeper.py              the keeper of a launch (witness mode removes nothing)
-  encoder.py             the encoder of the events of a night (their raw file replaced by a checked video)
+  encoder.py             the encoder of a night (the raw file of an event or of a segment replaced by a checked video)
   catchup.py             a second look of FMDT at frames of the segments (removes nothing)
   night.py                the folder of a night: migrate to layout 3
 meteorlink/               the Python package
@@ -26,7 +26,8 @@ meteorlink/               the Python package
     fmdtlog.py            the log FMDT writes for each frame, and the options of a run that change what it means
     keep.py               which frames are kept when only the meteors are: the decisions, nothing read nor written
     keeper.py             the keeper of a launch: writes its events, tells what could go; removes nothing in witness mode, the default
-    encoder.py            the raw file of an event replaced by a checked 8-bit video, for the launches that asked for it
+    encoder.py            the raw file of an event, or of a closed segment, replaced by a checked 8-bit video, for the launches that asked for it
+    encoded.py            the register of the segments that were encoded (recording/encoded.jsonl)
     catchup.py            a second look of FMDT: frames of the segments given again to a run of FMDT of its own
     fastpix.c  native.py  the slow steps of the decoding, in C (optional)
   campaign/               drives a night: drivers, night runner, FMDT, checks, status

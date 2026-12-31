@@ -236,6 +236,16 @@ def on(pids, cpus):
     return False
 
 
+def children(pid):
+    """The processes a process started and that live (Linux; none where it cannot be told)."""
+    out = []
+    for t in tasks(pid):
+        with contextlib.suppress(OSError, ValueError):
+            with open("/proc/%d/task/%d/children" % (pid, t)) as f:
+                out += [int(x) for x in f.read().split()]
+    return out
+
+
 def move(pids, cpus, but=None):
     """Put every thread of these processes on cpus, except those whose cores are exactly `but` (the urgent ones of a
     driver). What cannot be moved is left where it is."""

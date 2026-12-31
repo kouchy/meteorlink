@@ -47,6 +47,7 @@ same is done in plain Python.
 
 import hashlib
 import os
+import queue
 import subprocess
 import tempfile
 import threading
@@ -169,8 +170,10 @@ def _differ(a, b):
     if a == b:
         return 0, 0
     if np is not None:
-        d = np.abs(np.frombuffer(a, np.uint8).astype(np.int16) - np.frombuffer(b, np.uint8))
-        return int(d.max()), int(d.sum())
+        x, y = np.frombuffer(a, np.uint8), np.frombuffer(b, np.uint8)
+        d = np.maximum(x, y)
+        d -= np.minimum(x, y)   # (in 8 bits: twice as fast as the difference of wider numbers)
+        return int(d.max()), int(d.sum(dtype=np.uint64))
     top = total = 0
     for x, y in zip(a, b):
         if x != y:
@@ -184,6 +187,45 @@ def _differ(a, b):
 # ------------------------------------------------------------------------------------------------------------------ #
 # The source
 # ------------------------------------------------------------------------------------------------------------------ #
+
+def _ahead(gen, depth=4):
+    """What gen gives, made by a thread up to `depth` items ahead. Its error is raised at its place; the thread is over
+    when this ends, whatever ends it."""
+    q, over = queue.Queue(depth), threading.Event()
+
+    def put(x):
+        while not over.is_set():
+            try:
+                q.put(x, timeout=0.2)
+                return True
+            except queue.Full:
+                pass
+        return False
+
+    def work():
+        try:
+            for x in gen:
+                if not put((x, None)):
+                    return
+            put((None, None))
+        except BaseException as e:   # noqa: BLE001 (raised where the frames are read)
+            put((None, e))
+        finally:
+            gen.close()
+    t = threading.Thread(target=work, name="encode-read", daemon=True)
+    t.start()
+    try:
+        while True:
+            x, e = q.get()
+            if e is not None:
+                raise e
+            if x is None:
+                return
+            yield x
+    finally:
+        over.set()
+        t.join()
+
 
 class Source:
     """A closed file of raw frames and its .csv, only ever read. geometry: (width, height, pixel format) of a .bin
@@ -251,18 +293,25 @@ class Source:
             return False
 
     def pixels(self):
+        """As _pixels(), read by a thread a few frames ahead: the disk and the decompression do not wait for ffmpeg, nor
+        ffmpeg for them (measured on a Raspberry Pi 5: without it a segment took longer to compare than to record)."""
+        return _ahead(self._pixels())
+
+    def _pixels(self):
         """The 8 high bits of each frame, in order. A .binz: every frame is checked against its CRC-32. A .bin, which
         has none: sha256 is the one of the bytes that were read, once all of them were (who removes the file asks
         whether they were the ones it knows)."""
         n = self.w * self.h
         try:
             if self.packed:
+                # (split Mono12p: the 8 high bits are in the file as they are; view() checks the CRC-32 of the frame as read()
+                # does, without making the frame when the C module is there)
+                split = self.fmt == "Mono12p" and self.reader.transform == segz.T_SPLIT12P
                 for k in range(self.frames):
-                    data = self.reader.read(k)
+                    data = self.reader.view(k) if split else self.reader.read(k)
                     if len(data) != self.fb:
                         raise EncodeError("%s: frame %d has %d bytes" % (self.path, k, len(data)))
-                    # (a Mono12p frame stored split: its first bytes are already the 8 high bits of every pixel)
-                    yield bytes(data.planes[:n]) if data.planes is not None and self.fmt == "Mono12p" else high8(data, self.w, self.h, self.fmt)
+                    yield bytes(memoryview(data.planes)[:n]) if split and data.planes is not None else high8(data, self.w, self.h, self.fmt)
             else:
                 h = hashlib.sha256()
                 with open(self.path, "rb") as f:
@@ -367,9 +416,9 @@ def _go_on(stop, folder, k, what):
 def _feed(cmd, src, folder, stop, say):
     """Gives the frames of the source to ffmpeg. Returns the SHA-256 of what it was given."""
     run = _Run(cmd, _limit(src.frames), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
-    h, broken = hashlib.sha256(), False
+    h, broken, pixels = hashlib.sha256(), False, src.pixels()
     try:
-        for k, px in enumerate(src.pixels()):
+        for k, px in enumerate(pixels):
             _go_on(stop, folder, k, "%s was encoded" % src.path)
             h.update(px)
             try:
@@ -387,6 +436,8 @@ def _feed(cmd, src, folder, stop, say):
     except BaseException:
         run.end(kill=True)
         raise
+    finally:
+        pixels.close()   # (nothing reads the source any more)
     rc, said = run.end()
     if rc != 0 or broken:
         raise EncodeError("ffmpeg ended with %d while %s was encoded: %s" % (rc, src.path, said or "it said nothing"))
@@ -461,14 +512,17 @@ def _decode(ff, path, src, threads, fed, quality, compare, folder, stop, say):
             n += 1
             if say and n % 25 == 0:
                 say("check", n, src.frames)
+        if again is not None and n == src.frames:
+            next(again, None)   # (to its end: that is where it says that the source did not read twice the same)
     except BaseException:
         run.end(kill=True)
         raise
+    finally:
+        if again is not None:
+            again.close()
     rc, said = run.end()
     if rc != 0:
         raise EncodeError("ffmpeg ended with %d while %s was decoded: %s" % (rc, path, said or "it said nothing"))
-    if again is not None:
-        next(again, None)   # (to its end: that is where it says that the source did not read twice the same)
     if n != src.frames:
         raise EncodeError("%s decodes %d frames, its source holds %d" % (path, n, src.frames))
     if not compare:

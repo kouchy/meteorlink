@@ -46,6 +46,7 @@ BLOCK_BYTES = 64 * 2 ** 20     # ... and at most this many bytes (a larger image
 KEPT_BYTES = 256 * 2 ** 20     # blocks kept in memory, in bytes: four large ones (a playback needs its own and two ahead)
 USE_S = 2.0                    # s: a block stays in use this long after a frame of it was given
 PROBE_TIMEOUT = 60
+PROBE_BYTES_S = 20e6           # ... and the time a slow disk takes to give the whole file
 DECODE_TIMEOUT = 60
 _LOCK = threading.Lock()
 _BLOCKS = {}                   # (path, size, mtime_ns, w, h, first frame, frames, frames of the file) -> ([frames], in use until)
@@ -121,7 +122,7 @@ def _layout(path):
     cmd = [fp, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:packet=pts_time",
            "-of", "json", "-f", "matroska", _arg(path)]
     try:
-        out = subprocess.run(cmd, capture_output=True, timeout=PROBE_TIMEOUT, stdin=subprocess.DEVNULL)
+        out = subprocess.run(cmd, capture_output=True, timeout=PROBE_TIMEOUT + sig[0] / PROBE_BYTES_S, stdin=subprocess.DEVNULL)
         j = json.loads(out.stdout or b"{}")
         st = (j.get("streams") or [{}])[0]
         w, h = int(st.get("width") or 0), int(st.get("height") or 0)

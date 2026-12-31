@@ -5,7 +5,7 @@ than the raw frames. This page says what such a file holds, so that it can be re
 
 !!! note "Not made by Campaign yet"
     `meteorlink/recording/encode.py` makes and checks these files, and `meteorlink/recording/encoder.py` replaces the
-    raw file of an event by one. Start does not offer it yet: a night is still recorded in
+    raw file of an event, or of a segment, by one. Start does not offer it yet: a night is still recorded in
     [raw segments](segment-format.md) only. The Viewer and the readers of a night already read these files
     ([section 6](#6-how-meteorlink-reads-them)).
 
@@ -102,6 +102,10 @@ checksum of its own: `source` then also has the `sha256` of the bytes that were 
 For an event the sheet is the file `evt_….mkv.json`, next to the video: `{"version": 1, "event", "raw", "video",
 "written"}`, where `video` is the sheet above and `raw` is what the sheet of the event (`evt_….json`, which never changes)
 says of the raw file the video replaced: its name, its size, its SHA-256.
+
+For a segment it is in a line of `recording/encoded.jsonl`, one JSON object per line: `{"segment": the raw file it
+replaced, "launch", "written", "csv": the size and the SHA-256 of its .csv, "video": the sheet above}`. The line is on the disk before the raw file is removed; of two
+lines for one segment the last one counts.
 
 ## 6. How MeteorLink reads them
 

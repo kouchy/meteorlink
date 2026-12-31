@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The encoder of the events of a night (meteorlink/recording/encoder.py): the raw file of an event goes only once a
-checked video took its place.
+"""The encoder of a night (meteorlink/recording/encoder.py): the raw file of an event, or of a segment of a full
+recording, goes only once a checked video took its place.
 
     python3 dev/test_encoder.py
 
@@ -8,10 +8,13 @@ Small events (64 x 48, Mono12p) written by events.write in a temporary folder, e
 tools/encoder.py. What is asked: whatever stops it, at every step and with SIGKILL at any moment, each event reads back
 as one of its sheets says and gives the right frames; started again, it finishes, with nothing left over and no event
 twice; only the events of a launch that asked are touched; a video that is not right never takes the place of its raw
-file; nothing is written nor removed where the folder is read only. Skipped without ffmpeg (with libx264).
+file; nothing is written nor removed where the folder is read only. The same of the segments of a night recorded in
+full: only those that are closed, of a launch proven to have written them; the frames keep their numbers, their times and
+their labels; an encoder that is too slow loses nothing and says how late it is. Skipped without ffmpeg (with libx264).
 """
 
 import fcntl
+import hashlib
 import json
 import os
 import shutil
@@ -26,7 +29,7 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(1, os.path.dirname(os.path.abspath(__file__)))
-from meteorlink.recording import encode, encoder, events, host, keep, keeper, launches, replay, review, vidseg  # noqa: E402
+from meteorlink.recording import encode, encoded, encoder, events, host, keep, keeper, launches, replay, review, segz, vidseg  # noqa: E402
 import test_vidseg as tv  # noqa: E402
 
 FAILS = []
@@ -112,8 +115,8 @@ convert = lambda cam, name, **k: encoder.convert(cam.p.events, name, k.pop("qual
 
 def test_asked():
     ok = {"mode": "meteors", "codec": CODEC}
-    check("a launch asks for a video by its mode and its codec, both", encoder.asked(ok) == ("lossless", "ultrafast"))
-    bad = [{"mode": "meteors"}, {"mode": "full", "codec": CODEC}, {"mode": "witness", "codec": CODEC}, dict(ok, unreadable="x"), {}, None,
+    check("a launch asks for a video by its mode and its codec, both", encoder.asked(ok) == encoder.asked(dict(ok, mode="full")) == ("lossless", "ultrafast"))
+    bad = [{"mode": "meteors"}, {"mode": "full"}, {"mode": "witness", "codec": CODEC}, dict(ok, unreadable="x"), {}, None,
            dict(ok, codec={"quality": "lossless"}), dict(ok, codec={"quality": "best", "speed": "fast"}), dict(ok, codec={"quality": "high", "speed": "slow"}),
            dict(ok, codec=["lossless", "fast"]), dict(ok, codec={"quality": ["high"], "speed": "fast"}), dict(ok, codec="high")]
     check("... anything else asks for nothing", [encoder.asked(r) for r in bad] == [None] * len(bad), [encoder.asked(r) for r in bad])
@@ -613,6 +616,434 @@ def test_removal(base):
           and all(events.images_path(L.p.events, x).endswith(".mkv") for x in names), (bad[:5], seen))
 
 
+# --------------------------------------------------------------------------------------------------------------------
+# The segments of a night recorded in full
+# --------------------------------------------------------------------------------------------------------------------
+
+ZIP = "zstd" if segz.codec_available(segz.CODEC_ZSTD)[0] else True   # (as a driver writes them, where Python has zstd)
+
+
+def full(base, name, lens=(30, 30, 30), packed=True, closed=True, codec=CODEC, mode=launches.FULL, **more):
+    """The folder of a camera with a launch recorded in full, its segments announced: 30 frames each, one after the other."""
+    cam = tv.Cam(os.path.join(base, name))
+    t, fi = T0, 0
+    for i, n in enumerate(lens):
+        cam.seg(t, n, fi, packed=(ZIP if i % 2 == 0 else False) if packed is None else packed and ZIP)
+        t, fi = t + 2, fi + n
+    cam.put(cam.log, "[2026-12-18T13:20:00Z] (II) night runner: " + launches.start_line(1, "L1", mode) + "driver acquire\n")
+    for path, first, _ in cam.segs:
+        cam.put(cam.log, "[2026-12-18T13:20:00Z] (II) segment %s first=%d\n" % (os.path.basename(path), first), "a")
+    record(cam, 1, codec=codec, mode=mode, closed=closed, **more)
+    return cam
+
+
+def rec_files(cam):
+    return sorted(f for f in os.listdir(cam.p.recording) if f.startswith("seg_"))
+
+
+def stems(cam):
+    return [os.path.splitext(os.path.basename(p))[0] for p, _, _ in cam.segs]
+
+
+def done_files(cam, n=None):
+    return sorted(s + e for s in stems(cam)[:n] for e in (".csv", ".mkv"))
+
+
+def night_right(cam, exact=True):
+    """Every frame of the night, as the Viewer reads it, is the one the camera gave (its 8 high bits)."""
+    vidseg.forget()
+    n = replay.Night(cam.folder)
+    n.refresh(max_age=0)
+    total = sum(x[2] for x in cam.segs)
+    if n.idx.total != total:
+        return False
+    for g in range(total):
+        data, meta = n.frame(g)
+        px = data if meta.get("encoded") else encode.high8(data, W, H, FMT)
+        want = tv.high8(g)
+        if px != want and (exact or max(abs(a - b) for a, b in zip(px, want)) > encode.MAX_DIFF):
+            return False
+    return True
+
+
+def segment(cam, i=0, **k):
+    return encoder.convert_segment(cam.p.recording, stems(cam)[i], k.pop("quality", "lossless"), "ultrafast", 1, geometry=(W, H, FMT), **k)
+
+
+def test_segment(base):
+    for packed in (False, True):
+        cam = full(base, "seg%d" % packed, packed=packed)
+        raw = cam.segs[0][0]
+        csv = open(os.path.splitext(raw)[0] + ".csv", "rb").read()
+        size = os.path.getsize(raw)
+        n = cam.night()
+        was = tv.state(n)
+        got = segment(cam, quality="high" if packed else "lossless")
+        line = encoded.read(cam.p.recording)[stems(cam)[0]]
+        check("a segment (%s) encoded: its raw file is gone, its .csv is as it was byte for byte, the others are not touched" % os.path.splitext(raw)[1],
+              rec_files(cam) == sorted(done_files(cam, 1) + [os.path.basename(p) for p, _, _ in cam.segs[1:]] + [x + ".csv" for x in stems(cam)[1:]])
+              and open(os.path.splitext(raw)[0] + ".csv", "rb").read() == csv, rec_files(cam))
+        check("... the register says which file it replaced and how its video was compared", line["segment"] == os.path.basename(raw) and line["launch"] == 1
+              and line["video"]["check"]["level"] == "compare" and line["video"]["source"]["bytes"] == size == got["raw_bytes"] and got["frames"] == 30, (line, got))
+        n.refresh(max_age=0)
+        check("... every frame of the night keeps its number, its segment, its rank and its time, and shows the same image", tv.state(n) == was and night_right(cam, not packed))
+        check("... there is nothing left to do of it", segment(cam) is None)
+    # the raw file goes while the Viewer reads it
+    for packed in (False, True):
+        cam = full(base, "live%d" % packed, packed=packed)
+        n = replay.Night(cam.folder)
+        n.refresh(max_age=0)
+        a = n.frame(5)
+        segment(cam)
+        n.t = time.time()   # (the night was looked at just now: it still names the raw file)
+        b = n.frame(5)
+        check("a night being read while its segment (%s) is encoded: the same frame, no error between" % (".binz" if packed else ".bin"),
+              a[1]["fmt"] == FMT and b[1].get("encoded") == "H.264" and b[0] == tv.high8(5) and (a[1]["g"], a[1]["utc"]) == (b[1]["g"], b[1]["utc"]), (a[1], b[1]))
+
+
+def test_segment_stops(base):
+    seen = []
+    cam = full(base, "s-steps", lens=(12,))
+    with mock.patch.object(encoder, "_at", lambda s: seen.append((encoder, s))), mock.patch.object(encode, "_at", lambda s: seen.append((encode, s))):
+        segment(cam)
+    check("the steps of a segment: its raw file goes last", [s for m, s in seen if m is encoder] == ["encode", "read back", "register", "verify the video", "raw", "gone"], seen)
+    for i, (mod, step) in enumerate(seen):
+        for hard in (False, True):
+            cam = full(base, "s-stop%d%d" % (i, hard), lens=(12,), packed=bool(i % 2))
+            held = []
+
+            def at(s, mod=mod, step=step):
+                if s == step:
+                    held.append(1)
+                    raise Stop()
+            with mock.patch.object(mod, "_at", at):
+                try:
+                    if hard:
+                        with mock.patch.object(encode, "_drop", lambda *a: None):
+                            segment(cam)
+                    else:
+                        segment(cam)
+                except Stop:
+                    pass
+            there, whole = rec_files(cam), night_right(cam)
+            raw = os.path.exists(cam.segs[0][0])
+            again = segment(cam)
+            check("a segment stopped before %s/%s%s: the night is whole (%s); again: encoded, nothing left over" % (mod.__name__.split(".")[-1], step, ", killed" if hard else "",
+                  "raw" if raw else "video"), held and whole and raw == (step != "gone") and (again is not None) == raw and rec_files(cam) == done_files(cam)
+                  and night_right(cam), (there, rec_files(cam), again))
+    # the line of the register cut by a power cut: it says nothing, and the next one is a line of its own
+    cam = full(base, "s-line", lens=(12,))
+
+    def cut(rec, line):
+        with open(os.path.join(rec, encoded.FILE), "w") as f:
+            f.write(json.dumps(line)[:80])
+        raise Stop()
+    with mock.patch.object(encoded, "add", cut):
+        try:
+            segment(cam)
+        except Stop:
+            pass
+    before = (encoded.read(cam.p.recording), os.path.exists(cam.segs[0][0]))
+    segment(cam)
+    check("the line of the register cut short: it says nothing, the raw file is there; again: encoded, with a whole line", before == ({}, True)
+          and rec_files(cam) == done_files(cam) and list(encoded.read(cam.p.recording)) == stems(cam), (before, rec_files(cam)))
+
+
+def test_segment_wrong(base):
+    def fails(what, cam, word="", **k):
+        try:
+            segment(cam, **k)
+            err = None
+        except (events.EventError, encode.EncodeError, OSError) as e:
+            err = str(e)
+        check(what, err is not None and word in err and os.path.exists(cam.segs[0][0]) and night_right(cam), (err, rec_files(cam)))
+
+    def spoil(step, what):
+        def at(s):
+            if s == step:
+                what()
+        return mock.patch.object(encoder, "_at", at)
+    cam = full(base, "w-flip", packed=False, lens=(30,))
+    raw, video = cam.segs[0][0], os.path.join(cam.p.recording, stems(cam)[0] + ".mkv")
+
+    def flip():
+        with open(video, "r+b") as f:
+            f.seek(os.path.getsize(video) // 2)
+            b = f.read(1)
+            f.seek(-1, 1)
+            f.write(bytes([b[0] ^ 0xFF]))
+    for step in ("register", "verify the video"):
+        with spoil(step, flip):
+            fails("the video of a segment damaged on the disk before \"%s\": the raw file stays" % step, cam, "not on the disk")
+    with mock.patch.object(vidseg, "read_frame", lambda p, k, w, h: bytes(w * h)):
+        fails("a video the Viewer would not read as its segment: the raw file stays", cam, "does not read back")
+    check("... and that video is not kept", not os.path.exists(video))
+    with mock.patch.object(encoded, "add", side_effect=OSError("no room")):
+        fails("a register that cannot be written: the raw file stays", cam, "no room")
+    with spoil("raw", lambda: os.utime(raw, (1, 1))):
+        fails("a segment touched while it was encoded stays", cam, "changed")
+    with mock.patch.object(encode, "encode_file", side_effect=AssertionError("encoded again")):
+        got = segment(cam)
+    check("... its video is whole and has its line: the next turn does not make it again", got and got["again"] and rec_files(cam) == done_files(cam) and night_right(cam), got)
+
+    # the .csv, which the driver does not sync, comes back shorter after a power cut
+    cam = full(base, "w-csv", lens=(12,))
+    csv = os.path.splitext(cam.segs[0][0])[0] + ".csv"
+    with mock.patch.object(encoder, "_raw_goes", side_effect=Stop()):
+        try:
+            segment(cam)
+        except Stop:
+            pass
+    whole = open(csv, "rb").read()
+    check("the register says what the .csv was on the disk", encoded.read(cam.p.recording)[stems(cam)[0]]["csv"] == {"bytes": len(whole), "sha256": hashlib.sha256(whole).hexdigest()})
+    was = rec_files(cam)
+    for left in (whole[:len(whole) // 2], whole[:whole[:-1].rfind(b"\n") + 1], b""):
+        with open(csv, "wb") as f:
+            f.write(left)
+        try:
+            segment(cam)
+            err = None
+        except (events.EventError, encode.EncodeError) as e:
+            err = str(e)
+        check("a .csv cut to %d of its %d bytes, next to a whole video and its line: the raw file stays, nothing is removed" % (len(left), len(whole)), err and rec_files(cam) == was, (err, rec_files(cam)))
+    with open(csv, "wb") as f:
+        f.write(whole.replace(b",0,", b",1,", 1))
+    try:
+        segment(cam)
+        err = None
+    except events.EventError as e:
+        err = str(e)
+    check("... nor when it says something else with as many rows", err and "no more the one" in err and rec_files(cam) == was, err)
+    with open(csv, "wb") as f:
+        f.write(whole)
+    synced, real = [], os.fsync
+
+    def fsync(fd):
+        synced.append(os.fstat(fd).st_ino)
+        return real(fd)
+    cam = full(base, "w-sync", lens=(12,))
+    csv = os.path.splitext(cam.segs[0][0])[0] + ".csv"
+
+    def before(step):
+        if step == "raw":
+            synced.append("raw")
+    with mock.patch.object(os, "fsync", fsync), mock.patch.object(encoder, "_at", before):
+        segment(cam)
+    check("the .csv is given to the disk before the raw file goes", os.stat(csv).st_ino in synced[:synced.index("raw")])
+    cam = full(base, "w-sync2", lens=(12,))
+    with mock.patch.object(encoder, "_raw_goes", side_effect=Stop()):
+        try:
+            segment(cam)
+        except Stop:
+            pass
+    del synced[:]
+    with mock.patch.object(os, "fsync", fsync), mock.patch.object(encoder, "_at", before):
+        got = segment(cam)
+    check("... and the register again, by the program that finds its line after a stop", got["again"]
+          and os.stat(os.path.join(cam.p.recording, encoded.FILE)).st_ino in synced[:synced.index("raw")], synced)
+
+    cam = full(base, "w-two", lens=(12,), packed=False)
+    shutil.copy(cam.segs[0][0], os.path.splitext(cam.segs[0][0])[0] + ".binz")
+    fails("a segment with two raw files is not touched", cam, "two raw files")
+    cam = full(base, "w-open", lens=(12,))
+    with open(cam.segs[0][0], "r+b") as f:
+        f.truncate(os.path.getsize(cam.segs[0][0]) - 40)
+    try:
+        segment(cam)
+        err = None
+    except encode.EncodeError as e:
+        err = str(e)
+    check("a segment that was never closed (a power cut) stays raw", err and "not closed" in err and os.path.exists(cam.segs[0][0]) and not os.path.exists(encode.video_path(cam.segs[0][0])), err)
+    # what is next to a raw file that does not read whole is not removed
+    cam = full(base, "w-last", lens=(12,))
+    with mock.patch.object(encoder, "_raw_goes", side_effect=Stop()):
+        try:
+            segment(cam)
+        except Stop:
+            pass
+    os.remove(os.path.join(cam.p.recording, encoded.FILE))
+    with open(cam.segs[0][0], "r+b") as f:
+        f.seek(os.path.getsize(cam.segs[0][0]) // 3)
+        f.write(b"\xff" * 64)
+    was = rec_files(cam)
+    try:
+        segment(cam)
+        err = None
+    except encode.EncodeError as e:
+        err = str(e)
+    check("a raw file that does not read, next to a video without its line: neither is removed", err and rec_files(cam) == was, (err, was, rec_files(cam)))
+
+    was_host, h = host.HOST[0], Marked(base)
+    host.set_host(h)
+    try:
+        for step in ("encode", "read back", "register", "verify the video", "raw"):
+            h.closed = False
+            cam = full(base, "s-ro" + step.replace(" ", ""), lens=(12,))
+            sizes = []
+
+            def close():
+                h.closed = True
+                sizes.append(sorted(os.listdir(cam.p.recording)))
+            with spoil(step, close):
+                try:
+                    segment(cam)
+                    err = None
+                except (events.EventError, encode.EncodeError) as e:
+                    err = str(e)
+            h.closed = False
+            check("the folder marked read only before \"%s\" of a segment: nothing is written nor removed there any more" % step,
+                  err and "read only" in err and sorted(os.listdir(cam.p.recording)) == sizes[0] and os.path.exists(cam.segs[0][0]) and night_right(cam), (err, sizes))
+    finally:
+        host.set_host(was_host)
+
+
+def test_segment_which(base):
+    """Which segments are taken."""
+    todo = lambda cam: [x[0] for x in encoder.Encoder(cam.folder, boot="boot-1").todo()[0]]
+    alive = {"closed": False, "driver": {"pid": os.getpid(), "sid": os.getsid(0)}}
+    cam = full(base, "t-live", **alive)
+    with mock.patch.object(launches, "session_alive", lambda sid: True):
+        check("while the driver records: every segment but the last one it announced, the oldest first", todo(cam) == stems(cam)[:2], todo(cam))
+    with mock.patch.object(launches, "session_alive", lambda sid: None):
+        check("... nothing says whether it lives: the same", todo(cam) == stems(cam)[:2], todo(cam))
+    with mock.patch.object(launches, "session_alive", lambda sid: False):
+        check("... the driver is gone: the last one too", todo(cam) == stems(cam), todo(cam))
+    cam.put(os.path.join(cam.p.recording, "seg_20261218_120000.000000.bin"), "x" * FB)
+    cam.put(os.path.join(cam.p.recording, "seg_20261218_120000.000000.csv"), tv.HEAD)
+    record(cam, 1, mode=launches.FULL)
+    check("a segment no launch announced (a file copied by hand) is not taken", todo(cam) == stems(cam), todo(cam))
+    for what, k in (("asked nothing", {"codec": None}), ("keeps its meteors only (its segments are the buffer of the keeper)", {"mode": launches.METEORS})):
+        check("the segments of a launch that %s are not taken" % what, todo(full(base, "t-" + what[:9].replace(" ", ""), **k)) == [])
+    cam = full(base, "t-before", alive_before=[7])
+    said = []
+    e = encoder.Encoder(cam.folder, said.append, boot="boot-1")
+    check("... nor those of a launch that is not proven to have written them, which is said", e.todo()[0] == [] and len(said) == 1 and "stay raw" in said[0], said)
+    cam = full(base, "t-unread")
+    with open(launches.record_path(cam.p.acquisition, 1), "w") as f:
+        f.write("{cut")
+    check("... nor those of a launch whose record cannot be read", todo(cam) == [])
+    # room on the disk
+    cam = full(base, "t-room")
+    e = encoder.Encoder(cam.folder, boot="boot-1")
+    jobs = e.todo()[0]
+    size = os.path.getsize(cam.segs[0][0])
+
+    def one(free, job):
+        with mock.patch.object(encoder.shutil, "disk_usage", lambda p: mock.Mock(free=free)):
+            try:
+                return e.one(*job, 3)
+            except encoder.NoRoom as err:
+                return str(err)
+    left = encoder.ROOM_LEFT
+    e.open = stems(cam)[2]   # (its raw file was just written)
+    a = [one(left + 2 * size - 1, jobs[0]), one(left + size, jobs[0])]
+    b = one(left + 2 * size, jobs[0])
+    check("while a segment is written: room for it and for a video as large as the raw file is asked", all("no room" in str(x) for x in a) and b is True and night_right(cam), (a, b))
+    share = e.ratio[1]
+    e2 = encoder.Encoder(cam.folder, boot="boot-1")
+    check("... a program that starts again takes the share of a video from the register", e2._share("lossless") == share and e2._share("high") is None)
+    e2.open = e.open
+    check("... and then asks twice that share, and the room of the segment being written", abs(e2._room("lossless", 1000) - (1000 + min(1000, 2000 * share))) < 1
+          and e2._room("high", 1000) == 2000, (share, e2._room("lossless", 1000)))
+    os.utime(cam.segs[2][0], (1, 1))
+    check("nothing is written (a driver that waits for room, a night that is over): little is asked, whatever is known", e2._room("high", 1000) == 250
+          and abs(e2._room("lossless", 1000) - 1000 * min(1, 1.2 * share)) < 1)
+    size = os.path.getsize(cam.segs[1][0])
+    c = [one(left + int(min(1, 1.2 * share) * size) - 2, jobs[1]), one(left + int(min(1, 1.2 * share) * size) + 2, jobs[1])]
+    check("... so that the encoder and the driver never wait for each other", "no room" in str(c[0]) and c[1] is True and night_right(cam), c)
+
+
+def state_of(cam):
+    with open(os.path.join(cam.p.events, encoder.STATE)) as f:
+        return json.load(f)
+
+
+def test_segment_program(base):
+    # a night that records: segments come, the encoder follows
+    alive = {"closed": False, "driver": {"pid": os.getpid(), "sid": os.getsid(0)}}
+    cam = full(base, "p-night", lens=(30, 30), **alive)
+    p = program(cam, "--launch", "1", "--quiet", "0.3", "--threads", "2")
+    ok = wait(lambda: not os.path.exists(cam.segs[0][0]))
+    open_one = os.path.exists(cam.segs[1][0])
+    for i in range(2, 5):
+        path = cam.seg(T0 + 2 * i, 30, 30 * i, packed=True)
+        cam.put(cam.log, "[2026-12-18T13:20:00Z] (II) segment %s first=%d\n" % (os.path.basename(path), 30 * i), "a")
+        ok = wait(lambda: not os.path.exists(cam.segs[i - 1][0])) and ok
+        open_one = open_one and os.path.exists(path)
+    record(cam, 1, mode=launches.FULL)
+    said = p.communicate(timeout=60)[0]
+    j = journal(cam)
+    check("the program follows a night recorded in full: each segment once a later one is announced, the last one once the launch is over, then it ends (0)",
+          ok and open_one and p.returncode == 0 and rec_files(cam) == done_files(cam) and night_right(cam), (p.returncode, rec_files(cam), said))
+    check("... each segment once in its journal and in the register", [x["segment"] for x in j if x.get("encoded")] == stems(cam)
+          and list(encoded.read(cam.p.recording)) == stems(cam) and j[-1]["done"] == 5 and state_of(cam)["waiting"] == 0 and state_of(cam)["since"] is None, j)
+
+    # killed at any moment; .bin and .binz side by side
+    cam = full(base, "p-kill", lens=(60,) * 5, packed=None)
+    t0, bad, seen, i, delay = time.monotonic(), [], set(), 0, 0.15
+    while any(os.path.exists(x[0]) for x in cam.segs) and i < 60:
+        p = program(cam, "--once")
+        time.sleep(delay)
+        p.send_signal(signal.SIGKILL if i % 3 else signal.SIGTERM)
+        p.communicate(timeout=60)
+        now = rec_files(cam)
+        seen.add(tuple(sorted({f.split(".", 2)[2] for f in now})))
+        if not night_right(cam):
+            bad.append((i, delay, now))
+        delay, i = 0.15 + (delay + 0.037 - 0.15) % 0.7, i + 1
+    p = program(cam, "--once")
+    said = p.communicate(timeout=60)[0]
+    check("killed %d times at any moment (%d different states left): the whole night reads each time, and all is encoded in the end, nothing left over (%.0f s)"
+          % (i, len(seen), time.monotonic() - t0), not bad and len(seen) >= 2 and rec_files(cam) == done_files(cam) and p.returncode == 0 and night_right(cam), (bad[:2], rec_files(cam), said))
+
+    # too slow
+    cam = full(base, "p-slow", lens=(12,) * 6)
+    for k, (path, _, _) in enumerate(cam.segs):
+        os.utime(path, (time.time() - 3000 + 60 * k,) * 2)
+    told, real = [], encoder.sys.stderr
+
+    class Err:
+        write, flush = staticmethod(told.append), staticmethod(lambda: None)
+    encoder.sys.stderr = Err
+    try:
+        rc = encoder.main([cam.folder, "--once", "--boot", "boot-1"])
+    finally:
+        encoder.sys.stderr = real
+    late = [x for x in told if "LATE" in x]
+    check("an encoder that is late says so, once for each time that doubled, with how many wait; nothing is lost, and it says when it has caught up",
+          rc == 0 and len(late) == 1 and "the oldest for 50 min" in late[0] and any("no longer late" in x for x in told)
+          and [x.get("late_s") is not None for x in journal(cam)].count(True) == 2 and rec_files(cam) == done_files(cam) and night_right(cam), (rc, told))
+
+    e = encoder.Encoder(cam.folder, told.append, boot="boot-1")
+    del told[:]
+    e.since = time.time() - 500
+    for wait_s in (500, 700, 900, 1300, 1500, 2500, 100, 700):
+        e.since = time.time() - wait_s
+        e.lateness(3)
+    check("... said at 10 minutes and each time that doubles, then when it is over, and again if it comes back",
+          [("LATE" in x, "no longer" in x) for x in told] == [(True, False)] * 3 + [(False, True), (True, False)], told)
+
+    # a failure of one segment does not hold the others, nor is it tried again at once
+    cam = full(base, "p-one", lens=(12, 12, 12))
+    shutil.copy(cam.segs[1][0], os.path.splitext(cam.segs[1][0])[0] + ".bin")
+    rc = encoder.main([cam.folder, "--once", "--boot", "boot-1"])
+    check("one segment that cannot be encoded: tried once in this turn, the others are encoded (1)", rc == 1 and len([x for x in journal(cam) if x.get("failed") and x.get("segment")]) == 1
+          and [os.path.exists(x[0]) for x in cam.segs] == [False, True, False], (rc, journal(cam)))
+
+    # a later launch that records
+    cam = full(base, "p-newer", lens=(30, 30))
+    record(cam, 2, mode=launches.FULL, log_size=os.path.getsize(cam.log), **alive)
+    p = program(cam, "--launch", "1", "--quiet", "30")
+    p.communicate(timeout=60)
+    check("the encoder of a launch that is over leaves its place at once to the one of a later launch that records (2)", p.returncode == 2 and night_right(cam)
+          and os.path.exists(cam.segs[0][0]), p.returncode)
+    p = program(cam, "--launch", "2", "--with-parent", str(os.getpid()))
+    ok = wait(lambda: rec_files(cam) == done_files(cam))
+    p.terminate()
+    p.communicate(timeout=60)
+    check("... which takes what was left", ok and night_right(cam), rec_files(cam))
+
+
 def main():
     why = encode.available()
     test_asked()
@@ -628,7 +1059,8 @@ def main():
             host.set_host(Marked(tmp))
             review.GT_DIR = os.path.join(tmp, "state", "ground_truth")
             replay.set_traj_dir(replay.TRAJ_IN_RUN, os.path.join(tmp, "state", "traj_cache"))
-            for t in (test_convert, test_stops, test_wrong, test_folder, test_program, test_killed, test_keeper, test_removal):
+            for t in (test_convert, test_stops, test_wrong, test_folder, test_program, test_killed, test_keeper, test_removal,
+                      test_segment, test_segment_stops, test_segment_wrong, test_segment_which, test_segment_program):
                 t(tmp)
         finally:
             host.set_host(kept)

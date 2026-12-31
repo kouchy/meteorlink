@@ -19,6 +19,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -160,6 +161,33 @@ def test_high8(tmp):
     check("differences of two frames, with and without numpy", plain == (encode._differ(a, b), (0, 0)) and plain[0] == (199, sum(abs(2 * i - 199) for i in range(200))), plain)
     check("a pixel format that is not gray is refused, with the reason", "BayerRG8" in (encode.refusal("BayerRG8") or "") and encode.refusal("Mono12p") is None)
     check("Mono12p of an odd number of pixels, a format unknown: no frame size", encode.frame_bytes(3, 3, "Mono12p") is None and encode.frame_bytes(4, 4, "RGB8") is None)
+
+
+def test_ahead():
+    """What reads the source ahead of ffmpeg."""
+    fds = threading.active_count()
+
+    def gen(n, bad=None):
+        try:
+            for i in range(n):
+                if i == bad:
+                    raise encode.EncodeError("bad %d" % i)
+                yield i
+        finally:
+            ended.append(n)
+    ended, got = [], []
+    check("the source read ahead: everything, in order", list(encode._ahead(gen(100))) == list(range(100)))
+    try:
+        for x in encode._ahead(gen(50, bad=20)):
+            got.append(x)
+        err = None
+    except encode.EncodeError as e:
+        err = str(e)
+    check("... its error comes at its place", got == list(range(20)) and err == "bad 20", (got, err))
+    a = encode._ahead(gen(10 ** 6))
+    next(a)
+    a.close()
+    check("... who stops early leaves no thread, and the source is closed", threading.active_count() == fds and ended == [100, 50, 10 ** 6], (threading.active_count(), ended))
 
 
 def test_sources(tmp):
@@ -510,6 +538,7 @@ def main():
     tmp = tempfile.mkdtemp(prefix="ml-encode-")
     try:
         test_high8(tmp)
+        test_ahead()
         test_sources(tmp)
         test_fakes(tmp)
         why = encode.available()

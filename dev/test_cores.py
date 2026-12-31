@@ -99,6 +99,16 @@ def test_claims(tmp):
         check("a runner that died (its number used again) holds nothing", cores.others(tmp, PI) == {0, 1, 2, 3})
 
 
+def test_children():
+    p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        got = cores.children(os.getpid())
+        check("the processes a process started (none can be told without /proc)", (p.pid in got) if os.path.isdir("/proc/self/task") else got == [], got)
+    finally:
+        p.kill()
+        p.wait()
+
+
 def test_gate():
     night, now, top, lowered = [True], [0], [0], []
 
@@ -310,6 +320,7 @@ for fn in (test_setting, test_claims):
         if fn is test_claims and cores.fcntl is None:
             continue
         fn(d)
+test_children()
 test_gate()
 if cores.can() and ids("/"):
     with tempfile.TemporaryDirectory() as d:

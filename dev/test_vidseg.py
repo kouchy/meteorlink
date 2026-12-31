@@ -89,7 +89,7 @@ class Cam:
     def seg(self, t, n, fi0, packed=False):
         path = os.path.join(self.p.recording, "seg_" + stamp(t) + (segz.EXT if packed else ".bin"))
         if packed:
-            w = segz.Writer(path, W, H, FMT, FB, codec="none")
+            w = segz.Writer(path, W, H, FMT, FB, codec="zstd" if packed == "zstd" else "none")
             for k in range(n):
                 w.write(pack(values(fi0 + k)))
             w.close()

@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""The encoder of a night: the raw file of frames of each event is replaced by a checked H.264 video of its 8 high bits.
+"""The encoder of a night: raw files of frames replaced by checked H.264 videos of their 8 high bits.
 
     python3 tools/encoder.py CAMERA_FOLDER [--launch N] [--every 5] [--once]
 
-THE RAW FILE OF AN EVENT IS REMOVED once its video was checked: the low bits of its pixels are gone for good. Only the
-events of a launch that asked for it are touched, and its record is what says so (launches.py, written by the night
-runner): the mode "meteors" and
+THE RAW FILE IS REMOVED once its video was compared with it: the low bits of its pixels are gone for good. Only what a
+launch that asked for it recorded is touched, and its record is what says so (launches.py, written by the night runner):
 
     "codec": {"quality": "lossless" or "high", "speed": one of encode.SPEEDS}
 
-A launch of before, one that asked nothing, one whose record cannot be read: its events stay as they are. The segments
-of recording/ are never touched here.
+    mode "meteors"   its events (events/evt_*): convert(). Its segments are the buffer of the keeper, never touched here
+    mode "full"      its segments (recording/seg_*), each one once it is closed: convert_segment()
+
+A launch of before, one that asked nothing, one whose record cannot be read: everything stays as it is.
 
 convert() replaces one event, in this order, so that a stop at any moment (the program killed, the power cut, the disk
 full) leaves an event that reads back as one of its sheets says, and never the frames of an event in no file:
@@ -23,15 +24,25 @@ full) leaves an event that reads back as one of its sheets says, and never the f
     6. the raw file, which must not have changed since 1, is removed. LAST, and nothing else ever is but what a stop
        of this program left.
 
-What a stop leaves: a .part (made again), a video without its sheet or that is not what its sheet says (removed, once the
-raw file was verified, and made again), or a whole video next to its raw file (step 5 again, then 6). An event with a video
-and no raw file is never touched.
+convert_segment() does the same with a segment, which has no sheet: its .binz says itself whether it reads right (a CRC-32
+per frame), a few of its frames are compared once more as the Viewer reads them (3), and what the video is goes to a line
+of recording/encoded.jsonl (encoded.py) in the place of the sheet (4), with what its .csv is: synced there, as the driver
+does not do it, and looked at again with the video in 5.
 
-The program goes on from one event to the next, one at a time and at a low priority (who starts it says so). It keeps
-nothing in memory that counts: started again, it finds what is left to do in the folder, for every launch that asked.
-One at a time for a camera (a lock in events/). With --launch it ends by itself once that launch is over, the keeper
-has written its last event and nothing is left to encode. events/encoder.jsonl says what was done, and
-events/encoder_state.json where it stands.
+A segment is taken when its launch is PROVEN to have written it (launches.Launches) and it is closed for good: its driver
+announced a later one, or is over. The oldest first. One that a power cut left without its end (a .binz without its footer,
+a .csv that has not one row per frame) stays raw.
+
+What a stop leaves: a .part (made again), a video without its sheet or its line, or that is not what they say (removed,
+once the raw file was read whole, and made again), or a whole video next to its raw file (step 5 again, then 6). A video
+without a raw file is never touched.
+
+The program goes on from one file to the next (who starts it says at what priority), one at a time (on four cores one encoding compared frame by
+frame takes three: two at the same time are not faster, measured). It keeps nothing in
+memory that counts: started again, it finds what is left to do in the folder, for every launch that asked. One at a time
+for a camera (a lock in events/). A program slower than the camera loses nothing: the raw files wait, take room on the
+disk, and it says how late it is. With --launch it ends by itself once that launch is over, the keeper has written its last
+event and nothing is left to encode. events/encoder.jsonl says what was done, and events/encoder_state.json where it stands.
 
 Needs ffmpeg with libx264; else standard library only.
 """
@@ -47,7 +58,7 @@ import sys
 import threading
 import time
 
-from meteorlink.recording import encode, events, host, keeper, launches, layout, segz, vidseg
+from meteorlink.recording import encode, encoded, events, host, keeper, launches, layout, segz, vidseg
 
 JOURNAL = "encoder.jsonl"
 LOCK = "encoder.lock"
@@ -58,24 +69,28 @@ RETRY_S = 60.0              # ... after that long
 QUIET_S = 60.0              # the launch is over, nothing to do and no keeper at work for that long: the program ends
 STATE_S = 30.0
 IDLE_MOST_S = 6 * 3600.0    # nothing to do and no keeper at work for that long, and nobody can say that the launch is over: the program ends too
+FIRST_SHARE = 0.25          # of its raw file: what a video is taken for before one was made (0.02 to 0.1 measured on a night sky)
+WRITTEN_S = 30.0            # a segment that grew since then is being written
+LATE_S = 600.0              # the oldest closed segment waits for that long: said, and again each time that doubles
 FPS_MOST = 200.0            # of the times written in a video (no time of the night: the .csv has them); beyond, a reader could not tell its frames apart
 
 
 class NotNow(Exception):
-    """Nothing is wrong with the event: it waits (no room on the disk, a stop)."""
+    """Nothing is wrong with the file: it waits (no room on the disk, a stop)."""
 
 
 class NoRoom(NotNow):
-    """The disk has not the room of the video of this event: a smaller one may still go, and make room."""
+    """The disk has not the room of the video of this file: a smaller one may still go, and make room."""
 
 
 def _at(step):
-    """Called before each step of convert() (the tests stop it there)."""
+    """Called before each step of convert() and convert_segment() (the tests stop it there)."""
 
 
 def asked(rec):
-    """(quality, speed) when the record of a launch asks for its events in a video, else None."""
-    c = rec.get("codec") if isinstance(rec, dict) and rec.get("mode") == launches.METEORS and not rec.get("unreadable") else None
+    """(quality, speed) when the record of a launch asks for what it keeps in videos (its events, or its segments when it is
+    recorded in full), else None."""
+    c = rec.get("codec") if isinstance(rec, dict) and rec.get("mode") in (launches.METEORS, launches.FULL) and not rec.get("unreadable") else None
     if not isinstance(c, dict) or not isinstance(c.get("quality"), str) or not isinstance(c.get("speed"), str):
         return None
     return (c["quality"], c["speed"]) if c["quality"] in encode.QUALITIES and c["speed"] in encode.SPEEDS else None
@@ -104,6 +119,21 @@ def _reads(path, info, stop=None):
         raise events.EventError("its video does not read back: %s" % e)
     if info["quality"] == "lossless" and h.hexdigest() != info["pixels_sha256"]:
         raise events.EventError("its video does not read back as its frames")
+
+
+def _raw_goes(folder, raw, st):
+    """The last step: the raw file is removed, unless it is no more the one st describes."""
+    with host.writing(folder):
+        events._refuse_read_only(folder)
+        now = os.lstat(raw)
+        if (now.st_mode, now.st_size, now.st_mtime_ns) != (st.st_mode, st.st_size, st.st_mtime_ns):
+            raise events.EventError("%s changed while it was encoded" % raw)
+        os.unlink(raw)
+    _at("gone")
+    try:
+        events._sync_dir(folder)
+    except events.EventError:
+        pass   # (gone all the same; a raw file that comes back after a power cut is what counts again, and goes again)
 
 
 def convert(folder, name, quality, speed, geometry=None, fps=25.0, threads=1, stop=None, say=None):
@@ -152,31 +182,135 @@ def convert(folder, name, quality, speed, geometry=None, fps=25.0, threads=1, st
     _at("raw")
     if stop and stop():
         raise encode.Stopped("stopped before the raw file of %s went" % name)
-    with host.writing(folder):
-        events._refuse_read_only(folder)
-        now = os.lstat(raw)
-        if (now.st_mode, now.st_size, now.st_mtime_ns) != (st.st_mode, st.st_size, st.st_mtime_ns):
-            raise events.EventError("%s changed while it was encoded" % raw)
-        os.unlink(raw)
-    _at("gone")
-    try:
-        events._sync_dir(folder)
-    except events.EventError:
-        pass   # (gone all the same; a raw file that comes back after a power cut is the event again, and goes again)
+    _raw_goes(folder, raw, st)
     return {"raw_bytes": st.st_size, "bytes": info["bytes"], "frames": info["frames"], "quality": info["quality"], "speed": info["speed"],
             "max_diff": info["check"].get("max_diff"), "again": whole, "seconds": round(time.monotonic() - t0, 1)}
 
 
-class Encoder:
-    """The events of the folder of a camera that are to be encoded, and what became of them."""
+def raw_files(folder, stem):
+    """The raw files of a segment that are there: one, or none any more."""
+    return [p for p in (os.path.join(folder, stem + x) for x in (segz.EXT, ".bin")) if os.path.lexists(p)]
 
-    def __init__(self, folder, say=None, stop=None, threads=1, launch=None):
+
+def _shown(raw, video, source, info):
+    """The first, the middle and the last frame of a segment, read in its video as the Viewer does, against its raw file."""
+    n, w, h = info["frames"], info["width"], info["height"]
+    try:
+        if vidseg.probe(video) != {"w": w, "h": h, "frames": n}:
+            raise events.EventError("%s does not list the frames of its segment" % video)
+        for k in sorted({0, n // 2, n - 1}):
+            if source.packed:
+                data = segz.read_frame(raw, k)
+            else:
+                with open(raw, "rb") as f:
+                    f.seek(k * source.fb)
+                    data = f.read(source.fb)
+            top, _ = encode._differ(vidseg.read_frame(video, k, w, h), encode.high8(data, w, h, source.fmt))
+            if top > (encode.MAX_DIFF if info["quality"] == "high" else 0):
+                raise events.EventError("%s: frame %d does not read back as the one of its segment" % (video, k))
+    except (vidseg.VideoError, segz.SegzError) as e:
+        raise events.EventError("the video of a segment does not read back: %s" % e)
+    finally:
+        vidseg.forget()   # (its blocks are not kept in memory)
+
+
+def _on_disk(path):
+    """{"bytes", "sha256"} of a file, synced then read from the disk; None when it is not there."""
+    try:
+        size, digest, _ = encode._on_disk(path)
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        raise events.Unreadable("%s cannot be read: %s" % (path, e))
+    return {"bytes": size, "sha256": digest}
+
+
+def _holds(video, line):
+    """Whether the video and its .csv, on the disk, are the ones this line of the register describes. Without its .csv,
+    whole, no frame of a video can be read: it has to be on the disk too before the raw file goes."""
+    if line["video"].get("check", {}).get("level") != "compare" or line.get("csv") is None \
+            or _on_disk(video) != {k: line["video"][k] for k in ("bytes", "sha256")}:
+        return False
+    if _on_disk(segz.csv_path(video)) != line["csv"]:
+        raise events.EventError("the .csv of %s is no more the one that was there when it was encoded" % video)
+    return True
+
+
+def convert_segment(folder, stem, quality, speed, launch=None, geometry=None, fps=25.0, threads=encode.THREADS, stop=None, say=None):
+    """Replaces the raw file of a closed segment of recording/ by its video (see the top of this module). Returns what
+    convert() does; None when it has no raw file any more. EventError or EncodeError: the raw file is still there."""
+    raws = raw_files(folder, stem)
+    if not raws:
+        return None
+    if len(raws) > 1:
+        raise events.EventError("%s has two raw files: which one counts is not for this program to say" % stem)
+    raw, t0 = raws[0], time.monotonic()
+    st = os.lstat(raw)
+    if not stat.S_ISREG(st.st_mode) or os.path.islink(folder):
+        raise events.EventError("%s: not a plain file of recording/" % stem)
+    video, line = os.path.join(folder, stem + encode.EXT), None
+    if os.path.lexists(video):
+        line = encoded.read(folder).get(stem)
+        if line and (line["segment"], line["video"]["source"]["bytes"]) != (os.path.basename(raw), st.st_size):
+            line = None
+        if line and not _holds(video, line):
+            line = None
+    whole = line is not None
+    if whole:   # (a stop may have come before the line was given to the disk)
+        encoded.sync(folder)
+        events._sync_dir(folder)
+    else:
+        if os.path.lexists(video):   # (what a stop left; it goes only once the raw file is known to read whole)
+            _at("read the raw file")
+            for _ in encode.Source(raw, geometry).pixels():
+                if stop and stop():
+                    raise encode.Stopped("stopped while %s was read" % raw)
+            _remove(folder, video)
+        _at("encode")
+        info = encode.encode_file(raw, quality, speed, check="compare", geometry=geometry, fps=fps, threads=threads, stop=stop, say=say)
+        try:
+            _at("read back")
+            _shown(raw, video, encode.Source(raw, geometry), info)
+        except (events.EventError, encode.EncodeError):
+            _remove(folder, video)
+            raise
+        _at("register")   # (after the video, whose name is on the disk)
+        csv = segz.csv_path(raw)   # (a driver does not sync it: done here)
+        line = {"segment": os.path.basename(raw), "launch": launch, "written": keeper.iso(), "csv": _on_disk(csv), "video": info}
+        events._rows(csv, info["frames"], True)
+        with host.writing(folder):
+            events._refuse_read_only(folder)
+            encoded.add(folder, line)
+        events._sync_dir(folder)
+        _at("verify the video")
+        if not _holds(video, line):
+            raise events.EventError("%s, or its .csv, is not on the disk as it was written" % video)
+    info = line["video"]
+    _at("raw")
+    if stop and stop():
+        raise encode.Stopped("stopped before the raw file of %s went" % stem)
+    _raw_goes(folder, raw, st)
+    return {"raw_bytes": st.st_size, "bytes": info["bytes"], "frames": info["frames"], "quality": info.get("quality"), "speed": info.get("speed"),
+            "max_diff": (info.get("check") or {}).get("max_diff"), "again": whole, "seconds": round(time.monotonic() - t0, 1)}
+
+
+class Encoder:
+    """The events and the segments of the folder of a camera that are to be encoded, and what became of them."""
+
+    def __init__(self, folder, say=None, stop=None, threads=1, launch=None, boot=None):
         self.paths = layout.Paths(folder, layout.LAYOUT)
-        self.ev, self.threads, self.launch = self.paths.events, threads, launch
+        self.ev, self.rec, self.threads, self.launch, self.boot = self.paths.events, self.paths.recording, threads, launch, boot
+        self.told_by = launches.Launches(self.paths.acquisition)
         self.say, self.stop = say or (lambda text: None), stop or (lambda: False)
-        self.failed = {}   # event -> [tries, when, why]
+        self.failed = {}   # event or segment -> [tries, when, why]
         self.done, self.raw_bytes, self.bytes, self.busy, self.why = 0, 0, 0, None, None
         self.told, self.notes = [None, 0.0], set()
+        self.open = None       # the segment a driver writes now
+        self.since = None      # when the oldest segment that waits was closed (its date), None: none waits
+        self.late = LATE_S     # how long it may wait before it is said
+        # of the last segment: how many frames per second it took (the checks included), those of the camera, and (its
+        # quality, the size of its video over the one of its raw file)
+        self.rate, self.fps, self.ratio = None, None, None
 
     def once(self, text):
         if text not in self.notes and len(self.notes) < 200:
@@ -202,7 +336,8 @@ class Encoder:
     def publish(self, waiting, force=False):
         """The state file: written when it changed, and every STATE_S. Never in the way."""
         now = {"launch": self.launch, "pid": os.getpid(), "waiting": waiting, "busy": self.busy, "done": self.done, "raw_bytes": self.raw_bytes,
-               "bytes": self.bytes, "failed": sum(1 for f in self.failed.values() if f[0] >= TRIES), "why": self.why}
+               "bytes": self.bytes, "failed": sum(1 for f in self.failed.values() if f[0] >= TRIES), "why": self.why,
+               "since": self.since, "rate": self.rate, "fps": self.fps}
         if not force and now == self.told[0] and time.monotonic() - self.told[1] < STATE_S:
             return
         try:
@@ -217,20 +352,24 @@ class Encoder:
             pass
 
     def todo(self):
-        """([(event, its record, the next one)], how many of them wait for another try) of the events that have a raw
-        file and whose launch asked for a video, in the order of their names. OSError when the folder cannot be listed."""
+        """([(event or segment, the record of its launch, the next one)], how many of them wait for another try) of what
+        has a raw file and whose launch asked for videos: the events, then the segments, by time. OSError when a folder
+        cannot be listed."""
         recs = {r["n"]: r for r in launches.read(self.paths.acquisition)}
         try:
             files = set(os.listdir(self.ev))
         except FileNotFoundError:
-            return [], 0
-        out, later, now = [], 0, time.monotonic()
+            files = set()
+        names = []
         for f in sorted(files):
             name, ext = os.path.splitext(f)
             m = events.NAME_RE.fullmatch(name) if ext in (segz.EXT, ".bin") else None
             rec = recs.get(int(m.group(2))) if m else None
-            if rec is None or not asked(rec) or not {name + ".csv", name + ".json"} <= files:
-                continue
+            if rec is not None and rec.get("mode") == launches.METEORS and asked(rec) and {name + ".csv", name + ".json"} <= files:
+                names.append((name, rec))
+        names += self._segments(recs)
+        out, later, now = [], 0, time.monotonic()
+        for name, rec in names:
             bad = self.failed.get(name)
             if bad and bad[0] >= TRIES:
                 continue
@@ -239,6 +378,55 @@ class Encoder:
                 continue
             out.append((name, rec, next((recs[n] for n in sorted(recs) if n > rec["n"] and not recs[n].get("unreadable")), None)))
         return out, later
+
+    def _segments(self, recs):
+        """[(segment, the record of its launch)]: the closed segments, still raw, of the launches recorded in full that
+        asked for videos and are proven to have written them. The oldest first."""
+        self.since = self.open = None
+        if not any(r.get("mode") == launches.FULL and asked(r) for r in recs.values()):
+            return []
+        try:
+            files = set(os.listdir(self.rec))
+        except FileNotFoundError:
+            return []
+        out = []
+        for e in self.told_by.refresh().list:
+            rec = e["record"]
+            if rec.get("mode") != launches.FULL or not asked(rec):
+                continue
+            if not e["proven"]:
+                self.once("launch %d: %s: its segments stay raw" % (e["n"], e["why"]))
+                continue
+            stems = [x[0] for x in e["segments"]]
+            if launches.driver_over(rec, self.boot) is not True:
+                self.open = stems[-1] if stems else self.open
+                stems = stems[:-1]   # (a driver announces a segment once the one before is closed: the last one is being written)
+            out += [(x, rec) for x in stems if x + ".csv" in files and (x + segz.EXT in files or x + ".bin" in files)]
+        out.sort(key=lambda x: x[0])   # (their names are their times)
+        for stem, _ in out:
+            if self.failed.get(stem, (0,))[0] >= TRIES:
+                continue
+            try:
+                self.since = os.stat(raw_files(self.rec, stem)[0]).st_mtime
+                break
+            except (OSError, IndexError):
+                continue
+        return out
+
+    def lateness(self, waiting):
+        """Says that the oldest segment has waited for long (LATE_S, then each time that doubled), and that it is over."""
+        wait = time.time() - self.since if self.since is not None else 0.0
+        if wait >= self.late:
+            speed = " (%.0f frames/s, the camera gives %.0f)" % (self.rate, self.fps) if self.rate and self.fps else ""
+            self.say("LATE: %d segment(s) wait to be encoded, the oldest for %.0f min%s; nothing is lost, the raw files take room on the disk meanwhile"
+                     % (waiting, wait / 60, speed))
+            self.journal(late_s=round(wait), waiting=waiting, rate=self.rate, fps=self.fps)
+            while self.late <= wait:
+                self.late *= 2
+        elif self.late > LATE_S and (self.since is None or wait < LATE_S / 2):
+            self.late = LATE_S
+            self.say("no longer late")
+            self.journal(late_s=0, waiting=waiting)
 
     def _form(self, rec, after):
         """((width, height, pixel format) or None, frames per second) the driver of a launch said."""
@@ -254,32 +442,69 @@ class Encoder:
             fps = 0.0
         return geometry, fps if 1.0 <= fps <= FPS_MOST else 25.0
 
-    def one(self, name, rec, after, waiting):
-        """Encodes one event. True: done; False: nothing was (it failed: said, tried again later). NotNow: it waits."""
-        raw = events.images_path(self.ev, name)
+    def _recorded(self):
+        """Whether a segment is being written now. Not while the driver waits for room on the disk: the encoder is then
+        what makes some."""
         try:
-            size = os.path.getsize(raw) if raw else 0
-            free = shutil.disk_usage(self.ev).free
+            return self.open is not None and time.time() - max(os.stat(p).st_mtime for p in raw_files(self.rec, self.open)) < WRITTEN_S
+        except (OSError, ValueError):
+            return False
+
+    def _room(self, quality, size):
+        """The room to ask for the video of a segment whose raw file has this size."""
+        share = self._share(quality)
+        if self._recorded():   # (the segment being written keeps its room; twice what the last video took, all of it when none was made)
+            return size + (size if share is None else min(size, 2 * share * size))
+        # nothing is written: the driver may be waiting for room, which only the encoder can make. A video that does not
+        # fit costs nobody anything then: little is asked
+        return size * min(1.0, FIRST_SHARE if share is None else 1.2 * share)
+
+    def _share(self, quality):
+        """The size of the last video of a segment of this quality over the one of its raw file, None when none was made:
+        this program's, else the one the register says."""
+        if self.ratio is None or self.ratio[0] != quality:
+            try:
+                v = [x["video"] for x in encoded.read(self.rec).values() if x["video"].get("quality") == quality]
+            except OSError:
+                v = []
+            if not v:
+                return None
+            self.ratio = (quality, v[-1]["bytes"] / max(1, v[-1]["source"]["bytes"]))
+        return self.ratio[1]
+
+    def one(self, name, rec, after, waiting):
+        """Encodes one event or one segment. True: done; False: nothing was (it failed: said, tried again later).
+        NotNow: it waits."""
+        segment = name.startswith("seg_")
+        folder, key = (self.rec, "segment") if segment else (self.ev, "event")
+        try:
+            size = max([os.path.getsize(p) for p in raw_files(folder, name)] or [0])
+            free = shutil.disk_usage(folder).free
         except OSError:
             size, free = 0, None
-        if free is not None and free < size + ROOM_LEFT:
-            raise NoRoom("no room on the disk for the video of an event")
         quality, speed = asked(rec)
+        need = self._room(quality, size) if segment else size
+        if free is not None and free < need + ROOM_LEFT:
+            raise NoRoom("no room on the disk for the video of %s" % ("a segment" if segment else "an event"))
         geometry, fps = self._form(rec, after)
         self.busy = name
         self.publish(waiting)
+        tell = lambda *_: self.publish(waiting)
         try:
-            got = convert(self.ev, name, quality, speed, geometry, fps, self.threads, self.stop, lambda *_: self.publish(waiting))
-            if got is None and any(os.path.lexists(os.path.join(self.ev, name + x)) for x in (segz.EXT, ".bin")):
+            if segment:
+                got = convert_segment(folder, name, quality, speed, rec["n"], geometry, fps, self.threads, self.stop, tell)
+            else:
+                got = convert(folder, name, quality, speed, geometry, fps, self.threads, self.stop, tell)
+            if got is None and raw_files(folder, name):
                 raise events.EventError("%s: its raw file is there and is not a file that can be read" % name)
         except encode.Stopped:
             raise NotNow("stopped")
         except (events.EventError, encode.EncodeError, OSError) as e:
-            if host.refusal(self.ev):
+            if host.refusal(folder):
                 raise NotNow(str(e))
             bad = self.failed.setdefault(name, [0, 0.0, ""])
             bad[:] = [bad[0] + 1, time.monotonic(), str(e)[:300]]
-            self.journal(event=name, failed=bad[2], tries=bad[0])
+            self.journal(**{key: name}, failed=bad[2], tries=bad[0])
             self.say("%s: not encoded, its raw file stays%s: %s" % (name, "" if bad[0] < TRIES else " (not tried again by this program)", e))
             return False
         finally:
@@ -288,7 +513,10 @@ class Encoder:
         if got is None:   # (it went meanwhile)
             return False
         self.done, self.raw_bytes, self.bytes = self.done + 1, self.raw_bytes + got["raw_bytes"], self.bytes + got["bytes"]
-        self.journal(event=name, encoded=True, **got)
+        if segment and not got["again"]:
+            self.rate, self.fps = round(got["frames"] / max(got["seconds"], 0.1), 1), fps
+            self.ratio = (quality, got["bytes"] / max(1, got["raw_bytes"]))
+        self.journal(**{key: name}, encoded=True, **got)
         return True
 
 
@@ -315,11 +543,11 @@ def keeper_works(ev):
 
 def main(argv=None):
     """The program: tools/encoder.py calls it, once the folders that are read only on this machine are known.
-    Exit code: 0 done; 1 stopped, or an event could not be encoded; 2 left to the encoder of a later launch; 3 nothing is
+    Exit code: 0 done; 1 stopped, or a file could not be encoded; 2 left to the encoder of a later launch; 3 nothing is
     written in this folder; 4 another encoder works there."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("folder", help="the folder of a camera (layout 2 or 3)")
-    ap.add_argument("--launch", type=int, help="end by itself once this launch is over and its events are encoded (default: never)")
+    ap.add_argument("--launch", type=int, help="end by itself once this launch is over and what it recorded is encoded (default: never)")
     ap.add_argument("--every", type=float, default=5.0, help="seconds between two looks at the folder (default 5)")
     ap.add_argument("--once", action="store_true", help="what there is to encode now, then end")
     ap.add_argument("--threads", type=int, default=1, help="threads of ffmpeg (default 1)")
@@ -340,7 +568,7 @@ def main(argv=None):
             pass
     end = threading.Event()
     stop = lambda: end.is_set() or (a.with_parent is not None and os.getppid() != a.with_parent)
-    e = Encoder(os.path.abspath(a.folder), say, stop, a.threads, a.launch)
+    e = Encoder(os.path.abspath(a.folder), say, stop, a.threads, a.launch, boot)
     if not os.path.isdir(e.paths.acquisition):
         say("%s is not the folder of a camera" % os.path.abspath(a.folder))
         return 3
@@ -376,12 +604,17 @@ def main(argv=None):
             end.wait(min(1.0, max(0.05, t - time.monotonic())))
 
     def launch_over():
-        """(the launch of this program is over, a later one lives that asked for its events in a video: it has an encoder
-        of its own). Over too: no record, one that cannot be read (its events are not encoded), one without a driver."""
+        """(the launch of this program is over, a later one lives that asked for videos: it has an encoder of its own).
+        Over too: no record, one that cannot be read (nothing of it is encoded), one without a driver."""
         recs = launches.read(e.paths.acquisition)
         mine = next((r for r in recs if r["n"] == a.launch), None)
         gone = mine is None or mine.get("unreadable") or not mine.get("driver") or launches.driver_over(mine, boot) is True
         return bool(gone), any(r["n"] > a.launch and asked(r) and launches.driver_over(r, boot) is not True for r in recs)
+
+    def leaves(name):
+        """Between two segments: the encoder of a launch that is over, at a low priority, does not keep the one of the
+        launch that records now waiting for the lock."""
+        return name.startswith("seg_") and a.launch is not None and a.with_parent is None and launch_over() == (True, True)
 
     quiet, idle = None, time.monotonic()
     while True:
@@ -395,17 +628,21 @@ def main(argv=None):
             todo, later = e.todo()
             lack = encode.available() if todo else None
         except OSError as err:
-            todo, later, lack = [], 1, "the events cannot be listed now (%s)" % err
+            todo, later, lack = [], 1, "the folder cannot be listed now (%s)" % err
         e.why = lack
         worked = False
         if lack:
-            e.once("%s: the events stay as they are" % lack)
+            e.once("%s: the raw files stay as they are" % lack)
         else:
             for i, (name, rec, after) in enumerate(todo):
                 if stop():
                     return over(1, "stopped")
+                if leaves(name):
+                    return over(2, "left to the encoder of a later launch")
                 try:
                     worked = e.one(name, rec, after, len(todo) - i + later) or worked
+                    if worked and name.startswith("seg_"):   # (the folder is looked at again: how late it is, what was closed meanwhile)
+                        break
                 except NotNow as err:
                     if stop():
                         return over(1, "stopped")
@@ -414,8 +651,9 @@ def main(argv=None):
                     if not isinstance(err, NoRoom):
                         break
         left = later + (len(todo) if lack else 0)
+        e.lateness(len(todo) + later)
         e.publish(left)
-        if a.once:
+        if a.once and not worked:   # (a last look, when something was done)
             return over(1 if e.failed or lack else 0, lack)
         if worked:
             quiet, idle = None, time.monotonic()

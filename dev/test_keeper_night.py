@@ -321,8 +321,9 @@ def test_next_start(tmp):
 
 
 def test_encoder(tmp):
-    """A plan that asks for the events in a video: the record of the launch says so and an encoder is started, given to a
-    process of its own at the end. Never for a night that does not keep the meteors only, nor for a codec that is none."""
+    """A plan that asks for videos: the record of the launch says so and an encoder is started, given to a process of its
+    own at the end; for the events of a night that keeps its meteors only, for the segments of a full recording. Never for
+    a codec that is none, nor for a night with a keeper that only looks."""
     trk = {"preset": dict(tr.setup(os.path.join(tmp, "z"))[2]["fmdt"]["preset"], options="--mtn-no-reg --trk-all")}
     good = {"quality": "high", "speed": "superfast"}
 
@@ -333,11 +334,11 @@ def test_encoder(tmp):
         except OSError:
             return []
     for name, codec, keep, want in (("enc", good, {"by": "start"}, True), ("enc-bad", {"quality": "best", "speed": "fast"}, {"by": "start"}, False),
-                                    ("enc-full", good, None, False), ("enc-none", None, {"by": "start"}, False)):
-        state, out = night(tmp, name, key=False, keep=keep is not None, mode="meteors", more=keep, fmdt=trk)
+                                    ("enc-full", good, None, True), ("enc-mute", good, None, False), ("enc-witness", good, {"by": "key", "mode": "witness"}, False), ("enc-none", None, {"by": "start"}, False)):
+        state, out = night(tmp, name, key=name == "enc-witness", key_mode="witness", keep=keep is not None, mode="meteors", more=keep, fmdt=trk)
         p = nightrun.read_json(nightrun.files(state)["plan"], {})
         if codec:
-            nightrun.write_json(nightrun.files(state)["plan"], dict(p, codec=codec))
+            nightrun.write_json(nightrun.files(state)["plan"], dict(p, codec=codec, **({"driver": dict(p["driver"], features=["fmdt_run"])} if name == "enc-mute" else {})))
         pr = tr.start(state, {"FAKE_DRIVER_SEGMENTS": "1"})
         tr.wait_for(lambda: tr.run_of(state).get("status") == "running", what="running")
         tr.wait_for((lambda: lines(out)) if want else (lambda: "keeper started" in log_of(out) or keep is None), what="the encoder, or the keeper")
@@ -352,8 +353,8 @@ def test_encoder(tmp):
         rc, took, log = pr.wait(60), time.time() - t0, log_of(out)
         if want:
             check("a plan that asks for the events in a video: the record of the launch says so, an encoder is started for it, and the log says what it replaces",
-                  rec.get("codec") == good and rec["mode"] == "meteors" and "tools/encoder.py" in cmd and "--launch 1" in cmd
-                  and "--with-parent %d" % pr.pid in cmd and "REPLACED by a checked 8-bit video" in log, (rec, cmd, log[-400:]))
+                  rec.get("codec") == good and rec["mode"] == ("meteors" if keep else "full") and ("--threads 2" in cmd) == (keep is None) and "tools/encoder.py" in cmd and "--launch 1" in cmd
+                  and "--with-parent %d" % pr.pid in cmd and ("each event is" if keep else "each segment is") + " REPLACED by a checked 8-bit video" in log, (rec, cmd, log[-400:]))
             check("... the night ends as always, without waiting for it: what is left is done by a process of its own", rc == 0 and took < 20
                   and tr.run_of(state)["status"] == "finished" and gone_pid(pid) and "encoder: what is left is done by a process of its own" in log, (rc, took, log[-400:]))
             tr.wait_for(lambda: [x.get("encoder") for x in lines(out)].count("started") == 2, timeout=60, what="the last encoder")
@@ -363,7 +364,8 @@ def test_encoder(tmp):
             check("... which ends by itself once the keeper is done", lines(out)[-1].get("encoder") == "ended" and lines(out)[-1].get("why") is None, lines(out))
         else:
             check("%s: no encoder, no codec in the record of the launch%s" % (name, ", and the log says why" if codec else ""), rc == 0 and "codec" not in rec
-                  and pid is None and not lines(out) and ("its events stay raw" in log) == bool(codec), (rec, log[-300:]))
+                  and pid is None and not lines(out) and ("what it records stays raw" in log) == bool(codec)
+                  and ("does not announce its segments" in log) == (name == "enc-mute"), (rec, log[-300:]))
 
 
 def main():

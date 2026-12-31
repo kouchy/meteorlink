@@ -527,9 +527,10 @@ class Night:
     def _frame(self, g, read, again=True):
         try:
             return self._frame_now(g, read)
-        except FileNotFoundError:   # (the raw file of an event went just then: its video took its place, encoder.py)
+        except FileNotFoundError:   # (a raw file went just then: its video took its place, encoder.py)
             if not again:
                 raise
+            self.look(0)   # (a segment: its file is another one now)
             return self._frame(g, read, False)
 
     def _frame_now(self, g, read):
