@@ -390,7 +390,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def get_replay_frame(self, q):
         """/api/replay/frame.png?folder=&g=: one frame of a night as the page shows it (g < 0: the newest one), its
-        facts in the X-Frame-Meta header; with pack=deflate or pack=zstd its compact form (frames.planes_of, meta "pack")."""
+        facts in the X-Frame-Meta header; with pack=deflate or pack=zstd its compact form (frames.planes_of, meta "pack").
+        play=1: asked by a playback, the frames after it are made ready when they are in a video (vidseg.py)."""
+        if "play" in q and GATE.busy():
+            q = {k: v for k, v in q.items() if k != "play"}   # (nothing is decoded ahead next to an acquisition)
         try:
             png, meta = GATE.run(replay_frame, q)
         except replay.NotKept as e:   # a frame of the night whose image was removed: said as such ("not_kept")

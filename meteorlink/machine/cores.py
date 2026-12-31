@@ -332,6 +332,10 @@ class Gate:
             self.is_night = bool(self.night())
         return self.is_night
 
+    def busy(self):
+        """Whether a night runs (looked at every 2 s at most): no work that nobody waits for is added then."""
+        return self._night()
+
     def run(self, fn, *args, slot=True):
         """fn(*args): its result, or the error it raised. Busy when, during a night, no low thread took it within
         WAIT_S. slot=False: a low thread of its own, for what already runs one at a time (it waits for nobody)."""

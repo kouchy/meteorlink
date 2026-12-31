@@ -1271,13 +1271,13 @@ class Handler(BaseHTTPRequestHandler):
         if not ds:
             return self.not_found()
         ok = lambda k, rx: all(rx.fullmatch(v) for v in q.get(k, []))
-        if not (all(ok(k, INT_RE) for k in ("g", "gain", "scale", "auto")) and all(ok(k, NUM_RE) for k in ("black", "white"))
+        if not (all(ok(k, INT_RE) for k in ("g", "gain", "scale", "auto", "play")) and all(ok(k, NUM_RE) for k in ("black", "white"))
                 and all(v in ("linear", "sqrt", "log") for v in q.get("stretch", []))
                 and all(v in review.PACKS for v in q.get("pack", []))):
             return self.send_json(400, {"error": "bad parameter"})
         if int(q.get("g", ["0"])[0]) < 0:
             return self.send_json(400, {"error": "bad parameter"})
-        p = {k: q[k] for k in ("g", "gain", "scale", "auto", "black", "white", "stretch", "pack") if k in q}
+        p = {k: q[k] for k in ("g", "gain", "scale", "auto", "black", "white", "stretch", "pack", "play") if k in q}
         p["folder"] = [ds[1]["folder"]]
         if not DECODERS.acquire(timeout=20):
             return self.send_busy(503, "busy, try again")

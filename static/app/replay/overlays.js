@@ -235,13 +235,14 @@ function netWatch() {
 // needed), {error}
 // The request names the state of the night the page reads its numbers in (I.gen); the answer is not taken when the
 // frames changed their numbers meanwhile (R.era), and the night is read again when the server says they did (moved).
-async function rLoad(g, signal) {
+async function rLoad(g, signal, play) {
   const I = R.info, era = R.era || 0, gen = I.gen;
   g = g < 0 ? -1 : Math.max(0, Math.min(I.total - 1, Math.round(g)));   // -1: newest frame (live follow)
   if (g >= 0 && rGone(g)) return {gone: true, g};   // its images were not kept (the timeline says so): nothing to ask
   const q = new URLSearchParams({g, scale: $('#r_scale').value, gain: $('#r_gain').value, stretch: $('#r_stretch').value, auto: $('#r_auto').checked ? '1' : '0'});
   if (pack()) q.set('pack', pack());
   if (gen) q.set('gen', gen);
+  if (play) q.set('play', '1');   // a playback: the server makes the frames that follow ready (those of a video)
   const url = `/api/replay/frame.png?${rQuery()}&` + q, t0 = performance.now(), net = netAsk(url, t0);
   let r;
   try { r = await fetch(url, {signal}); } catch (e) { return e.name === 'AbortError' ? {aborted: true} : {net: true}; }
@@ -260,13 +261,13 @@ async function rLoad(g, signal) {
 // (or the settings change) and has not come yet is cancelled: its request stops.
 const CACHE = new Map(), AROUND = 5, CACHE_MAX = 24;
 const rKey = () => [rQuery(), $('#r_scale').value, $('#r_gain').value, $('#r_stretch').value, $('#r_auto').checked, packSel()].join('|');
-function rGet(g) {
+function rGet(g, play) {
   const set = rKey(), k = set + '#' + g;
   let e = CACHE.get(k);
   if (e) { CACHE.delete(k); CACHE.set(k, e); return e.p; }   // the most recently used last
   const ctl = new AbortController();
   e = {g, set, ctl, done: false};
-  e.p = rLoad(g, ctl.signal).then(f => { e.done = true; if (!f.bmp && CACHE.get(k) === e) CACHE.delete(k); return f; });
+  e.p = rLoad(g, ctl.signal, play).then(f => { e.done = true; if (!f.bmp && CACHE.get(k) === e) CACHE.delete(k); return f; });
   CACHE.set(k, e);
   for (const [k2, e2] of CACHE) { if (CACHE.size <= CACHE_MAX) break; if (e2.done) CACHE.delete(k2); }   // the oldest ones that came
   return e.p;
@@ -392,7 +393,7 @@ async function rPlayLoop() {
     // so a frame whose turn comes in between would be asked a refresh too late, and every image would come late
     const lead = lat + step() / rate() + 10;
     while (ahead.length < PIPE && next <= last && due(next) - lead <= now) {
-      ahead.push({g: next, p: rGet(next)});
+      ahead.push({g: next, p: rGet(next, step() <= 25)});   // (further than a block of a video at each image: what follows is never shown)
       next = Math.max(next + step(), Math.round(at(now + lat)));
     }
     if (!ahead.length) { await sleep(Math.max(1, Math.min(40, due(Math.min(next, last)) - lead - now))); continue; }

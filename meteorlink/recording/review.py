@@ -495,6 +495,8 @@ def replay_frame(q):
     else:
         idx = n.look()
     data, meta = n.view(g)
+    if q.get("play", ["0"])[0] == "1" and hasattr(n, "read_ahead"):
+        n.read_ahead(meta["g"])   # (a playback: the next frames of a video are made ready)
     # "gen": the state of the night this frame has its number in. "moved": the numbers the page holds (the "gen" of
     # its request) are not of that state, or frames changed their numbers while this one was read: the page lets go
     # of the frame and reads the night again.

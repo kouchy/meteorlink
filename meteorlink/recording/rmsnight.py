@@ -83,6 +83,9 @@ class PiecesNight(replay.Night):
         super().__init__(folder)
         self.session, self.sig, self.failed = None, None, 0.0
 
+    def read_ahead(self, g):
+        """Nothing: its reader decodes its own files (a .mkv here is no segment of vidseg.py)."""
+
     def refresh(self, max_age=1.0):
         with self.lock:
             if 0 <= time.time() - self.t < max_age and self.segs:   # (a clock that stepped back: looked at again)

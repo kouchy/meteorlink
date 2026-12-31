@@ -554,6 +554,29 @@ class Night:
             meta["event"] = event   # (its image comes from this event: the segment itself was not kept)
         return data, meta
 
+    def read_ahead(self, g):
+        """Frame g is being played: the two blocks of frames that follow it are decoded meanwhile when they are in a
+        video (vidseg.py), in the next segment as well, and the one before it is let go. Nothing for the frames that
+        are read as they are."""
+        try:
+            idx = self.look()
+            _, s, _ = self.locate(g, idx)
+            size = vidseg.block_frames(s.w, s.h)
+            for x in (g - size, g + size, g + 2 * size):
+                if x < 0:
+                    continue
+                _, s, k = self.locate(x, idx)   # (past the end: the last frame)
+                path = s.path
+                if s.gone:
+                    hit = self._in_event(s, k)
+                    if hit is None:
+                        continue
+                    _, path, k, _ = hit
+                if vidseg.is_video(path):
+                    (vidseg.read_ahead if x > g else vidseg.played)(path, k, s.w, s.h)
+        except (OSError, ValueError):   # (a help, never an error of the frame that was asked)
+            pass
+
     # --- the frames of the segments that are gone, in the events of the night (events.py) ------------------------- #
     def _events(self):
         """{launch: [(first Frame_Index, last, name, bytes of a frame)] in the order of their frames} of the events of

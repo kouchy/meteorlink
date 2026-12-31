@@ -63,7 +63,7 @@ place of a folder. The picture shows the way of the two requests it makes most.
 | `GET` | Parameters | Answer |
 |---|---|---|
 | `/api/replay/info` | `d`, `s`; `all=1`: every track, else the meteors only. `run=<request>`: the tracks of that run (validator; 404 otherwise) | what Campaign's `/api/replay/info` gives for a night, without any folder; `live` is always `false` |
-| `/api/replay/frame.png`, `/api/frame.png` | `d`, `s`, `g` (frame); `gain`, `scale`, `auto`, `black`, `white`, `stretch` = `linear`, `sqrt` or `log`; `pack` = `deflate` or `zstd` | a PNG; with `pack`, the same pixels packed (`application/octet-stream`). `X-Frame-Meta`: frame, time, size, levels. 400 a bad parameter, 404 no such frame, 503 busy |
+| `/api/replay/frame.png`, `/api/frame.png` | `d`, `s`, `g` (frame); `gain`, `scale`, `auto`, `black`, `white`, `stretch` = `linear`, `sqrt` or `log`; `pack` = `deflate` or `zstd`; `play` = `1` (a playback: the frames that follow are made ready when they are in a video) | a PNG; with `pack`, the same pixels packed (`application/octet-stream`). `X-Frame-Meta`: frame, time, size, levels. 400 a bad parameter, 404 no such frame, 503 busy |
 | `/api/replay/progress` | `d`, `s` | `{frac, what}`: how far the first opening of a session is |
 | `/api/gt` | `d`, `s` | the published ground truth as the viewer reads it: `entries`, `classes`, no file, no history |
 | `/api/run/live` | `d`, `s` | `{running, waiting}`: the run of a request on this session while it runs (frame, meteors, tracks), and how many wait |
