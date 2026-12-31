@@ -95,6 +95,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 KEEPER = os.path.join(ROOT, "tools/keeper.py")   # the keeper of a launch (recording/keeper.py)
 KEEP_MODES = ("witness", "meteors")              # the plans that have a keeper: the night of a trial key (campaign/keepkey.py), Meteors only (campaign/keepmode.py)
 KEEPER_LAST_S = 1800       # the last turn of a keeper, handed over at the end of a launch, gives up after that long
+ENCODER = os.path.join(ROOT, "tools/encoder.py")   # the encoder of the events of a launch (recording/encoder.py)
 KEEPER_RETRY_S = (30, 60, 120, 300, 600)   # a keeper that ended is started again after these delays, then no more
 LOGZ = os.path.join(ROOT, "tools/logz.py")   # packs the per-frame logs of a run of FMDT (docs/fmdt-log-format.md)
 TICK_S = 0.5
@@ -387,6 +388,8 @@ class Runner:
         self.keeper_last = None        # once the launch is over, what its last turn, handed over, does: "removes" what is left of the buffer, or "keeps" it
         self.keep_why = None           # why this launch, asked for the meteors only, removes nothing (said once)
         self.keeper_tries, self.keeper_next, self.keeper_off = 0, None, None   # its restarts; when the next; why none any more
+        self.encoder, self.encoder_cmd = None, None   # the encoder of the events, when the record of this launch asks for one
+        self.encoder_tries, self.encoder_busy, self.encoder_next, self.encoder_off = 0, 0, None, None   # as those of the keeper
         self.keeper_cmd, self.keeper_busy = None, 0   # its command, once it was started; how often the folder had another keeper
         self.packing = None
         self.launch_rec = None     # the record of this launch (recording/launches.py); None: it could not be written
@@ -946,7 +949,7 @@ class Runner:
             if cpus == self.cpus or self.cpus is None and not cores.claims(self.state_dir):
                 return
             self.cpus = cpus
-            cores.move([os.getpid()] + [p.pid for p in (self.fmdt, self.gps, self.packer, self.keeper) if p is not None], cpus)
+            cores.move([os.getpid()] + [p.pid for p in (self.fmdt, self.gps, self.packer, self.keeper, self.encoder) if p is not None], cpus)
             if self.driver is not None:
                 cores.move(cores.session(self.driver.pid), cpus, but=self.core)
         except (OSError, ValueError) as e:
@@ -1016,6 +1019,11 @@ class Runner:
                    "index_size": launches.synced_size(layout.Paths(out, layout.LAYOUT).fmdt_index), "fmdt": [],
                    # what the driver said it does when Campaign checked it (segment_lines: it announces its segments)
                    "features": [f for f in (self.plan.get("driver") or {}).get("features") or [] if isinstance(f, str)]}
+            from meteorlink.recording import encoder
+            if encoder.asked({"mode": mode, "codec": self.plan.get("codec")}):   # (its events are to be encoded: recording/encoder.py)
+                rec["codec"] = {k: self.plan["codec"][k] for k in ("quality", "speed")}
+            elif self.plan.get("codec"):
+                self.say("(WW) encoder: the codec of the plan is not one for this launch: its events stay raw")
             if rec["log_size"] is None or rec["index_size"] is None:
                 raise OSError("the size of the log of the driver or of the index of FMDT cannot be told")
             if alive:
@@ -1147,6 +1155,7 @@ class Runner:
         self.driver_t0 = time.monotonic()   # its own process group: killed whole (a wrapper and its program)
         self.note_launch(driver={"pid": self.driver.pid, "sid": self.driver.pid})   # (a session of its own: its number)
         self.keeper_tries, self.keeper_next, self.keeper_off = 0, time.monotonic(), None   # (started by tend_keeper)
+        self.encoder_tries, self.encoder_next, self.encoder_off = 0, time.monotonic(), None   # (started by tend_encoder)
 
     def start_fmdt(self, out, launch, fifo):
         fm = self.plan["fmdt"]
@@ -1493,29 +1502,105 @@ class Runner:
             if quick:
                 self.say("(WW) keeper: stopped with the machine, its last events are not written. By hand: " + by_hand)
                 return
-            log = os.path.join(out, "acquisition", "night_runner.log")
-            if os.environ.get("INVOCATION_ID") and shutil.which("systemd-run"):   # this runner is a systemd unit
-                unit = "meteorlink-keep-%s%s" % (self.rid + "-" if self.rid else "", self.run.get("launch") or utc_tag())
-                more = [x for kk, v in self.unit_env().items() for x in ("-E", "%s=%s" % (kk, v))]
-                busy = cores.claims(self.state_dir)   # another camera still records on a core of its own
-                stay = ["-p", "CPUAffinity=" + " ".join(map(str, sorted(cores.others(self.state_dir))))] if busy else []
-                r = subprocess.run(["systemd-run", "--user", "--collect", "--quiet", "--unit", unit, *stay, "-p", "Nice=15",
-                                    "-p", "IOSchedulingClass=idle", "-E", "MLKEEP_LOG=" + log, *more, "--",
-                                    "/bin/sh", "-c", 'exec "$@" >> "$MLKEEP_LOG" 2>&1', "sh"] + cmd,
-                                   capture_output=True, text=True, timeout=10)   # (the status of the night waits for it)
-                if r.returncode == 0:
-                    self.say("(II) keeper: its last turn is done by the unit %s" % unit)
-                else:
-                    self.say("(WW) keeper: its last events are not written (systemd-run: %s). By hand: %s"
-                             % (r.stderr.strip()[-200:] or r.returncode, by_hand))
-                return
-            with open(log, "ab") as lf:
-                subprocess.Popen((["nice", "-n", "15"] if shutil.which("nice") else []) + cmd, stdin=subprocess.DEVNULL,
-                                 stdout=subprocess.DEVNULL, stderr=lf, cwd=ROOT, start_new_session=True,
-                                 env=dict(os.environ, **self.folders_env()))
-            self.say("(II) keeper: its last turn is done by a process of its own")
+            who, why = self.outlive(out, "keep", cmd, 15)
+            if who:
+                self.say("(II) keeper: its last turn is done by %s" % who)
+            else:
+                self.say("(WW) keeper: its last events are not written (systemd-run: %s). By hand: %s" % (why, by_hand))
         except Exception as e:   # noqa: BLE001 (never in the way of the end of the night)
             self.say("(WW) keeper: its last events may not be written (%s). By hand: %s" % (e, self.keeper_by_hand(out)))
+
+    def outlive(self, out, kind, cmd, nice):
+        """Runs cmd in a process that outlives this one, at a low priority, what it says going to night_runner.log: a
+        transient systemd unit "meteorlink-<kind>-..." when this runs in one, else a session of its own. (what it is,
+        None), or (None, why it could not be started); it may raise."""
+        log = os.path.join(out, "acquisition", "night_runner.log")
+        if os.environ.get("INVOCATION_ID") and shutil.which("systemd-run"):   # this runner is a systemd unit
+            unit = "meteorlink-%s-%s%s" % (kind, self.rid + "-" if self.rid else "", self.run.get("launch") or utc_tag())
+            more = [x for kk, v in self.unit_env().items() for x in ("-E", "%s=%s" % (kk, v))]
+            busy = cores.claims(self.state_dir)   # another camera still records on a core of its own
+            stay = ["-p", "CPUAffinity=" + " ".join(map(str, sorted(cores.others(self.state_dir))))] if busy else []
+            r = subprocess.run(["systemd-run", "--user", "--collect", "--quiet", "--unit", unit, *stay, "-p", "Nice=%d" % nice,
+                                "-p", "IOSchedulingClass=idle", "-E", "MLKEEP_LOG=" + log, *more, "--",
+                                "/bin/sh", "-c", 'exec "$@" >> "$MLKEEP_LOG" 2>&1', "sh"] + cmd,
+                               capture_output=True, text=True, timeout=10)   # (the status of the night waits for it)
+            return ("the unit %s" % unit, None) if r.returncode == 0 else (None, r.stderr.strip()[-200:] or r.returncode)
+        with open(log, "ab") as lf:
+            subprocess.Popen((["nice", "-n", str(nice)] if shutil.which("nice") else []) + cmd, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=lf, cwd=ROOT, start_new_session=True,
+                             env=dict(os.environ, **self.folders_env()))
+        return "a process of its own", None
+
+    # --- the encoder of the events ---------------------------------------------------------------------------------------
+    # A program of its own (tools/encoder.py), when the record of the launch asks for its events in a video: it replaces
+    # the raw file of each event the keeper wrote by a checked video, at the lowest priority. As the keeper: nothing here
+    # may stop the night, and nobody waits for it. An event it does not get to stays raw, whole.
+    def tend_encoder(self, out):
+        try:
+            self._tend_encoder(out)
+        except Exception as e:   # noqa: BLE001 (never in the way of the night)
+            if self.encoder_off is None:
+                self.encoder_off = "an error of the night runner (%s: %s)" % (type(e).__name__, e)
+                self.say("(WW) encoder: %s: the events of this launch stay raw" % self.encoder_off)
+
+    def _tend_encoder(self, out):
+        if self.encoder is not None:
+            rc = self.encoder.poll()
+            if rc is None:
+                return
+            self.encoder = None
+            if rc == 4 and self.encoder_busy < 60:   # the one of the launch before still works in this folder: it takes these events too
+                self.encoder_busy += 1
+                self.encoder_tries -= 1
+                self.encoder_next = time.monotonic() + 60
+                if self.encoder_busy == 1:
+                    self.say("(II) encoder: another encoder works in this folder: asked again every minute")
+            elif rc in (0, 3) or self.encoder_tries > len(KEEPER_RETRY_S):
+                self.encoder_off = "it ended (exit code %d)" % rc
+                self.say("(WW) encoder: %s: not started again; the events that are not encoded stay raw" % self.encoder_off)
+            else:
+                wait = KEEPER_RETRY_S[self.encoder_tries - 1]
+                self.encoder_next = time.monotonic() + wait
+                self.say("(WW) encoder: it ended (exit code %s): started again in %d s" % (rc, wait))
+        if (self.encoder_next is None or self.encoder_off or not (self.launch_rec or {}).get("codec")
+                or time.monotonic() < self.encoder_next or self.driver is None or self.driver.poll() is not None):
+            return
+        self.encoder_next = None
+        self.encoder_cmd = [sys.executable, "-B", ENCODER, out, "--launch", str(self.launch_rec["n"]), "--boot", str(self.launch_rec.get("boot_id") or "")]
+        self.encoder_tries += 1
+        low = (["nice", "-n", "19"] if shutil.which("nice") else []) + (["ionice", "-c", "3"] if shutil.which("ionice") else [])
+        self.encoder = subprocess.Popen(low + self.encoder_cmd + ["--with-parent", str(os.getpid())], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                        stderr=self.log_f or subprocess.DEVNULL, cwd=ROOT, env=dict(os.environ, **self.folders_env()))
+        self.say("(II) encoder started (%s, %s): the raw file of each event is REPLACED by a checked 8-bit video, pid %d"
+                 % (self.launch_rec["codec"]["quality"], self.launch_rec["codec"]["speed"], self.encoder.pid))
+
+    def end_encoder(self, out, quick):
+        """At the end of the launch, after the last turn of the keeper was handed over: the encoder is stopped (the event it
+        was at stays raw, whole), and what is left, with the last events of the keeper, is handed to a process that
+        outlives this one and ends by itself. quick: the machine shuts down, nothing is handed over."""
+        try:
+            e, self.encoder, self.encoder_next = self.encoder, None, None
+            if e is not None and e.poll() is None:
+                e.terminate()
+                try:
+                    e.wait(5)
+                except subprocess.TimeoutExpired:
+                    e.kill()
+                    try:
+                        e.wait(5)
+                    except subprocess.TimeoutExpired:
+                        pass
+            if self.encoder_cmd is None:   # (one that was given up is tried once more, on its own)
+                return
+            self.encoder_off = "the launch is over"
+            if quick:
+                self.say("(II) encoder: stopped with the machine: the events that are not encoded stay raw until the next launch in this folder")
+                return
+            who, why = self.outlive(out, "encode", self.encoder_cmd, 19)
+            self.say("(II) encoder: what is left is done by %s" % who if who else
+                     "(WW) encoder: the events that are not encoded stay raw (systemd-run: %s)" % why)
+        except Exception as e:   # noqa: BLE001 (never in the way of the end of the night)
+            self.say("(WW) encoder: the events that are not encoded stay raw (%s)" % e)
 
     def hand_over_packing(self, out):
         """At the end of the night: the packing running and the runs not packed yet, in a process that outlives this
@@ -1847,6 +1932,7 @@ class Runner:
                 self.tend_fmdt(out, launch, fifo, now)
                 self.tend_pack(out)
             self.tend_keeper(out)
+            self.tend_encoder(out)
             self.tend_time_log(out, launch)
             self.tend_cores(now)
             if now - last_save >= 5:
@@ -1953,6 +2039,7 @@ class Runner:
         stop_asked = stop.get("plan_id") == self.plan["plan_id"]
         # (a shutdown: it is not waited for; a night that reached its end, whatever was asked since: its buffer is emptied)
         self.end_keeper(out, quick=self.term and not stop_asked, drain=bool(self.ended) and not stop.get("force"))
+        self.end_encoder(out, quick=self.term and not stop_asked)
         asked = stop_asked and (by_us or rc == EXIT_OK)   # a stop after a failure of the driver hides nothing
         if asked and self.ended and not stop.get("force"):   # asked while the night ended at its end time (noted by
             asked = False                                    # Campaign without a signal): it ended by its end time

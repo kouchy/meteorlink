@@ -524,7 +524,15 @@ class Night:
         """As frame(), for display_image only: the bytes may be a segz.View, faster to make."""
         return self._frame(g, segz.view_frame)
 
-    def _frame(self, g, read):
+    def _frame(self, g, read, again=True):
+        try:
+            return self._frame_now(g, read)
+        except FileNotFoundError:   # (the raw file of an event went just then: its video took its place, encoder.py)
+            if not again:
+                raise
+            return self._frame(g, read, False)
+
+    def _frame_now(self, g, read):
         idx = self.look()
         i, s, k = self.locate(g, idx)
         event = None

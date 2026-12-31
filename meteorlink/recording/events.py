@@ -48,6 +48,15 @@ An event exists when its file of frames has its name. A .part, and a .csv or a s
 stop left (leftovers(), clean()). An event that is written is never written again nor replaced, and verify() is
 what says that one is whole.
 
+Once written, the frames of an event may be replaced by a video of their 8 high bits (encoder.py), when its launch
+asked for it. Its sheet and its .csv are never touched: the video has a sheet of its own, next to it,
+
+    events/evt_....mkv         the frames, one for each row of the same .csv
+    events/evt_....mkv.json    {"version", "event", "raw": what "images" says above, "video": the sheet encode.py gives}
+
+and the raw file goes last. As long as the raw file is there it is the event, and a video next to it counts for
+nothing (it is being made, or a stop came before the raw file went).
+
 One program at a time writes in events/ (the caller holds the lock of the folder of the camera): the names are
 looked at, then given. Nothing is written, named or removed where the application says the folder is read only
 (host.read_only, asked again under host.writing before the names are given and before anything is removed).
@@ -61,11 +70,12 @@ import json
 import os
 import re
 
-from meteorlink.recording import host, segz
+from meteorlink.recording import host, segz, vidseg
 
 VERSION = 1
 PART = ".part"
 VIDEO_EXT = ".mkv"                          # the frames of an event once encoded (encode.py, vidseg.py)
+VIDEO_SHEET = VIDEO_EXT + ".json"           # ... and what says which video it is (encoder.py)
 IMAGES_EXT = (segz.EXT, ".bin", VIDEO_EXT)   # what holds the frames of an event: one of them
 NAME_RE = re.compile(r"evt_(\d{8}_\d{6}(?:\.\d{1,9})?)_L(\d{1,9})_F(\d{1,18})")
 UT_RE = re.compile(r"\d{8}_\d{6}(\.\d{1,9})?")
@@ -372,7 +382,7 @@ def write(folder, launch, sources, about=None, frame_bytes=None):
     final = {k: os.path.join(folder, name + k) for k in (ext, ".csv", ".json")}
     part = {k: p + PART for k, p in final.items()}
     _refuse_read_only(folder)
-    for p in os.path.join(folder, name + segz.EXT), os.path.join(folder, name + ".bin"), final[".csv"], final[".json"]:
+    for p in [os.path.join(folder, name + e) for e in IMAGES_EXT] + [final[".csv"], final[".json"]]:
         if os.path.lexists(p):
             raise EventError("%s exists: an event is never written twice" % p)
     made = []
@@ -515,6 +525,48 @@ def read(folder, name):
     return sheet
 
 
+def read_video(folder, name):
+    """What the sheet of the video of an event says: {"raw", "video", ...}. EventError when it is not there or not
+    one; Unreadable when the disk could not tell."""
+    p = os.path.join(folder, name + VIDEO_SHEET)
+    try:
+        with open(p, "rb") as f:
+            raw = f.read()
+    except FileNotFoundError:
+        raise EventError("%s: its video has no sheet" % name)
+    except OSError as e:
+        raise Unreadable("%s cannot be read: %s" % (p, e))
+    try:
+        s = json.loads(raw)
+        ok = s["version"] == VERSION and s["event"] == name and isinstance(s["raw"], dict) and s["video"]["file"] == name + VIDEO_EXT \
+            and all(type(s["video"][k]) is int for k in ("bytes", "frames", "width", "height")) and isinstance(s["video"]["sha256"], str)
+    except (ValueError, KeyError, TypeError, RecursionError):
+        ok = False
+    if not ok:
+        raise EventError("%s is not the sheet of the video of %s" % (p, name))
+    return s
+
+
+def write_video(folder, name, video):
+    """Writes the sheet of the video of an event: the one encode.encode_file gave, next to what the sheet of the
+    event says of the raw file. Never over another one."""
+    s = {"version": VERSION, "event": name, "raw": read(folder, name)["images"], "video": video,
+         "written": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    final = os.path.join(folder, name + VIDEO_SHEET)
+    text = (json.dumps(s, indent=1, allow_nan=False) + "\n").encode()
+    with host.writing(folder):
+        _refuse_read_only(folder)
+        if os.path.lexists(final + PART):   # (what a stop left)
+            os.remove(final + PART)
+    _write_new(final + PART, [text])
+    _same_on_disk(final + PART, [text])
+    with host.writing(folder):
+        _refuse_read_only(folder)
+        _name(final + PART, final)
+        _sync_dir(folder)
+    return s
+
+
 def _digest(path):
     h, n = hashlib.sha256(), 0
     with open(path, "rb", buffering=0) as f:
@@ -530,20 +582,38 @@ def verify(folder, name, deep=False):
     SHA-256 of the frames and of the .csv, one row per frame as a driver writes them, the first and the last
     Frame_Index and their times, the name, the size of the frames. deep: every frame of a .binz is decoded and
     compared with its CRC-32 too. The folder is synced before the answer: the names of an event that verifies are
-    on the disk. EventError says what is wrong."""
-    m = NAME_RE.fullmatch(name)
-    if not m:
+    on the disk. EventError says what is wrong. An event whose frames are in a video: the size and the SHA-256
+    are the ones of the sheet of the video, which must name the raw file this event had (deep: every frame decodes)."""
+    if not NAME_RE.fullmatch(name):
         raise EventError("%r is not the name of an event" % (name,))
-    sheet = read(folder, name)
     img = images_path(folder, name)
+    try:
+        return _verify(folder, name, img, deep)
+    except EventError:
+        if img is None or img.endswith(VIDEO_EXT) or os.path.lexists(img):
+            raise
+    return _verify(folder, name, images_path(folder, name), deep)   # (the raw file went meanwhile: its video took its place)
+
+
+def verify_video(folder, name):
+    """As verify(), of the video of an event whose raw file may still be there."""
+    return _verify(folder, name, os.path.join(folder, name + VIDEO_EXT), False)
+
+
+def _verify(folder, name, img, deep):
+    m, sheet = NAME_RE.fullmatch(name), read(folder, name)
+    video = None
     try:
         frames, first, last, fb = sheet["frames"], sheet["first"], sheet["last"], sheet["frame_bytes"]
         want_img, want_csv = (sheet["images"]["bytes"], sheet["images"]["sha256"]), (sheet["csv"]["bytes"], sheet["csv"]["sha256"])
-        if img is not None and img.endswith(VIDEO_EXT):   # (its sheet describes the file it was made from)
-            raise EventError("%s: its frames are in a video, which its sheet does not describe" % name)
-        if img is None or sheet["images"]["file"] != os.path.basename(img):
+        if img is not None and img.endswith(VIDEO_EXT):
+            said = read_video(folder, name)
+            video, want_img = said["video"], (said["video"]["bytes"], said["video"]["sha256"])
+            if said["raw"] != sheet["images"] or video["frames"] != frames:
+                raise EventError("%s: its video was made from other frames" % name)
+        elif img is None or sheet["images"]["file"] != os.path.basename(img):
             raise EventError("%s: its frames are not there" % name)
-        if sum(os.path.lexists(os.path.join(folder, name + e)) for e in IMAGES_EXT) > 1:
+        elif all(os.path.lexists(os.path.join(folder, name + e)) for e in (segz.EXT, ".bin")):
             raise EventError("%s: two files of frames" % name)
         if type(frames) is not int or type(fb) is not int or frames < 1 or fb < 1 \
                 or (int(m.group(2)), int(m.group(3)), m.group(1)) != (sheet["launch"], first, sheet["first_ut"]):
@@ -559,7 +629,14 @@ def verify(folder, name, deep=False):
         _, marks, _ = _rows(csv, frames)
         if (marks[0][1], marks[-1][1], marks[0][0], marks[-1][0]) != (first, last, sheet["first_ut"], sheet.get("last_ut")):
             raise EventError("%s: the rows of its .csv are not the ones its sheet describes" % name)
-        if segz.is_compressed(img):
+        if video is not None:
+            if deep:
+                try:
+                    for _ in vidseg.frames(img, video["width"], video["height"]):
+                        pass
+                except vidseg.VideoError as e:
+                    raise EventError(str(e))
+        elif segz.is_compressed(img):
             r = segz.Reader(img)
             if r.refresh() != frames or not r.complete or r.fb != fb:
                 raise EventError("%s: %d frames of %d bytes in its file, %d of %d in its sheet" % (name, r.n, r.fb, frames, fb))

@@ -340,6 +340,8 @@ every frame of the night are kept. What is kept of the images is in **`events/`*
 | `evt_<time>_L<launch>_F<frame>.binz` (or `.bin`), `.csv`, `.json` | one event: the frames of a meteor with its margin, of a short moment FMDT did not look at, or of a passage that was labelled; their rows of the `.csv` of the segments, as they were; and its sheet (why it is kept, where it comes from) |
 | `removed.jsonl` | the register: one line per segment whose images were removed, written before the file goes |
 | `keeper.jsonl`, `keeper_state.json` | the journal and the state of the keeper, the program that writes the events and removes the images |
+| `evt_….mkv`, `evt_….mkv.json` | in the place of the `.binz` or `.bin` of an event that was [encoded](../video-format.md): its frames in an 8-bit video, and what says which one it is. The `.csv` and the `.json` stay |
+| `encoder.jsonl`, `encoder_state.json` | the journal and the state of the encoder, the program that makes these videos |
 
 The Viewer reads such a night as any other: a frame that is in an event is shown from it, the others are said to be
 *not kept*. To copy such a night, take the whole folder of the camera, `events/` included: `recording/` alone holds

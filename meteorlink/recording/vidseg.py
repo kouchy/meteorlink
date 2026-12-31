@@ -487,14 +487,15 @@ def _read_wanted():
                     _NOT_AHEAD.popitem(last=False)
 
 
-def frames(path, w, h):
+def frames(path, w, h, limit=None):
     """Every frame of a video segment, in order, 8-bit gray (one ffmpeg: for work that goes through all of them).
     VideoError at the end when the video did not decode whole and without an error: what was given before is
-    then not to be kept. (No time limit while the frames are taken: ffmpeg waits for who takes them.)"""
+    then not to be kept. limit: seconds after which ffmpeg is ended (none by default: it waits for who takes them)."""
     total = frame_count(path)
     if not total:
         raise VideoError("%s: how many frames it holds cannot be told" % os.path.basename(path))
     run = _Run(path, w, h, 0, total)
+    guard = run.guard(limit) if limit else None
     fb, n = w * h, 0
     try:
         while n < total:
@@ -506,6 +507,9 @@ def frames(path, w, h):
     except BaseException:   # (who took the frames went away, or failed: ffmpeg is ended, nothing more is said)
         run.close()
         raise
+    finally:
+        if guard:
+            guard.cancel()
     run.end(n)
 
 

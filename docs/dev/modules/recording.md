@@ -577,6 +577,35 @@ it stops by itself once it is no more the child of that process.
   that is full). Once its input is closed FMDT has 10 minutes to write its tracks. On SIGTERM the program ends
   FMDT first.
 
+#### encoder: the events in a video
+
+`encoder.py` (the program `tools/encoder.py`) replaces the raw file of each event by a [checked video](../../video-format.md)
+of its 8 high bits. It is a program apart from the keeper, which never knows of it: `events.verify` answers for an event
+whether its frames are in the raw file or in the video. Only the events of a launch whose record says `"mode": "meteors"`
+and `"codec": {"quality", "speed"}` are touched. The night runner writes `codec` from the plan of the night; Start does
+not put one there yet.
+
+`convert()` does it in this order, and the raw file goes last:
+
+1. the event is verified: its raw file, read again from the disk, is the one its sheet describes;
+2. the video is made and compared with it, frame by frame (`encode_file(check="compare")`);
+3. the video is read as the Viewer will (`vidseg.frames`);
+4. its own sheet is written, `evt_….mkv.json`. The sheet of the event and its `.csv` are never written again: a power
+   cut cannot cost them;
+5. the video is read again from the disk against that sheet;
+6. the raw file, which must not have changed since 1, is removed, unless the folder was marked read only or the
+   program was asked to stop.
+
+As long as the raw file is there it is the event. What a stop leaves next to it is made again, or, when the video and
+its sheet are whole, only 5 and 6 are done.
+
+The night runner starts it with the driver (`nice 19`, disk class idle, one thread) and starts it again when it ends, as it does for
+the keeper. At the end of the launch what is left goes to a unit `meteorlink-encode-…`, which ends by itself once the
+launch is over, no keeper holds its lock and nothing is left. An event that fails three times stays raw. Exit codes: 0
+done, 1 stopped or an event failed, 2 a later launch that asked for a codec has its own encoder, 3 nothing is written there, 4 another encoder works there.
+`events/encoder.jsonl` has a line for each event (`encoded`, or `failed` and why), `events/encoder_state.json` says what
+waits and what was done.
+
 #### The keeper asks for the second looks
 
 With `--catchup` (the night runner gives it to every keeper it starts, a witness too, and so does the removal of

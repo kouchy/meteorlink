@@ -258,7 +258,7 @@ def test_real(tmp):
         check("%s: the sheet says what the file is" % what,
               s["file"] == name + ".mkv" and s["bytes"] == len(data) and s["sha256"] == hashlib.sha256(data).hexdigest() and s["frames"] == 30
               and (s["width"], s["height"], s["bits"]) == (W, H, 8) and s["pixels_sha256"] == hashlib.sha256(b"".join(want)).hexdigest()
-              and s["source"] == {"file": os.path.basename(src), "bytes": os.path.getsize(src), "pixel_format": fmt, "bits": encode.BITS[fmt],
+              and s["source"] == {**({} if packed else {"sha256": hashlib.sha256(open(src, "rb").read()).hexdigest()}), "file": os.path.basename(src), "bytes": os.path.getsize(src), "pixel_format": fmt, "bits": encode.BITS[fmt],
                                   "shift": encode.BITS[fmt] - 8, "frame_bytes": encode.frame_bytes(W, H, fmt)}
               and s["check"] == {"level": "compare", "max_diff": 0, "mean_diff": 0.0} and (s["quality"], s["crf"], s["speed"], s["keyint"]) == ("lossless", 0, "superfast", 25), s)
     src, want = make(d, "seg_levels", 60)

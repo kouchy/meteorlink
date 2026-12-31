@@ -672,9 +672,9 @@ def test_event(base):
           and n2._in_event(n2.idx.segs[1], 30) is None)
     try:
         events.verify(cam.p.events, name)
-        check("... its sheet, which describes the file of before, does not verify", False)
+        check("... a video that has no sheet of its own does not verify (encoder.py writes one)", False)
     except events.EventError as e:
-        check("... its sheet, which describes the file of before, does not verify", "in a video" in str(e), e)
+        check("... a video that has no sheet of its own does not verify (encoder.py writes one)", "no sheet" in str(e), e)
 
 
 def main():

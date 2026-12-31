@@ -26,10 +26,11 @@ SYSTEM = (("meteorlink-power.service", "power meter"), ("meteorlink-cpu.service"
           ("gpsd.service", "GPS receiver"), ("chrony.service", "clock"), ("NetworkManager.service", "network"))
 # the works that outlive the night that started them (nightrun.py, keepleft.py): units made by systemd-run --collect,
 # which systemd forgets when they end
-AFTER = (("meteorlink-keep-", "keeper, last pass", True), ("meteorlink-pack-", "logs of FMDT, packing", True),
+AFTER = (("meteorlink-keep-", "keeper, last pass", True), ("meteorlink-encode-", "encoder of the events, last pass", True),
+         ("meteorlink-pack-", "logs of FMDT, packing", True),
          ("meteorlink-keepleft-", "buffer left, removal", False))   # True: named after the runner of its night
 MEMBERS = (("runner", "night runner"), ("driver", "camera driver"), ("fmdt", "FMDT"), ("gps", "GPS log"), ("keeper", "keeper"))
-SCRIPTS = {"nightrun.py": "night runner", "keeper.py": "keeper", "logz.py": "logs of FMDT, packing", "gpspipe": "GPS log"}
+SCRIPTS = {"nightrun.py": "night runner", "keeper.py": "keeper", "encoder.py": "encoder of the events", "logz.py": "logs of FMDT, packing", "gpspipe": "GPS log"}
 try:
     CLK_TCK = os.sysconf("SC_CLK_TCK")
 except (OSError, ValueError, AttributeError):

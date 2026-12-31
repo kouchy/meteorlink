@@ -320,6 +320,52 @@ def test_next_start(tmp):
         pr2.wait(60)
 
 
+def test_encoder(tmp):
+    """A plan that asks for the events in a video: the record of the launch says so and an encoder is started, given to a
+    process of its own at the end. Never for a night that does not keep the meteors only, nor for a codec that is none."""
+    trk = {"preset": dict(tr.setup(os.path.join(tmp, "z"))[2]["fmdt"]["preset"], options="--mtn-no-reg --trk-all")}
+    good = {"quality": "high", "speed": "superfast"}
+
+    def lines(out):
+        try:
+            with open(os.path.join(out, "events", "encoder.jsonl")) as f:
+                return [json.loads(x) for x in f if x.endswith("\n")]
+        except OSError:
+            return []
+    for name, codec, keep, want in (("enc", good, {"by": "start"}, True), ("enc-bad", {"quality": "best", "speed": "fast"}, {"by": "start"}, False),
+                                    ("enc-full", good, None, False), ("enc-none", None, {"by": "start"}, False)):
+        state, out = night(tmp, name, key=False, keep=keep is not None, mode="meteors", more=keep, fmdt=trk)
+        p = nightrun.read_json(nightrun.files(state)["plan"], {})
+        if codec:
+            nightrun.write_json(nightrun.files(state)["plan"], dict(p, codec=codec))
+        pr = tr.start(state, {"FAKE_DRIVER_SEGMENTS": "1"})
+        tr.wait_for(lambda: tr.run_of(state).get("status") == "running", what="running")
+        tr.wait_for((lambda: lines(out)) if want else (lambda: "keeper started" in log_of(out) or keep is None), what="the encoder, or the keeper")
+        if not want:
+            time.sleep(1.5)
+        with open(os.path.join(out, "acquisition", "launch_1.json")) as f:
+            rec = json.load(f)
+        pid = next((int(x.rsplit("pid ", 1)[1]) for x in log_of(out).splitlines() if "encoder started" in x), None)
+        cmd = nightrun.command_of(pid) if pid else ""
+        t0 = time.time()
+        tr.ask_stop(state, pr)
+        rc, took, log = pr.wait(60), time.time() - t0, log_of(out)
+        if want:
+            check("a plan that asks for the events in a video: the record of the launch says so, an encoder is started for it, and the log says what it replaces",
+                  rec.get("codec") == good and rec["mode"] == "meteors" and "tools/encoder.py" in cmd and "--launch 1" in cmd
+                  and "--with-parent %d" % pr.pid in cmd and "REPLACED by a checked 8-bit video" in log, (rec, cmd, log[-400:]))
+            check("... the night ends as always, without waiting for it: what is left is done by a process of its own", rc == 0 and took < 20
+                  and tr.run_of(state)["status"] == "finished" and gone_pid(pid) and "encoder: what is left is done by a process of its own" in log, (rc, took, log[-400:]))
+            tr.wait_for(lambda: [x.get("encoder") for x in lines(out)].count("started") == 2, timeout=60, what="the last encoder")
+            with open(os.path.join(out, "events", "encoder_state.json")) as f:
+                last = json.load(f)["pid"]
+            tr.wait_for(lambda: gone_pid(last) or "encoder.py" not in nightrun.command_of(last), timeout=150, what="the last encoder ends by itself")
+            check("... which ends by itself once the keeper is done", lines(out)[-1].get("encoder") == "ended" and lines(out)[-1].get("why") is None, lines(out))
+        else:
+            check("%s: no encoder, no codec in the record of the launch%s" % (name, ", and the log says why" if codec else ""), rc == 0 and "codec" not in rec
+                  and pid is None and not lines(out) and ("its events stay raw" in log) == bool(codec), (rec, log[-300:]))
+
+
 def main():
     tmp = os.path.realpath(tempfile.mkdtemp(prefix="ml-kn-"))
     try:
@@ -329,6 +375,7 @@ def main():
         test_meteors(tmp)
         test_end(tmp)
         test_next_start(tmp)
+        test_encoder(tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("%d checks, %d failed" % (N[0], len(FAILS)))

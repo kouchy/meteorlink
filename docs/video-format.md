@@ -4,9 +4,10 @@ The frames of a segment or of an event, reduced to 8 bits and encoded in H.264: 
 than the raw frames. This page says what such a file holds, so that it can be read without MeteorLink.
 
 !!! note "Not made by Campaign yet"
-    `meteorlink/recording/encode.py` makes and checks these files. Nothing in MeteorLink Campaign calls it yet: a
-    night is still recorded in [raw segments](segment-format.md) only. The Viewer and the readers of a night
-    already read them ([section 6](#6-how-meteorlink-reads-them)).
+    `meteorlink/recording/encode.py` makes and checks these files, and `meteorlink/recording/encoder.py` replaces the
+    raw file of an event by one. Start does not offer it yet: a night is still recorded in
+    [raw segments](segment-format.md) only. The Viewer and the readers of a night already read these files
+    ([section 6](#6-how-meteorlink-reads-them)).
 
 ## 1. What goes where
 
@@ -94,8 +95,13 @@ What `encode.encode_file` returns, for whoever keeps the record of what was enco
 ```
 
 `sha256` is of the file as the disk gave it back. `pixels_sha256` is of the 8 high bits of every frame of the
-source, one after the other, as they were given to the encoder: what a `lossless` video decodes to. `max_diff` and
+source, one after the other, as they were given to the encoder: what a `lossless` video decodes to. A raw `.bin` has no
+checksum of its own: `source` then also has the `sha256` of the bytes that were read to encode it. `max_diff` and
 `mean_diff` are there when the level is `compare`.
+
+For an event the sheet is the file `evt_….mkv.json`, next to the video: `{"version": 1, "event", "raw", "video",
+"written"}`, where `video` is the sheet above and `raw` is what the sheet of the event (`evt_….json`, which never changes)
+says of the raw file the video replaced: its name, its size, its SHA-256.
 
 ## 6. How MeteorLink reads them
 

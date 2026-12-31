@@ -284,6 +284,20 @@ def _epoch(t):
         return None
 
 
+def session_of(paths, t0, t1):
+    """What the driver of a launch wrote of itself: the first session file named after a time between the start of
+    the launch and the start of the next one (t1, None: none). None when there is none; OSError or ValueError when it
+    cannot be read now."""
+    for p in paths.sessions():
+        m = layout.SESSION_RE.match(os.path.basename(p))
+        t = keep._utc(m.group(1) + ".0") if m else None
+        if t is None or t < t0 - 2 or (t1 is not None and t >= t1 - 2):
+            continue
+        with open(p, "rb") as f:
+            return json.loads(f.read())
+    return None
+
+
 def _inside(iv, x):
     """Whether x is in one of the sorted intervals iv."""
     k = bisect.bisect_right(iv, [x, float("inf")]) - 1
@@ -377,21 +391,16 @@ class Keeper:
         if t0 is None:
             self.once("the record of launch %d does not tell when it started: the session of its driver cannot be told" % self.n)
             return
-        for p in self.paths.sessions():
-            m = layout.SESSION_RE.match(os.path.basename(p))
-            t = keep._utc(m.group(1) + ".0") if m else None
-            if t is None or t < t0 - 2 or (t1 is not None and t >= t1 - 2):
-                continue
-            try:
-                with open(p, "rb") as f:
-                    j = json.loads(f.read())
-                fps, fb = float(str(j.get("resulting_frame_rate") or 0).split()[0]), j.get("frame_bytes")
-            except (OSError, ValueError, TypeError, IndexError, AttributeError, RecursionError):
-                return   # (being written: read again at the next turn)
-            if 0 < fps < 1e5:
-                self.fps, self.fb = fps, fb if type(fb) is int and fb > 0 else None
-                self.session = j if isinstance(j, dict) else None
-            return
+        try:
+            j = session_of(self.paths, t0, t1)
+            if j is None:
+                return
+            fps, fb = float(str(j.get("resulting_frame_rate") or 0).split()[0]), j.get("frame_bytes")
+        except (OSError, ValueError, TypeError, IndexError, AttributeError, RecursionError):
+            return   # (being written: read again at the next turn)
+        if 0 < fps < 1e5:
+            self.fps, self.fb = fps, fb if type(fb) is int and fb > 0 else None
+            self.session = j if isinstance(j, dict) else None
 
     def _segment(self, s, block):
         """Reads a segment that is closed for good; s.why says why it is left alone, None when it is confirmed.

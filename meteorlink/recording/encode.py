@@ -234,7 +234,7 @@ class Source:
             events._rows(segz.csv_path(path), n, True)   # as a driver writes it, one row per frame
         except events.EventError as e:
             raise EncodeError(str(e))
-        self.frames = n
+        self.frames, self.sha256 = n, None
         if not self.unchanged():
             raise EncodeError("%s changed while it was looked at (still being written?)" % path)
 
@@ -251,7 +251,9 @@ class Source:
             return False
 
     def pixels(self):
-        """The 8 high bits of each frame, in order. A .binz: every frame is checked against its CRC-32."""
+        """The 8 high bits of each frame, in order. A .binz: every frame is checked against its CRC-32. A .bin, which
+        has none: sha256 is the one of the bytes that were read, once all of them were (who removes the file asks
+        whether they were the ones it knows)."""
         n = self.w * self.h
         try:
             if self.packed:
@@ -262,12 +264,17 @@ class Source:
                     # (a Mono12p frame stored split: its first bytes are already the 8 high bits of every pixel)
                     yield bytes(data.planes[:n]) if data.planes is not None and self.fmt == "Mono12p" else high8(data, self.w, self.h, self.fmt)
             else:
+                h = hashlib.sha256()
                 with open(self.path, "rb") as f:
                     for k in range(self.frames):
                         data = f.read(self.fb)
                         if len(data) != self.fb:
                             raise EncodeError("%s: frame %d is cut short" % (self.path, k))
+                        h.update(data)
                         yield high8(data, self.w, self.h, self.fmt)
+                if self.sha256 not in (None, h.hexdigest()):
+                    raise EncodeError("%s does not read twice the same" % self.path)
+                self.sha256 = h.hexdigest()
         except (OSError, segz.SegzError) as e:
             raise EncodeError("%s cannot be read: %s" % (self.path, e))
 
@@ -460,6 +467,8 @@ def _decode(ff, path, src, threads, fed, quality, compare, folder, stop, say):
     rc, said = run.end()
     if rc != 0:
         raise EncodeError("ffmpeg ended with %d while %s was decoded: %s" % (rc, path, said or "it said nothing"))
+    if again is not None:
+        next(again, None)   # (to its end: that is where it says that the source did not read twice the same)
     if n != src.frames:
         raise EncodeError("%s decodes %d frames, its source holds %d" % (path, n, src.frames))
     if not compare:
@@ -597,6 +606,8 @@ def encode_file(src, quality, speed="superfast", check="read", geometry=None, fp
                         "bits": BITS[source.fmt], "shift": BITS[source.fmt] - 8, "frame_bytes": source.fb},
              "check": {"level": check}, "seconds": {"encode": round(t1 - t0, 3), "check": round(t2 - t1, 3)},
              "encoder": ffmpeg_version(ff)}
+    if source.sha256:
+        sheet["source"]["sha256"] = source.sha256
     if top is not None:
         sheet["check"].update(max_diff=top, mean_diff=mean)
     return sheet
