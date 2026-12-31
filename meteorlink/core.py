@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from http.server import ThreadingHTTPServer
@@ -130,6 +131,12 @@ class Server(ThreadingHTTPServer):
     and the browser asked again one second later."""
     daemon_threads = True
     request_queue_size = 128
+
+    def handle_error(self, request, client_address):
+        """A browser that goes away in the middle (a phone put to sleep, a page closed) is no error of the program: the
+        25 lines the standard library writes of each one hid all the rest of the journal."""
+        if not isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
+            super().handle_error(request, client_address)
 
 
 class Cached:

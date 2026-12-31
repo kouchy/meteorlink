@@ -2,6 +2,7 @@
 """Tests of the connections of the dashboard (meteorlink/web.py): one connection serves the requests of a browser one
 after the other, and is closed with the answer whenever what follows on it could not be read as a request.
 python3 dev/test_connection.py"""
+import io
 import json
 import os
 import socket
@@ -222,7 +223,26 @@ def test_connections(tmp):
     srv.server_close()
 
 
+def test_errors():
+    """What the server writes in the journal of an error of the thread of a request."""
+    srv, said = Server(("127.0.0.1", 0), web.Handler), []
+    try:
+        for e in (ConnectionResetError(104, "reset"), BrokenPipeError(32, "pipe"), TimeoutError(), ValueError("a fault of the program")):
+            err = io.StringIO()
+            with mock.patch.object(sys, "stderr", err):
+                try:
+                    raise e
+                except Exception:   # noqa: BLE001
+                    srv.handle_error(None, ("192.0.2.7", 5))
+            said.append(err.getvalue())
+        check("a browser that goes away writes nothing in the journal; a fault of the program does, whole", said[:3] == [""] * 3
+              and "Traceback" in said[3] and "a fault of the program" in said[3], said)
+    finally:
+        srv.server_close()
+
+
 test_waiting()
+test_errors()
 with tempfile.TemporaryDirectory() as d:
     test_connections(d)
 print("%d checks, %d failed" % tuple(CHECKS))

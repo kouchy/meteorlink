@@ -390,6 +390,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- **The journal of the dashboard is no longer filled by the browsers that go away.** Each phone put to sleep in the
+  middle of an answer wrote 25 lines of an error that is none.
 - **Viewer: while another night is being opened, the timeline, the ground truth and the list of objects are greyed**
   and say that they load. They went on showing the night of before, or went and came back.
 - **Monitor on a phone: the curves of the last hours no longer go past the right edge of the screen**, which made the
