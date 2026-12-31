@@ -3,6 +3,7 @@ import {store} from '../base/theme.js';
 import {camBusy, fillFolders, folderOf, tabFolder, updActions} from '../availability.js';
 import {camChanged} from './form.js';
 import {updBlack} from './camera.js';
+import {fillCodec} from './codec.js';
 import {CAMS, camOf, setValues} from './drivers.js';
 import {updPix} from './kind.js';
 import {updMode} from './options.js';
@@ -20,6 +21,7 @@ const KEY = 'start:tabs';
 // What the form says of the camera of the tab shown: the fields of the start that are its own
 export function readDom() {
   return {camera: $('#f_cam').value, settings: setValues($('#f_set')), compress: $('#f_cmp').value,
+          codec: $('#f_codec').value || 'raw', codec_speed: $('#f_codecSpeed').value,
           segment_s: $('#f_seg').value.trim(), ram_mb: $('#f_ram').value.trim(),
           fmdt_preset: $('#f_preset').value, fmdt_off: $('#f_fmdtOff').disabled && $('#f_fmdtOff').checked ? !!(TABS.list[TABS.cur] || {}).fmdt_off : $('#f_fmdtOff').checked,   // ticked by force (no FMDT): not a choice to keep; unticked by Meteors only: it is one
           folder: (TABS.list[TABS.cur] || {}).folder || ''};
@@ -58,6 +60,7 @@ function applyNow(t) {
     else el.value = v !== undefined ? String(v) : '';
   });
   if (t.compress && [...$('#f_cmp').options].some(o => o.value === t.compress && !o.disabled)) $('#f_cmp').value = t.compress;
+  fillCodec(t);
   fillFolders();
   if ('segment_s' in t) $('#f_seg').value = t.segment_s || '';
   if ('ram_mb' in t) $('#f_ram').value = t.ram_mb || '';
@@ -154,6 +157,7 @@ export function camPicked() {
     notify('warn', 'This camera is in another tab already');
     $('#f_cam').value = (TABS.list[TABS.cur] || {}).camera || '';
   }
+  if ($('#f_cam').value !== (TABS.list[TABS.cur] || {}).camera) $('#f_codec').value = 'raw';   // (the 8 bits were chosen for the camera of before)
   camChanged(); markUsed(); saveCur(); renderTabs();
 }
 // Once the cameras are known (the page starts): the tabs of last time, their cameras still seen; else the camera of
@@ -168,6 +172,7 @@ export function initTabs() {
     TABS.cur = Math.max(0, Math.min((s && s.cur) || 0, TABS.list.length - 1));
   }
   if (!TABS.list.length) TABS.list = [{camera: $('#f_cam').value}];
+  TABS.list.forEach(t => { t.codec = 'raw'; });   // (chosen again at each visit: codec.js)
   if ($('#f_keep').value === 'meteors') TABS.list.forEach(t => { t.fmdt_off = false; });   // (Meteors only chosen before the tabs came back: options.js)
   applyTab(TABS.list[TABS.cur]); saveCur(); renderTabs();
 }

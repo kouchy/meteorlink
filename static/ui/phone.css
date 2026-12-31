@@ -76,6 +76,12 @@
   table.stack td[data-th]::before { content: attr(data-th); display: block; color: var(--text-muted); font: 600 var(--fs-xs) var(--font);
     letter-spacing: .06em; text-transform: uppercase; }
   table.stack td[data-th=""]::before { content: none; }
+  /* the checks said before a start: the name of each one, then its detail under it */
+  #askBody .pft, #askBody .pft > tbody { display: block; overflow: visible; }
+  #askBody .pft tr { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--border); padding: var(--sp-1) 0; }
+  #askBody .pft tr:has(th) { display: none; }
+  #askBody .pft td { border: none; padding: 0 var(--sp-1); }
+  #askBody .pft td:first-child { flex: 1; width: auto; } #askBody .pft td:last-child { flex-basis: 100%; }
   /* the services stay a table, which scrolls sideways in its frame: a line each, read across */
   #logUnits td, #logUnits th { white-space: nowrap; }
   #logUnits .fold { width: 2.2em; margin-left: -.5em; line-height: 1.6; }   /* (the triangle of a night: wide enough for a finger) */

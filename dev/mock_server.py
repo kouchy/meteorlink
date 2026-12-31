@@ -54,6 +54,7 @@ from meteorlink.recording import frames       # noqa: E402  (the real compact fo
 from meteorlink.machine import machine      # noqa: E402  (standard library only: the real parsers of the network section, fed with recorded outputs)
 from meteorlink.machine import netconf      # noqa: E402  (the real checks of a change of the network)
 from meteorlink.machine import timesource   # noqa: E402  (the real check of the server addresses and the names of the states)
+from meteorlink.campaign import codec       # noqa: E402  (the real texts and choices of the codec; no video is made)
 from meteorlink.campaign import drivers     # noqa: E402  (the real manifests of drivers/: their settings, rates, codecs; no driver is run)
 from meteorlink.campaign import presets     # noqa: E402  (the real check of an FMDT preset; the presets of the user stay in memory)
 sys.path.insert(0, HERE)
@@ -1946,6 +1947,8 @@ def defaults(w, now):
             "until": (day.date() + dt.timedelta(days=1)).strftime("%Y-%m-%dT05:45:00"),
             "cameras": cams, "drivers": manifests(), "presets": presets_api(w),
             "preset_for": {c["key"]: preset_for(c.get("model")) for c in cams},
+            "codec": {"why": None, "formats": ["Mono10", "Mono12", "Mono12p", "Mono16", "Mono8"], "speeds": ["ultrafast", "superfast", "veryfast", "fast"], "speed": codec.SPEED,
+                      "margin": codec.MARGIN, "known": codec_known(w, now)},
             "last": {"camera": "basler:40000000", "settings": {}, "compress": "none", "restart_after_reboot": True, "time_log": True},
             "last_preset": SHIPPED_BASLER, "mem_mb": 8064, "fmdt_bin": FMDT_BIN, "fmdt_built": True, "systemd": True, "unit": NIGHT_UNIT,
             "state_dir": STATE_DIR, "folders": stor_folders(w, now)}
@@ -2032,6 +2035,11 @@ def preflight(w, now, q):
         else:
             add("Camera: ffmpeg", "ok", "/usr/bin/ffmpeg")
             add("Camera: playlist", "ok", "%s: 8 videos of %dx%d" % (cam["id"], DW, DH))
+        co = codec.asked({k: v[0] for k, v in q.items()})[0]
+        if co:
+            m = manifests()[cam["driver"]]
+            for name, level, text in codec.say(co, q.get("keep", [""])[0] != "meteors", codec_known(w, now).get(key, {}), codec.shape(m, settings, cam), rate, hours, 120, 20):
+                add(name, level, text)
     busy = [("nightrun.py", w.run["pid"]), ("meteorlink-" + w.run.get("driver", "basler"), w.run["pid"] + 88)] if w.run else \
         ([("meteorlink-" + w.preview["driver"], w.preview["pid"])] if w.preview else [])
     add("Camera free", "error" if busy else "ok", "in use by: " + ", ".join("%s (%d)" % b for b in busy) if busy else "no acquisition running")
@@ -2106,6 +2114,8 @@ def start_night(w, now, p):
     bad = [k for k in settings if k not in known]
     if bad:
         return 400, {"error": "unknown setting %r of the %s driver" % (bad[0], cam["driver"])}
+    if codec.asked(p)[1]:
+        return 400, {"error": codec.asked(p)[1]}
     comp = str(p.get("compress") or "none")
     if comp not in m["codecs"]:
         return 400, {"error": "compression %s: the %s driver writes %s" % (comp, cam["driver"], ", ".join(m["codecs"]))}
@@ -2311,6 +2321,42 @@ def compress_estimate(w, now):
                                      "comp_mbps": 377, "dec_mbps": 359},
                             "lz4": {"available": True, "library": "lz4", "ratio": 2.72 if clipped else 1.78, "exact": True,
                                     "comp_mbps": 166, "dec_mbps": 151}}}
+
+
+# as measured on a Raspberry Pi 5, 1920 x 1200 Mono12p, compared (frames per second, kB per frame)
+CODEC_RUN = {}   # the measure of this mock: {"camera", "quality", "t"}
+CODEC_KNOWN = {}
+CODEC_DEMO = {"high": {"ultrafast": (32, 23), "superfast": (24, 16), "veryfast": (24, 11), "fast": (20, 11)},
+              "lossless": {"ultrafast": (50, 84), "superfast": (30, 61), "veryfast": (25, 59), "fast": (16, 58)}}
+
+
+def codec_known(w, now):
+    r = CODEC_RUN
+    if r:
+        k = CODEC_KNOWN.setdefault(r["camera"], {"w": 1920, "h": 1200, "fmt": "Mono12p", "fps": 24.78, "real": True, "speeds": {}})
+        for i, (s, (fps, kb)) in enumerate(CODEC_DEMO[r["quality"]].items()):
+            if now - r["t"] > 1.5 * (i + 1):
+                k["speeds"].setdefault(r["quality"], {})[s] = {"fps": fps, "kb": kb, "t": iso(now)}
+        if now - r["t"] > 6:
+            r.clear()
+    return CODEC_KNOWN
+
+
+def codec_state(w, now):
+    known, r = codec_known(w, now), CODEC_RUN
+    return {"camera": r.get("camera"), "quality": r.get("quality"), "busy": bool(r), "step": ["ultrafast", "superfast", "veryfast", "fast"][min(3, int((now - r["t"]) / 1.5))] if r else "",
+            "error": None, "known": known}
+
+
+def codec_measure(w, now, p):
+    if w.run:
+        return 409, {"error": "a camera records: the encoder is measured when none does (it takes every core for half a minute)"}
+    if CODEC_RUN:
+        return 409, {"error": "a measure of the encoder runs already"}
+    if not w.preview:
+        return 409, {"error": "this camera is not previewed", "idle": True}
+    CODEC_RUN.update(camera=p.get("camera"), quality=p.get("quality"), t=now)
+    return 200, {"ok": True, "frames": 50}
 
 
 def demo_black(w, now):
@@ -3298,7 +3344,7 @@ POST_ROUTES = {
     "/api/start": start_night, "/api/start/check": lambda w, now, p: (200, {"issues": check_options(p)}), "/api/stop": stop_night,
     "/api/configure": configure_camera, "/api/camera/name": set_camera_name, "/api/preview/start": start_preview, "/api/preview/stop": stop_preview,
     "/api/camera/preset": save_camera_preset, "/api/camera/preset/delete": delete_camera_preset, "/api/mount": stor_mount_known,
-    "/api/disks/speed": disks_speed, "/api/storage/mount": stor_mount, "/api/storage/unmount": stor_unmount, "/api/storage/disk": stor_disk,
+    "/api/codec/measure": codec_measure, "/api/disks/speed": disks_speed, "/api/storage/mount": stor_mount, "/api/storage/unmount": stor_unmount, "/api/storage/disk": stor_disk,
     "/api/storage/folder": stor_folder, "/api/storage/browse": stor_browse, "/api/storage/mkdir": stor_mkdir,
     "/api/storage/timezone": stor_timezone,
     "/api/fmdt/preset": save_preset, "/api/fmdt/preset/delete": delete_preset, "/api/fmdt/apply": apply_fmdt_live,
@@ -3461,6 +3507,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json(200, {"checks": machine_checks(w)})
                 if path == "/api/black/measure":
                     return self.send_json(*black_measure(w, now))
+                if path == "/api/codec/measure":
+                    return self.send_json(200, codec_state(w, now))
                 if path == "/api/compress/estimate":
                     return self.send_json(*compress_estimate(w, now))
                 if path == "/api/machine/net":

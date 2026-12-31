@@ -68,7 +68,7 @@ without the campaign (this is what MeteorLink Catalog does: `../catalog/viewer.j
 | `timesource.js` | Machine tab: the time source (GPS, Internet or Manual), the clock set by hand |
 | `availability.js` | what is possible now (buttons disabled with their reason), external disks |
 | `header.js` | full screen, clock |
-| `start/form.js`, `tabs.js`, `drivers.js`, `presets.js`, `kind.js`, `options.js`, `camera.js` | Start tab; `tabs.js`: a tab per camera; `drivers.js`: the cameras and the settings their drivers declare; `camera.js`: black level and compression measured on the camera |
+| `start/form.js`, `tabs.js`, `drivers.js`, `presets.js`, `kind.js`, `options.js`, `camera.js`, `codec.js` | Start tab; `tabs.js`: a tab per camera; `drivers.js`: the cameras and the settings their drivers declare; `camera.js`: black level and compression measured on the camera; `codec.js`: raw files or 8-bit videos, and the speed of the encoder measured |
 | `logs.js` | Logs tab |
 | `clip.js` | meteor clip player |
 | `proposal.js` | labels proposed by somebody else, compared with the ground truth |

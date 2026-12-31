@@ -32,6 +32,7 @@ meteorlink/               the Python package
     fastpix.c  native.py  the slow steps of the decoding, in C (optional)
   campaign/               drives a night: drivers, night runner, FMDT, checks, status
     keepkey.py            the trial key of the keeper: a night recorded in full with a witness keeper
+    codec.py              Codec, as Start asks it: 8-bit videos in the place of the raw files; the speed of the encoder measured
     keepmode.py           Keep = Meteors only, as Start asks it: its settings, when it is refused
     keepleft.py           the buffer a night of that mode kept when it did not reach its end: the list, its removal
     diskspeed.py          how fast the disks of the nights read and write, measured when a disk is mounted (Monitor, Disk free)

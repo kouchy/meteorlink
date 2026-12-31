@@ -14,14 +14,14 @@ import tempfile
 import threading
 import time
 
-from meteorlink.campaign import camnames, drivers, keepkey, keepmode, nightctl, nightrun, presets
+from meteorlink.campaign import camnames, codec, drivers, keepkey, keepmode, nightctl, nightrun, presets
 from meteorlink.campaign.camera import stop_preview
 from meteorlink.core import CFG, SHARE_DIR, STATE_DIR, iso
 from meteorlink.campaign.disks import campaign_nights, config_path, custom_out, default_folder, folders, night_dir, refusal, write_folder
 from meteorlink.campaign.night import current_night, current_nights, runner_of, set_end_override
 from meteorlink.campaign.nightname import default_day
 from meteorlink.machine import cores, cpu
-from meteorlink.recording import layout
+from meteorlink.recording import encode, layout
 
 START_LOCK = threading.Lock()
 START_LOCK_S = 180   # how long a start waits for the start of another process (the scheduler of another camera)
@@ -75,6 +75,8 @@ def start_several(p):
         q.pop("cameras", None)
         q.update({k: v for k, v in item.items() if k != "_last" and k not in ("night", "out", "until", "duration_min")})
         if item.get("_last"):
+            for k in ("codec", "codec_speed"):   # (8 bits are chosen for a camera, never taken from the one of the form)
+                q.pop(k, None)
             last = last_choices(key)
             q["settings"] = last.get("settings") or {}
             model = next((c.get("model") for c in drivers.cameras() if c.get("key") == key), None)
@@ -234,6 +236,20 @@ def plan_of(p, unattended=False):
             keep, why = None, "the trial key of the keeper could not be looked at (%s: %s)" % (type(e).__name__, e)
         if keep or why:
             plan["keep"] = keep or {"mode": keepmode.FULL, "why": why}
+    want, err = codec.asked(p)   # Codec: the raw files, or a checked 8-bit video in their place (the encoder of the night)
+    if err and unattended is not True:
+        return None, err
+    if want or err:
+        kept = plan.get("keep") or {}
+        why = err or codec.refusal(codec.pixel_format(m, settings), chk.get("features"), kept.get("mode") != keepmode.METEORS)
+        if not why and kept.get("asked") == keepmode.METEORS and kept.get("mode") == keepmode.FULL:   # asked for the events, not for a whole night
+            why = "the codec was chosen for the meteors only"
+        if why and unattended is not True:
+            return None, why
+        if why:
+            plan["codec_why"] = why   # (a scheduled evening: recorded raw, and said)
+        else:
+            plan["codec"] = want
     if campaign:
         plan["campaign"] = campaign   # written in night.json (layout 3): what the night is part of
     return plan, None
@@ -449,6 +465,8 @@ def defaults():
             "until": (day.date() + dt.timedelta(days=1)).strftime("%Y-%m-%dT05:45:00"),
             "cameras": cams, "drivers": ds, "presets": presets.listing(),
             "preset_for": {c["key"]: presets.for_camera(c.get("model")) for c in cams if c.get("key")},
+            "codec": {"why": encode.available(), "formats": sorted(encode.BITS), "speeds": list(encode.SPEEDS), "speed": codec.SPEED, "margin": codec.MARGIN,
+                      "known": codec.known()},
             "last": dict({k: plan.get(k) for k in ("settings", "compress", "restart_after_reboot",
                                                    "segment_s", "min_free_gb", "ram_mb", "campaign")},
                          keep_margin_s=(plan.get("keep") or {}).get("margin_s") if keepmode.by_start(plan) else None,

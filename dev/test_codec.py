@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""Tests of the Codec of Start (meteorlink/campaign/codec.py): what the form asks, what is refused, what is said of a machine
+too slow for the camera, the checks before a night, and the measure itself: real frames (made here) encoded at each speed by a
+program of its own, nothing left in RAM, stopped by a night. python3 dev/test_codec.py"""
+import contextlib
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.path.insert(1, os.path.dirname(os.path.abspath(__file__)))
+from meteorlink.campaign import checks, codec, drivers, live  # noqa: E402
+from meteorlink.recording import encode, segz  # noqa: E402
+import test_vidseg as tv  # noqa: E402
+
+CHECKS = [0, 0]
+
+
+def check(what, ok, detail=""):
+    CHECKS[0] += 1
+    CHECKS[1] += not ok
+    print("  %s  %s%s" % ("ok  " if ok else "FAIL", what, (" -- " + str(detail)[:500]) if not ok and detail != "" else ""))
+
+
+HIGH = {"quality": "high", "speed": "superfast"}
+MAN = {"pixel_formats": ["Mono12p", "Mono8"], "rates": [{"pixel_format": "Mono12p", "width": 1920, "height": 1200, "fps": 25.0, "gb_per_hour": 311.0}]}
+KNOWN = {"w": 1920, "h": 1200, "fmt": "Mono12p", "fps": 25.0, "speeds": {"high": {"superfast": {"fps": 20.0, "kb": 17.0}, "ultrafast": {"fps": 30.0, "kb": 24.0}},
+                                                                       "lossless": {"ultrafast": {"fps": 47.0, "kb": 84.0}}}}
+WANT = ("Mono12p", 1920.0, 1200.0, 25.0)
+SET = {"width": 1920, "height": "1200", "fps": 25}
+
+
+def test_asked():
+    ask = codec.asked
+    check("nothing asked, or Raw: the files of the driver", ask({}) == ask({"codec": "raw"}) == ask({"codec": ""}) == ask({"codec": "raw", "codec_speed": "x"}) == (None, None))
+    check("a codec with its speed; superfast when none is given", ask({"codec": "high"}) == (HIGH, None)
+          and ask({"codec": "Lossless", "codec_speed": "fast"}) == ({"quality": "lossless", "speed": "fast"}, None))
+    for bad in ({"codec": "h265"}, {"codec": "high", "codec_speed": "slow"}, {"codec": ["high"]}):
+        c, why = ask(bad)
+        check("refused, and why: %r" % (bad,), c is None and why, (c, why))
+
+
+def test_refusal():
+    ref, ok = codec.refusal, ["segment_lines"]
+    with mock.patch.object(encode, "available", lambda: None):
+        check("what can be encoded is not refused, nor a pixel format nobody knows yet", ref("Mono12p", ok, True) is None and ref(None, ok, True) is None)
+        check("a colour format: refused", "BayerRG8" in (ref("BayerRG8", ok, True) or ""))
+        check("a driver that does not announce its segments: refused for a full recording, not for the events", "segments" in (ref("Mono12p", [], True) or "")
+              and ref("Mono12p", None, False) is None)
+    with mock.patch.object(encode, "available", lambda: "ffmpeg is not installed: x"):
+        check("no ffmpeg: refused", "ffmpeg" in (ref("Mono12p", ok, True) or ""))
+    check("the frames of the night: the settings, else the camera; not the rates of the driver, which are an example", codec.shape(MAN, SET, None) == WANT
+          and codec.shape(MAN, {}, None) == ("Mono12p", None, None, None)
+          and codec.shape(MAN, {"width": 640, "fps": "10"}, {"height": 480, "width": 5}) == ("Mono12p", 640.0, 480.0, 10.0)
+          and codec.shape({}, {}, None) == (None,) * 4, codec.shape(MAN, {"width": 640, "fps": "10"}, {"height": 480, "width": 5}))
+
+
+def test_say():
+    m = lambda **k: codec.measured(KNOWN, dict(HIGH, **k), WANT)
+    check("what was measured counts for the same frames only", m() and m(speed="fast") is None and codec.measured(KNOWN, HIGH, ("Mono8",) + WANT[1:]) is None
+          and codec.measured(KNOWN, HIGH, ("Mono12p", 1280.0, 1200.0, 25.0)) is None and codec.measured({}, HIGH, WANT) is None
+          and codec.measured(KNOWN, HIGH, ("Mono12p", None, None, None)) and codec.measured({"speeds": {"high": {"superfast": {"fps": "x"}}}}, HIGH, (None,) * 4) is None)
+    p = lambda f: codec.pace({"fps": f}, 25.0)
+    check("too slow, just fast enough, fast enough", [p(24.9), p(25), p(32), p(33)] == ["slow", "tight", "tight", "ok"])
+    left = codec.rate_left(311.0, m(), 25.0)
+    check("what stays on the disk: the videos, and the raw files that wait", abs(left - (311.0 * 0.2 + 0.8 * 17e3 * 25 * 3600 / 1e9)) < 0.01
+          and abs(codec.rate_left(311.0, m(speed="ultrafast"), 25.0) - 2.16) < 0.01, left)
+    say = lambda c=HIGH, full=True, k=KNOWN, **x: codec.say(c, full, k, WANT, **dict({"rate_gb_h": 311.0, "hours": 10.0, "keep_gb": 20.0}, **x))
+    r = {n: (lv, t) for n, lv, t in say()}
+    check("too slow: a warning with how late, how much waits, and which speed holds; never an error", r["Codec: speed"][0] == "warn" and "TOO SLOW" in r["Codec: speed"][1]
+          and "2.5 h more" in r["Codec: speed"][1] and "622 GB" in r["Codec: speed"][1] and "ultrafast" in r["Codec: speed"][1], r)
+    check("... the low bits are said to be gone, and the room kept is enough", "cannot be brought back" in r["Codec: 8-bit high quality, superfast"][1] and "Codec: room" not in r, r)
+    check("just fast enough: a warning; with room to spare: none", [x[1] for x in say(dict(HIGH, speed="ultrafast"))] == ["ok", "warn"]
+          and [x[1] for x in say({"quality": "lossless", "speed": "ultrafast"})] == ["ok", "ok"])
+    check("the camera says no rate: the one that was measured of it counts", "gives 25" in codec.say(HIGH, True, KNOWN, ("Mono12p", None, None, None))[1][2]
+          and "1920 x 1200" in codec.say(HIGH, True, KNOWN, ("Mono12p", None, None, None))[1][2])
+    check("not measured: a warning", [x[1] for x in say(k={})] == ["ok", "warn"] and "not measured" in say(k={})[1][2])
+    check("little room kept on the disk: a warning", [x[0] for x in say(keep_gb=5.0)][-1] == "Codec: room" and [x[0] for x in say(segment_s=600)][-1] == "Codec: room")
+    check("the events have no rate to hold", len(say(full=False, k={})) == 1)
+
+
+def test_preflight(tmp):
+    man = dict(MAN, name="cam", fmdt=False)
+    d, cam = {"manifest": man}, {"id": "0", "model": "Test"}
+    chk = {"codecs": ["none"], "features": ["segment_lines"], "checks": []}
+    out = {}
+    with contextlib.ExitStack() as st:
+        for o, n, v in ((drivers, "camera", lambda *a, **k: (d, cam)), (drivers, "check_settings", lambda d, s: (s or {}, None)), (drivers, "check", lambda *a: chk),
+                        (drivers, "rate_gb_h", lambda *a: 311.0), (drivers, "cameras", lambda *a: []), (drivers, "settings_file", lambda *a: "x"), (encode, "available", lambda: None),
+                        (codec, "known", lambda c=None: KNOWN), (checks, "folders", lambda: [{"write": True, "state": "ok", "key": "k", "name": "D", "path": tmp, "disk": True,
+                                                                                            "free_gb": 1000.0, "total_gb": 2000.0, "default": True}]),
+                        (checks, "default_folder", lambda: {"key": "k", "path": tmp}), (checks, "check_gps", lambda: {"mode": 0}), (checks, "gps_set_up", lambda: False)):
+            st.enter_context(mock.patch.object(o, n, v))
+        for name, k in (("raw", {}), ("ultra", {"codec": "high", "codec_speed": "ultrafast"}), ("bad", {"codec": "x"}), ("colour", {"codec": "high"})):
+            out[name] = {c["name"]: c for c in checks.preflight("cam:0", {"pixel_format": "BayerRG8"} if name == "colour" else {}, 10.0, keep_mode=dict({"keep": "full"}, **k))}
+    f = {n: out[n]["Folder D (chosen)"] for n in out}
+    check("the checks before a night: raw, the disk holds 3 h for the 10 h asked", f["raw"]["level"] == "warn" and not [n for n in out["raw"] if n.startswith("Codec")], f["raw"])
+    check("... in videos at a speed that was measured, it holds the night, and says it is an estimate", f["ultra"]["level"] == "ok" and "an estimate" in f["ultra"]["detail"]
+          and out["ultra"]["Codec: speed"]["level"] == "warn", (f["ultra"], out["ultra"].get("Codec: speed")))
+    check("... a codec that cannot be read, a format that cannot be encoded: an error", out["bad"]["Codec"]["level"] == out["colour"]["Codec"]["level"] == "error", out["bad"])
+
+
+def test_measure(tmp):
+    codec.STORE = os.path.join(tmp, "codec_speed.json")
+    frames = [tv.pack(tv.values(k)) for k in range(30)]
+    got = {"frames": frames, "w": tv.W, "h": tv.H, "fmt": tv.FMT, "fps": 25.0, "real": True}
+    codec.RAM = os.path.join(tmp, "ram")
+    os.makedirs(codec.RAM)
+    left = lambda: os.listdir(codec.RAM)
+
+    def ended(s=60):
+        t = time.monotonic() + s
+        while codec.state()["busy"] and time.monotonic() < t:
+            time.sleep(0.05)
+        t = time.monotonic() + 5
+        while codec._LOCK.locked() and time.monotonic() < t:
+            time.sleep(0.02)
+        return codec.state()
+    ask = lambda q="high", c="cam:0": codec.measure({"camera": c, "quality": q})
+
+    def none(*a):
+        raise LookupError("this camera is not previewed")
+    night = [False]
+    before = left()
+    with mock.patch.object(codec, "recording", lambda: night[0]), mock.patch.object(live, "newest_frames", none):
+        check("no preview of this camera: said, for the page to open one", ask()[0] == 409 and ask()[1].get("idle") is True)
+        check("a request that is not one", ask("raw")[0] == 400 and codec.measure({})[0] == 400 and codec.measure({"camera": ["x"], "quality": "high"})[0] == 400)
+        night[0] = True
+        check("a camera records: not measured", ask()[0] == 409 and "records" in ask()[1]["error"])
+        night[0] = False
+    with mock.patch.object(codec, "recording", lambda: night[0]), mock.patch.object(live, "newest_frames", lambda *a: dict(got, frames=frames[:5])):
+        check("a few frames only: asked again in a moment", ask()[1].get("wait") is True and not codec._LOCK.locked())
+    gone = subprocess.Popen([sys.executable, "-c", ""])
+    gone.wait()
+    mine = "%s%d-x" % (codec.PREFIX, os.getpid())
+    for name in ("%s%d-x" % (codec.PREFIX, gone.pid), mine, "other", codec.PREFIX + "x"):
+        os.makedirs(os.path.join(codec.RAM, name, "in"))
+    codec.sweep()
+    check("what a measure left when Campaign was stopped under it is removed at once, nothing else", sorted(os.listdir(codec.RAM)) == sorted([mine, codec.PREFIX + "x", "other"]), os.listdir(codec.RAM))
+    for name in os.listdir(codec.RAM):
+        shutil.rmtree(os.path.join(codec.RAM, name))
+    with mock.patch.object(codec, "recording", lambda: night[0]), mock.patch.object(live, "newest_frames", lambda *a: dict(got, frames=frames[:5], fps=2.0)):
+        code, r = ask()
+        ended()
+        check("a slow camera: 2 s of frames are enough", code == 200 and codec.known("cam:0")["fps"] == 2.0 and codec.known("cam:0")["speeds"]["high"], r)
+    with mock.patch.object(codec, "recording", lambda: night[0]), mock.patch.object(live, "newest_frames", lambda *a: dict(got, fmt="BayerRG8")):
+        check("a format that cannot be encoded: said", "BayerRG8" in ask()[1]["error"] and not codec._LOCK.locked())
+    with mock.patch.object(codec, "recording", lambda: night[0]), mock.patch.object(live, "newest_frames", lambda *a: dict(got)):
+        code, r = ask()
+        busy = ask()
+        s = ended()
+        k = codec.known("cam:0")
+        check("a measure starts, one at a time", code == 200 and r["frames"] == 30 and busy[0] == 409 and "already" in busy[1]["error"], (code, r, busy))
+        check("... it gives the frames per second and the size at each speed, and keeps them", s["error"] is None and list(k["speeds"]["high"]) == list(encode.SPEEDS)
+              and all(x["fps"] > 0 and x["kb"] > 0 for x in k["speeds"]["high"].values()) and (k["w"], k["h"], k["fmt"]) == (tv.W, tv.H, tv.FMT), (s, k))
+        ask("lossless")
+        ended()
+        check("... the other codec is added to it", sorted(codec.known("cam:0")["speeds"]) == ["high", "lossless"] and codec.state()["known"]["cam:0"])
+        check("... nothing is left in RAM", left() == before, left())
+        real = codec._segment
+        with mock.patch.object(codec, "_segment", lambda folder, g: open(os.path.join(folder, "seg_x.binz"), "wb").close() or os.path.join(folder, "seg_x.binz")):
+            ask()
+            s = ended()
+        check("frames that cannot be encoded: the error is said, what was measured stays, the next measure runs", s["error"] and codec.known("cam:0")["speeds"]["high"]
+              and codec._segment is real and ask()[0] == 200, s)
+        ended()
+        sleeper = _sleeper(tmp)
+        with mock.patch.object(codec, "ROOT", sleeper):
+            ask()
+            night[0] = True
+            t = time.monotonic()
+            s = ended()
+        check("a night that starts stops it, within seconds, nothing left", time.monotonic() - t < 15 and left() == before and s["error"] == "stopped: a night started", s)
+        night[0] = False
+        with mock.patch.object(codec, "MOST_S", 0), mock.patch.object(codec, "ROOT", sleeper):
+            ask()
+            s = ended()
+        check("one that never ends is stopped", s["error"] == "stopped: it took too long" and left() == before, s)
+    folder = os.path.join(tmp, "own")
+    os.makedirs(folder)
+    path = codec._segment(folder, got)
+    src = encode.Source(path)
+    check("the segment it encodes is one a driver would write, made of the frames there and back", src.frames == codec.FRAMES
+          and segz.read_frame(path, 31) == frames[27] and segz.read_frame(path, 58) == frames[0], src.frames)
+
+
+def test_orphan(tmp):
+    """The program that measures ends when the one that started it is gone."""
+    folder = os.path.join(tmp, "orphan")
+    os.makedirs(folder)
+    path = codec._segment(folder, {"frames": [tv.pack(tv.values(k)) for k in range(10)], "w": tv.W, "h": tv.H, "fmt": tv.FMT, "fps": 25.0})
+    r = subprocess.run([sys.executable, "-B", "-m", "meteorlink.recording.encode", path, "high", "fast", "--with-parent", "1"], cwd=ROOT, capture_output=True, text=True, timeout=60)
+    check("the program of the measure ends with the one that started it, no video left", r.returncode == 1 and "stopped" in r.stderr and '"speed"' not in r.stdout
+          and not [x for x in os.listdir(folder) if ".mkv" in x], (r.returncode, r.stderr[-200:], os.listdir(folder)))
+
+
+def test_requests():
+    """What the page sends reaches what reads it."""
+    from meteorlink import web
+    from meteorlink.campaign import launch
+    seen = []
+    with mock.patch.object(web, "preflight", lambda *a, **k: seen.append(k) or []):
+        web.Handler.get_preflight(mock.Mock(), {"camera": ["a:1"], "codec": ["high"], "codec_speed": ["fast"]})
+    check("the checks are given the codec of the page", (seen[0]["keep_mode"]["codec"], seen[0]["keep_mode"]["codec_speed"]) == ("high", "fast"), seen)
+    seen = []
+    with mock.patch.object(launch, "_start_night", lambda q: seen.append(q) or (200, {"out": "x"})), mock.patch.object(launch, "last_choices", lambda k: {}), \
+            mock.patch.object(drivers, "cameras", lambda *a: []):
+        launch.start_several({"camera": "a:1", "codec": "high", "codec_speed": "fast", "cameras": [{"camera": "a:1", "codec": "high"}, {"camera": "b:2", "codec": "raw"}, "c:3"]})
+    check("several cameras: each its codec; one given by its key alone keeps its raw files", [codec.asked(q)[0] for q in seen] == [{"quality": "high", "speed": "fast"}, None, None], seen)
+
+
+def _sleeper(tmp):
+    """A copy of the program that only waits."""
+    d = os.path.join(tmp, "sleeper", "meteorlink", "recording")
+    os.makedirs(d)
+    for p in (os.path.dirname(d), d):
+        open(os.path.join(p, "__init__.py"), "w").close()
+    with open(os.path.join(d, "encode.py"), "w") as f:
+        f.write("import time\ntime.sleep(60)\n")
+    return os.path.join(tmp, "sleeper")
+
+
+def main():
+    test_asked()
+    test_refusal()
+    test_say()
+    test_requests()
+    tmp = os.path.realpath(tempfile.mkdtemp(prefix="ml-codec-"))
+    try:
+        test_preflight(tmp)
+        why = encode.available()
+        if why:
+            print("SKIPPED: the measure (%s)" % why)
+        else:
+            test_measure(tmp)
+            test_orphan(tmp)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    print("%d checks, %d failed" % tuple(CHECKS))
+    return 1 if CHECKS[1] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

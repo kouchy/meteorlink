@@ -1029,6 +1029,8 @@ class Runner:
             told_of = mode != launches.FULL or "segment_lines" in rec["features"]   # (without its lines no segment is known to be its own)
             if encoder.asked({"mode": mode, "codec": self.plan.get("codec")}) and told_of and not looked:
                 rec["codec"] = {k: self.plan["codec"][k] for k in ("quality", "speed")}
+            elif self.plan.get("codec_why"):
+                self.say("(WW) encoder: %s: this night stays raw" % self.plan["codec_why"])
             elif self.plan.get("codec"):
                 self.say("(WW) encoder: %s: what it records stays raw" % (
                     "the codec of the plan is not one for this launch" if told_of else "the driver of this launch does not announce its segments"))

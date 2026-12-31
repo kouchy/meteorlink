@@ -2,6 +2,7 @@ import {$, DEF, esc, setDis} from '../base/core.js';
 import {formData} from '../base/datetime.js';
 import {nightBase, outPath, tabFolder, updActions} from '../availability.js';
 import {updUntil} from './form.js';
+import {codecAny, codecOn, updCodec} from './codec.js';
 import {camOf, driverOf, pixOf} from './drivers.js';
 import {fpGet} from './presets.js';
 import {TABS, readDom} from './tabs.js';
@@ -59,7 +60,7 @@ export function setKeep(mode) {
 export function updKeep() {
   const on = keepMeteors(), why = keepIssue(), rate = rateNow(), margin = keepNum('#f_keepMargin', 2), buffer = keepNum('#f_keepBuffer', 60);
   $('#f_keepRow').hidden = !on;
-  $('#f_keepNote').innerHTML = !on ? 'Every raw segment of the night stays on the disk.'
+  $('#f_keepNote').innerHTML = !on ? (codecAny() ? 'Every image of the night stays on the disk, in an 8-bit video for the cameras whose Codec (4 Camera) is not Raw.' : 'Every raw segment of the night stays on the disk.')
     : (why ? `<span class="lvl error">${esc(why)}</span><br>` : '') +
       `<span class="lvl warn">While the night records, the images that hold no meteor are REMOVED once they are ${esc(buffer)} min old.</span> ` +
       `Kept, in <span class="mono">events/</span> of the night: each meteor FMDT finds with ${esc(margin)} s before and after, the short moments FMDT did not look at (30 s at most), ` +
@@ -71,20 +72,21 @@ export function updKeep() {
 // yellow for a real camera, blue for a simulated one
 export function updMode() {
   const b = $('#startBtn'), bar = $('#modeBar');
-  updAdv(); updUntil(); updDetection(); updKeep();
+  updAdv(); updUntil(); updDetection(); updKeep(); updCodec();
   const out = $('#f_out').value.trim(); setDis('#f_night', out ? 'the custom output folder replaces the night: clear it to choose a night' : '');
   const base = t => (tabFolder(t) || {}).path || nightBase();   // the folder of the nights of a tab
   const ev = schedEvery();
   const when = (ev ? 'every night, from dusk to dawn' : durTyped() ? 'for ' + durTyped() + ' min' : untilVal() ? 'until ' + untilVal() + ' UTC' : 'until you stop it')
     + (keepMeteors() ? ' · METEORS ONLY: the rest is removed' : '');
-  const tabs = TABS.list.length ? TABS.list.map((t, i) => i === TABS.cur ? {camera: camNow(), pix: effPix(), folder: t.folder} : {camera: t.camera, pix: pixOf(t.camera, t.settings || {}), folder: t.folder})
-    : [{camera: camNow(), pix: effPix()}];
+  const tabs = TABS.list.length ? TABS.list.map((t, i) => i === TABS.cur ? {camera: camNow(), pix: effPix(), folder: t.folder, codec: $('#f_codec').value} : {camera: t.camera, pix: pixOf(t.camera, t.settings || {}), folder: t.folder, codec: t.codec})
+    : [{camera: camNow(), pix: effPix(), codec: $('#f_codec').value}];
   const many = tabs.length > 1, lines = tabs.map(t => {
     const cam = camOf(t.camera);
     if (!cam) return {cls: '', text: many || t.camera ? 'A camera of this start is not seen by the drivers now (Look again once it is plugged in)' : 'No camera: the drivers see none (Look again once it is plugged in)'};
     const folder = out && !ev ? outPath(out, base(t)) : (DEF ? `${base(t)}/${ev ? '<evening>' : $('#f_night').value}/${cam.name || '<camera>'}` : '');   // layout 3: the folder of each camera in the night
-    return cam.simulated ? {cls: 'demo', sim: true, text: `Mode: SIMULATED ${ev ? 'NIGHTS' : 'NIGHT'} · ${cam.model || cam.id} (${cam.driver_label}) · no real camera · data in ${folder} ${when}`}
-      : {cls: 'camera', real: true, text: `Mode: REAL ${ev ? 'NIGHTS' : 'NIGHT'} · ${cam.model || ''} ${cam.serial ? 'SN ' + cam.serial : ''} records ${t.pix} raw data into ${folder} ${when}`};
+    const eight = codecOn(t) ? ' · 8-BIT VIDEO: the raw files are removed' : '';
+    return cam.simulated ? {cls: 'demo', sim: true, text: `Mode: SIMULATED ${ev ? 'NIGHTS' : 'NIGHT'} · ${cam.model || cam.id} (${cam.driver_label}) · no real camera · data in ${folder} ${when}${eight}`}
+      : {cls: 'camera', real: true, text: `Mode: REAL ${ev ? 'NIGHTS' : 'NIGHT'} · ${cam.model || ''} ${cam.serial ? 'SN ' + cam.serial : ''} records ${t.pix} raw data into ${folder} ${when}${eight}`};
   });
   const html = lines.map(l => `<div class="srcbar ${l.cls}"><span>${esc(l.text)}</span></div>`).join('');   // (the span: what a phone cuts)
   if (bar.dataset.html !== html) { bar.innerHTML = html; bar.dataset.html = html; }

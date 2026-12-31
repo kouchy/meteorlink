@@ -42,6 +42,7 @@ import tempfile
 import textwrap
 import threading
 import time
+from unittest import mock
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, ROOT)
@@ -1235,6 +1236,26 @@ def test_campaign_previews(tmp):
         assert plan is None and "buffer" in why, (plan, why)   # (a request that cannot be read is refused in every case)
         plan, why = launch.plan_of(dict(q, keep="meteors"), unattended="schedule")
         assert plan is None and "Meteors only needs the detection" in why, (plan, why)   # (a schedule being made: refused for the mode itself)
+        # Codec: raw files unless Start asks for a video; one that cannot be made is refused by hand, recorded raw by an evening
+        from meteorlink.recording import encode as _encode
+        assert "codec" not in full and "codec_why" not in full, full
+        with mock.patch.object(_encode, "available", lambda: None):
+            plan, why = launch.plan_of(dict(q, codec="high", codec_speed="ultrafast"))
+            assert why is None and plan["codec"] == {"quality": "high", "speed": "ultrafast"} and "codec_why" not in plan, (plan, why)
+            plan, why = launch.plan_of(dict(q, codec="best"))
+            assert plan is None and "codec" in why, (plan, why)
+        with mock.patch.object(_encode, "available", lambda: "ffmpeg is not installed: no video can be encoded"):
+            for un in (False, "schedule"):
+                plan, why = launch.plan_of(dict(q, codec="high"), unattended=un)
+                assert plan is None and "ffmpeg is not installed" in why, (plan, why)
+            plan, why = launch.plan_of(dict(q, codec="high"), unattended=True)
+            assert why is None and "codec" not in plan and "ffmpeg is not installed" in plan["codec_why"], (plan, why)
+            assert launch.plan_of(dict(q, codec="raw"))[1] is None
+        with mock.patch.object(_encode, "available", lambda: None):   # an evening that cannot keep only its meteors is recorded in full: raw, 8 bits
+            plan, why = launch.plan_of(dict(q, keep="meteors", codec="high"), unattended=True)   # were chosen for the events; nor is one refused for a codec of before
+            assert why is None and plan["keep"]["mode"] == "full" and "codec" not in plan and "meteors only" in plan["codec_why"], (plan, why)
+            plan, why = launch.plan_of(dict(q, codec="gone"), unattended=True)
+            assert why is None and "codec" not in plan and plan["codec_why"], (plan, why)
         # ... and the pre-flight checks say the same before the start, as an error with its reason
         from meteorlink.campaign import checks as _checks
         for sched in (False, True):

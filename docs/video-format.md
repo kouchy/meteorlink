@@ -3,11 +3,10 @@
 The frames of a segment or of an event, reduced to 8 bits and encoded in H.264: ten to a hundred times smaller
 than the raw frames. This page says what such a file holds, so that it can be read without MeteorLink.
 
-!!! note "Not made by Campaign yet"
-    `meteorlink/recording/encode.py` makes and checks these files, and `meteorlink/recording/encoder.py` replaces the
-    raw file of an event, or of a segment, by one. Start does not offer it yet: a night is still recorded in
-    [raw segments](segment-format.md) only. The Viewer and the readers of a night already read these files
-    ([section 6](#6-how-meteorlink-reads-them)).
+Campaign makes these files when the [Codec](users/campaign/start.md#codec-raw-files-or-8-bit-videos) chosen in Start is not
+*Raw*: `meteorlink/recording/encode.py` makes and checks each one, and `meteorlink/recording/encoder.py` puts it in the
+place of the raw file of an event or of a segment. The Viewer and the readers of a night read them
+([section 6](#6-how-meteorlink-reads-them)).
 
 ## 1. What goes where
 

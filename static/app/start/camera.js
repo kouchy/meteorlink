@@ -18,31 +18,33 @@ export function updCmp() {   // the measure of the camera of the tab shown
 // On the camera of the tab: its night when it records, else its preview when it runs, else a short preview opened for
 // the measure with the settings of the tab (after a question: it opens the camera, and other cameras may record)
 const estimate = async key => (await fetch('/api/compress/estimate?camera=' + encodeURIComponent(key))).json();
-async function measureWithPreview(key, values, cam, say) {
-  const others = ((ST && ST.cameras) || []).filter(b => b.night && b.night.running && b.night.camera_key !== key).map(b => b.name || b.runner);
-  const prevs = (((ST && ST.preview) || {}).list || []).filter(x => x.camera !== key).map(x => x.camera_name || x.label);
-  if (!cam.simulated || others.length || prevs.length) {
-    if (!await ask({title: 'Open the camera for the measure?', yes: 'Open it and measure', no: 'Cancel',
-      html: `Nothing runs on <b>${esc(cam.name || cam.model || key)}</b>${cam.simulated ? ' (simulated)' : ', the REAL CAMERA'}: a preview of about 20 s with the <b>settings of this tab</b> gives the frames of the measure (in RAM, nothing kept), then stops.` +
-        (others.length ? `<p class="lvl warn">${others.length > 1 ? others.length + ' cameras record' : 'A camera records'} now (${esc(others.join(', '))}): the preview (USB, memory) and the measure (one processor core for a few seconds) may slow ${others.length > 1 ? 'them' : 'it'} down.</p>` : '') +
-        (prevs.length ? `<p class="note">Other previews run (${esc(prevs.join(', '))}): they go on.</p>` : '')})) return null;
+// A preview of this camera with these settings, for a measure: `look` is called every second until it gives {done: ...} (its
+// result) or 25 s passed ({last: why not yet}). null: not opened. more: what the question says of the measure. open: it runs already
+export async function withPreview(key, values, cam, say, look, more, open) {
+  if (!open) {
+    const others = ((ST && ST.cameras) || []).filter(b => b.night && b.night.running && b.night.camera_key !== key).map(b => b.name || b.runner);
+    const prevs = (((ST && ST.preview) || {}).list || []).filter(x => x.camera !== key).map(x => x.camera_name || x.label);
+    if (!cam.simulated || others.length || prevs.length) {
+      if (!await ask({title: 'Open the camera for the measure?', yes: 'Open it and measure', no: 'Cancel',
+        html: `Nothing runs on <b>${esc(cam.name || cam.model || key)}</b>${cam.simulated ? ' (simulated)' : ', the REAL CAMERA'}: a preview of about 20 s with the <b>settings of this tab</b> gives the frames of the measure (in RAM, nothing kept), then stops. ${more || ''}` +
+          (others.length ? `<p class="lvl warn">${others.length > 1 ? others.length + ' cameras record' : 'A camera records'} now (${esc(others.join(', '))}): the preview (USB, memory) and the measure (one processor core for a few seconds) may slow ${others.length > 1 ? 'them' : 'it'} down.</p>` : '') +
+          (prevs.length ? `<p class="note">Other previews run (${esc(prevs.join(', '))}): they go on.</p>` : '')})) return null;
+    }
+    say('opening the camera…');
+    const r = await api('/api/preview/start', {camera: key, settings: values, minutes: 0.5}, {quiet: true});
+    if (r.error) throw new Error('the camera did not open: ' + r.error);
   }
-  say('opening the camera…');
-  const r = await api('/api/preview/start', {camera: key, settings: values, minutes: 0.5}, {quiet: true});
-  if (r.error) throw new Error('the camera did not open: ' + r.error);
   try {
-    let m = null, last = '';
+    let last = '';
     for (let i = 0; i < 25; i++) {   // a few frames after the opening of the camera
       await new Promise(res => setTimeout(res, 1000));
       say(`measuring on the preview… (${i + 1} s)`);
-      const j = await estimate(key);
-      if (j.error) { last = j.error; continue; }
-      m = j;
-      if (j.frames >= 3 || i > 10) break;
+      const j = await look(i);
+      if (j.done) return j.done;
+      last = j.last || last;
     }
-    if (!m) throw new Error('no frame from the camera (' + last + ')');
-    return m;
-  } finally { await api('/api/preview/stop', {camera: key}, {quiet: true}); }
+    throw new Error('no frame from the camera (' + last + ')');
+  } finally { if (!open) await api('/api/preview/stop', {camera: key}, {quiet: true}); }
 }
 export async function cmpMeasure() {
   const k = $('#f_cam').value, cam = camOf(k) || {}, values = setValues($('#f_set'));
@@ -52,7 +54,11 @@ export async function cmpMeasure() {
   c.busy = true; say('measuring…');
   try {
     let r = await estimate(k), opened = false;
-    if (r.idle) { r = await measureWithPreview(k, values, cam, say); opened = true; }
+    if (r.idle) {
+      let m = null;   // (the last measure: a few frames are better than one)
+      r = await withPreview(k, values, cam, say, async i => { const j = await estimate(k); if (!j.error) m = j; return m && (m.frames >= 3 || i > 10) ? {done: m} : {last: j.error}; });
+      opened = true;
+    }
     if (!r) { say(before.text || 'not measured', before.warn); return; }   // cancelled: what was measured before stays
     if (r.error) { say(r.error, true); return; }
     const d = selFolder(), rate = (r.frame_bytes * r.fps * 3600) / 1e9;

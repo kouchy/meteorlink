@@ -2,7 +2,9 @@ import {$, DEF, esc, num} from '../base/core.js';
 import {dtParse, dtVal, formData} from '../base/datetime.js';
 import {selFolder} from '../availability.js';
 import {cmpRatio} from './camera.js';
+import {codecRate} from './codec.js';
 import {camOf, driverOf, pixOf, rateOf, setValues} from './drivers.js';
+import {readDom} from './tabs.js';
 
 // When the night stops by itself: a duration typed takes the place of the stop time (its field is greyed, not sent)
 export const durTyped = () => $('#startForm').elements.duration_min.value.trim();
@@ -37,6 +39,8 @@ export function updPix() {
   const cr = fd.compress && fd.compress !== 'none' ? cmpRatio(key, fd.compress) : null;
   if (rate && fd.compress && fd.compress !== 'none') txt += cr && d && d.free_gb != null ? ` · with ${fd.compress} ÷${num(cr, 2)} (measured): ≈ ${num(Math.max(0, d.free_gb - keep) / (rate / cr), 1)} h`
     : ` · with ${fd.compress}: fewer GB/h, Measure the compression says how many`;
+  const kept = codecRate(readDom());
+  if (kept) txt += ` · with the codec: ≈ ${num(kept)} GB/h stay` + (d && d.free_gb != null ? `, ${num(Math.max(0, d.free_gb - keep) / kept, 1)} h` : '');
   $('#pixInfo').textContent = txt;
 }
 export function recIssue() {   // why the segment length, the free space or the RAM pool cannot be used ('' when they can)

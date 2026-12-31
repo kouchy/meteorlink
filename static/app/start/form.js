@@ -5,6 +5,7 @@ import {camBusy, fillFolders, nightBase, outPath, tabFolder, updActions} from '.
 import {tzLabel} from '../header.js';
 import {poll} from '../monitor/status.js';
 import {blackCalibrate, blackText, blackUncalibrated, cmpMeasure, updBlack, updCmp} from './camera.js';
+import {codecOn, codecRaw, codecText} from './codec.js';
 import {campreFill, camFill, camOf, camScan, driverOf, hasSetting, setCams, setEffective, setFields, setSetting, setValues} from './drivers.js';
 import {durMin, durTyped, effPix, fillCodecs, rateNow, untilNow, untilSet, untilUtc, untilVal, updPix} from './kind.js';
 import {setKeep, updMode} from './options.js';
@@ -119,6 +120,7 @@ async function runPreflight(tab = readDom()) {   // checks for a camera, its set
   if (fd.out) q.set('out', fd.out);
   if (fd.min_free_gb) q.set('keep_gb', fd.min_free_gb);
   if (schedEvery()) q.set('schedule', '1');
+  if (codecOn(tab)) { q.set('codec', tab.codec); q.set('codec_speed', tab.codec_speed || ''); q.set('segment_s', tab.segment_s || ''); }
   if (fd.keep === 'meteors') {   // Keep = Meteors only: its conditions are a check, and the room is the one of its buffer
     for (const k of ['keep', 'keep_margin_s', 'keep_buffer_min']) q.set(k, fd[k] || '');
     q.set('segment_s', tab.segment_s || ''); q.set('fmdt_preset', tab.fmdt_preset || '');
@@ -135,14 +137,15 @@ function camBlock(x, fd, checks, many) {
   const bad = checks.filter(c => c.level === 'error'), warn = checks.filter(c => c.level === 'warn');
   const row = (k, v) => `<tr><td>${k}</td><td class="mono">${esc(v)}</td></tr>`;
   const html = (many ? `<h4 class="camhead">${real ? '⚠ REAL CAMERA' : 'SIMULATED'} · ${esc(cam.name || cam.model || key)}</h4>` : '') +
-    (bad.length ? `<p class="lvl error">${bad.length} check${bad.length > 1 ? 's' : ''} of this camera FAILED:</p><table>${pfRows(bad)}</table>` : '') +
-    (warn.length ? `<p class="lvl warn">${warn.length} warning${warn.length > 1 ? 's' : ''} for this camera:</p><table>${pfRows(warn)}</table>` : '') +
+    (bad.length ? `<p class="lvl error">${bad.length} check${bad.length > 1 ? 's' : ''} of this camera FAILED:</p><table class="pft">${pfRows(bad)}</table>` : '') +
+    (warn.length ? `<p class="lvl warn">${warn.length} warning${warn.length > 1 ? 's' : ''} for this camera:</p><table class="pft">${pfRows(warn)}</table>` : '') +
     (real && blackUncalibrated(key, values) ? `<p class="lvl warn">Black level: ${esc(blackUncalibrated(key, values))}. A level too low cuts the dark half of the sky noise for the whole night: cancel and click <b>Calibrate the black level</b> (about 30 s, in the dark).</p>` : '') +
     '<table>' + row('Folder', fd.out ? outPath(fd.out, nightBase()) : `${nightBase()}/${fd.night}/${cam.name || '<camera>'}`) +
     row('Camera', `${cam.model || cam.id || '?'}${cam.serial ? ' SN ' + cam.serial : ''} · ${d.label || cam.driver}${cam.simulated ? ' · SIMULATED' : ''}`) +
     row('Settings', Object.entries(eff).map(([k, v]) => `${k}=${v}`).join(' · ') || '(none)') +
     row('Raw data', `${effPix()} · ${rate ? 'about ' + Math.round(rate) + ' GB/h' : 'rate not given by the driver'}`) +
     row('Compression', x.compress && x.compress !== 'none' ? `${x.compress}, lossless (seg_*.binz)` : 'none (seg_*.bin)') +
+    row('Codec', codecText(x)) +
     row('Segments', `${x.segment_s || 120} s each · RAM pool ${x.ram_mb ? x.ram_mb + ' MB' : d.ram_mb ? d.ram_mb + ' MB (driver)' : 'of the driver'}`) +
     (hasSetting(key, 'black_level') && real ? row('Black level', blackText(key, values)) : '') +
     row('FMDT', x.fmdt_off || d.fmdt === false || DEF.fmdt_built === false ? 'OFF: no detection during the night' : pre ? `${pre.label || pre.name} (${pre.name})` : 'no preset chosen') + '</table>';
@@ -222,15 +225,18 @@ export function init() {
     const bad = common.filter(c => c.level === 'error'), warn = common.filter(c => c.level === 'warn');
     const row = (k, v) => `<tr><td>${k}</td><td class="mono">${esc(v)}</td></tr>`;
     const adds = [...new Set(all.flat().filter(c => c.appends).map(c => c.appends))];   // folders that already hold a recording
+    const eight = tabs.filter(codecOn).map(x => (camOf(x.camera) || {}).name || x.camera);
     const where = [...new Set(tabs.map(x => (x.base || {}).name).filter(Boolean))];   // the folders of the nights written (each camera its own)
     const html = `<div class="srcbar ${real ? 'camera' : 'demo'}">${real ? `⚠ REAL NIGHT · ${real > 1 ? real + ' REAL CAMERAS record' : 'the REAL CAMERA records'} into ${esc(where.join(' and ') || 'the chosen folder')}`
       : `SIMULATED NIGHT · no real camera`}</div>` +
       (fd.keep === 'meteors' ? `<p class="lvl warn"><b>METEORS ONLY: the images that hold no meteor are REMOVED during the night</b>, once they are ${esc(fd.keep_buffer_min || 60)} min old, ` +
         `and cannot be brought back. Each meteor FMDT finds stays with ${esc(fd.keep_margin_s || 2)} s before and after; a meteor FMDT misses is lost. For a night to keep whole, cancel and choose <b>Full recording</b>.</p>` : '') +
+      (eight.length ? `<p class="lvl warn"><b>8 BITS, NO WAY BACK${eight.length < tabs.length ? ` for ${esc(eight.join(', '))}` : ''}: the raw file of each ${fd.keep === 'meteors' ? 'event' : 'segment'} is REMOVED</b> once its video was compared with it. ` +
+        'The low bits of the pixels cannot be brought back. To keep them, cancel and choose the codec <b>Raw</b>.</p>' : '') +
       (adds.length ? `<p class="lvl warn"><b>${adds.length > 1 ? 'These folders exist already' : 'This folder exists already'} and ${adds.length > 1 ? 'hold' : 'holds'} a recording:</b> ${adds.map(a => `<span class="mono">${esc(a)}</span>`).join(', ')}. ` +
         `The new acquisition is added to it: nothing is erased, the Viewer shows both one after the other, as one night. For a night of its own, cancel and give another name.</p>` : '') +
-      (bad.length ? `<p class="lvl error">${bad.length} pre-flight check${bad.length > 1 ? 's' : ''} FAILED${many ? ' (every camera)' : ''}:</p><table>${pfRows(bad)}</table>` : '') +
-      (warn.length ? `<p class="lvl warn">${warn.length} warning${warn.length > 1 ? 's' : ''}${many ? ' (every camera)' : ''}:</p><table>${pfRows(warn)}</table>` : '') +
+      (bad.length ? `<p class="lvl error">${bad.length} pre-flight check${bad.length > 1 ? 's' : ''} FAILED${many ? ' (every camera)' : ''}:</p><table class="pft">${pfRows(bad)}</table>` : '') +
+      (warn.length ? `<p class="lvl warn">${warn.length} warning${warn.length > 1 ? 's' : ''}${many ? ' (every camera)' : ''}:</p><table class="pft">${pfRows(warn)}</table>` : '') +
       (!nBad && !all.flat().some(c => c.level === 'warn') ? '<p class="lvl ok">✔ All pre-flight checks passed.</p>' : '') +
       '<table>' + (many ? row('Cameras', `${tabs.length}, each in its folder ${fd.out ? '' : where.length > 1 ? `<its folder of the nights>/${fd.night}/<its name>` : `${nightBase()}/${fd.night}/<its name>`} with its own night runner`) : '') +
       row('Stops', fd.until ? fd.until + ' UTC · ' + hm(Date.parse(fd.until + 'Z')) + ' ' + tzLabel(Date.parse(fd.until + 'Z')) + ' (in ' + fmtDur((Date.parse(fd.until + 'Z') - Date.now()) / 1000) + ')' : fd.duration_min ? 'after ' + fd.duration_min + ' min' : 'only when you stop it') +
@@ -244,7 +250,7 @@ export function init() {
                     yes: nBad ? 'Start despite the failed checks' : adds.length ? 'Add to the existing recording' : $('#startBtn').textContent.trim(), no: 'Cancel'})) return;
     if (!fd.until) delete fd.until;
     fd.settings = tabs[cur].settings || {};
-    if (many) fd.cameras = tabs.map(x => ({camera: x.camera, settings: x.settings || {}, compress: x.compress, segment_s: x.segment_s,
+    if (many) fd.cameras = tabs.map(x => ({camera: x.camera, settings: x.settings || {}, compress: x.compress, codec: x.codec, codec_speed: x.codec_speed, segment_s: x.segment_s,
                                           ram_mb: x.ram_mb, fmdt_preset: x.fmdt_preset, fmdt_off: !!x.fmdt_off || DEF.fmdt_built === false, ...(x.base && x.base.path ? {folder: x.base.path} : {})}));
     $('#startMsg').textContent = many ? `starting ${tabs.length} cameras…` : 'starting…';
     const r = await api('/api/start', fd);
@@ -253,14 +259,14 @@ export function init() {
       r.results.forEach(x => x.code === 200
         ? notify('ok', `Camera ${x.camera_name || x.camera} started → ${x.out}` + (x.fmdt ? '' : ' · without detection: ' + (x.fmdt_why_off || 'FMDT off')))
         : notify('error', `Camera ${(camOf(x.camera) || {}).name || x.camera} did not start: ${x.error}`, 30000));
-      if (r.started) { setKeep('full'); updMode(); }   // Meteors only is chosen again at each start
+      if (r.started) { setKeep('full'); codecRaw(); updMode(); }   // Meteors only and the codec are chosen again at each start
       await poll();
       if (r.started) document.querySelector('nav button[data-tab=mon]').click();
       return;
     }
     if (r.error) { notify('error', 'The night did not start: ' + r.error, 30000); await poll(); return; }
     notify('ok', 'Night started → ' + r.out + (r.fmdt ? '' : ' · without detection: ' + (r.fmdt_why_off || 'FMDT off')));
-    setKeep('full'); updMode();
+    setKeep('full'); codecRaw(); updMode();
     await poll();
     document.querySelector('nav button[data-tab=mon]').click();
   }
@@ -284,7 +290,7 @@ export function init() {
       if (r.error) notify('error', `Camera ${name}: not scheduled: ${r.error}`, 30000);
       else { ok++; notify('ok', `Camera ${name} scheduled: next night ${r.next ? r.next.date + ', ' + String(r.next.start).slice(11, 16) + ' → ' + String(r.next.end).slice(11, 16) + ' UTC' : 'to come'}`); }
     });
-    if (ok) { setKeep('full'); updMode(); }
+    if (ok) { setKeep('full'); codecRaw(); updMode(); }
     await poll();
     if (ok) document.querySelector('nav button[data-tab=mon]').click();
   }

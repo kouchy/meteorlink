@@ -24,7 +24,7 @@ from meteorlink import roles
 from meteorlink.campaign.camera import configure_camera, set_camera_name, start_preview, stop_preview
 from meteorlink.campaign.checks import check_clock, preflight
 from meteorlink.core import CFG, HERE, STATE_DIR
-from meteorlink.campaign import campresets, checks, disks, diskspeed, drivers, keepleft, nightctl, presets, schedule, site
+from meteorlink.campaign import campresets, checks, codec, disks, diskspeed, drivers, keepleft, nightctl, presets, schedule, site
 from meteorlink.campaign.fmdt import apply_fmdt_live, fmdt_pause, fmdt_retry
 from meteorlink.campaign.live import black_measure, compress_estimate, live_frame
 from meteorlink.campaign.launch import defaults, set_night_end, start_night, stop_night
@@ -247,7 +247,7 @@ class Handler(BaseHTTPRequestHandler):
                                                         q.get("night", [None])[0] or None, keep,
                                                         q.get("out", [None])[0] or None,
                                                         schedule=q.get("schedule", [""])[0] == "1",
-                                                        keep_mode={k: q.get(k, [""])[0] for k in ("keep", "keep_margin_s", "keep_buffer_min", "segment_s", "fmdt_preset")}
+                                                        keep_mode={k: q.get(k, [""])[0] for k in ("keep", "keep_margin_s", "keep_buffer_min", "segment_s", "fmdt_preset", "codec", "codec_speed")}
                                                         | {"fmdt_off": q.get("fmdt_off", [""])[0] == "1"})})
 
     def get_storage(self, q):
@@ -313,6 +313,10 @@ class Handler(BaseHTTPRequestHandler):
         """/api/compress/estimate: ratio and speed of the lossless codecs on the frames being acquired."""
         res = GATE.run(compress_estimate, (q.get("camera") or [None])[0] or None)
         return self.send_json(*res)
+
+    def get_codec_measure(self, q):
+        """/api/codec/measure: how fast this machine encodes the frames of its cameras, and the measure that runs (codec.state)."""
+        return self.send_json(200, codec.state())
 
     def get_machine_net(self, q):
         """/api/machine/net: the interfaces, the Wi-Fi access point and the RDP server as seen from this browser's
@@ -470,7 +474,7 @@ class Handler(BaseHTTPRequestHandler):
         "/api/machine/site": get_site, "/api/schedule": get_schedule, "/api/schedule/preview": get_schedule_preview,
         "/api/sounds": get_sounds, "/api/log": get_log, "/api/units": get_units, "/api/fmdt/presets": get_fmdt_presets,
         "/api/camera/presets": get_camera_presets,
-        "/api/black/measure": get_black_measure, "/api/compress/estimate": get_compress_estimate,
+        "/api/black/measure": get_black_measure, "/api/compress/estimate": get_compress_estimate, "/api/codec/measure": get_codec_measure,
         "/api/frame.png": get_live_frame, "/api/clip": get_clip,
         "/api/replay/sources": get_replay_sources, "/api/replay/progress": get_replay_progress, "/api/paths": get_paths,
         "/api/replay/info": get_replay_info, "/api/replay/frame.png": get_replay_frame, "/api/replay/video.mp4": get_replay_video,
@@ -552,7 +556,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/preview/start": start_preview, "/api/mount": disks.mount_known,
                   "/api/storage/mount": disks.mount_disk, "/api/storage/unmount": disks.unmount_disk,
                   "/api/storage/disk": disks.set_disk, "/api/storage/folder": disks.set_folder,
-                  "/api/disks/speed": diskspeed.measure,
+                  "/api/disks/speed": diskspeed.measure, "/api/codec/measure": codec.measure,
                   "/api/storage/browse": disks.browse, "/api/storage/timezone": disks.set_time_zone, "/api/storage/mkdir": disks.make_dir,
                   "/api/fmdt/preset": presets.save, "/api/fmdt/preset/delete": presets.delete,
                   "/api/camera/preset": campresets.save, "/api/camera/preset/delete": campresets.delete, "/api/fmdt/apply": apply_fmdt_live,

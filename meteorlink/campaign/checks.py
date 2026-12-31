@@ -152,9 +152,9 @@ def preflight(camera=None, settings=None, hours=None, folder=None, night=None, k
     """The checks before a night, for the camera and settings of the Start form: the folders of the nights and their
     free space, the night folder, the clock and the GPS, the camera (the checks of its driver), FMDT, systemd.
     keep_mode: what Start asks to keep, as it sends it ({keep, keep_margin_s, keep_buffer_min, segment_s, fmdt_off,
-    fmdt_preset}); for the meteors only (keepmode.py) the room is the one of the buffer and of the events, and the
+    fmdt_preset, codec, codec_speed}); for the meteors only (keepmode.py) the room is the one of the buffer and of the events, and the
     conditions of the mode are a check."""
-    from meteorlink.campaign import keepmode
+    from meteorlink.campaign import codec, keepmode
     from meteorlink.campaign import drivers
     from meteorlink.campaign.nightctl import has_systemd
     checks = []
@@ -179,12 +179,21 @@ def preflight(camera=None, settings=None, hours=None, folder=None, night=None, k
     mo_note = (" (meteors only: a buffer of %.0f GB, then the events, counted as %d %% of the raw data: an estimate)"
                % (buf_gb, round(100 * EVENTS_SHARE))) if mo else ""
 
+    # in 8-bit videos, recorded in full: what stays on the disk, when the encoder was measured for this camera
+    co, co_err = codec.asked(keep_mode) if isinstance(keep_mode, dict) else (None, None)
+    shape = codec.shape(d["manifest"], vals or {}, cam) if d else (None,) * 4
+    speed = codec.known(camera) if co and camera else {}
+    m = codec.measured(speed, co, shape) if co and not mo else None
+    stays = codec.rate_left(rate, m, shape[3] or speed["fps"]) if m else rate
+    if m:
+        mo_note = " (encoded: about %.0f GB/h stay, an estimate from the frames measured)" % stays
+
     def room(free_gb):   # (level, hours of recording) of a disk
         if mo:   # the buffer must fit; past it only the events stay
             left = (free_gb - keep - buf_gb) if free_gb is not None else 0.0
             h = max(0.0, left) / (rate * EVENTS_SHARE)
             return ("error" if left <= 0 else "ok" if hours is None or h >= hours else "warn"), h
-        h = max(0.0, free_gb - keep) / rate if free_gb is not None else 0.0
+        h = max(0.0, free_gb - keep) / stays if free_gb is not None else 0.0
         return ("ok" if (hours is None or h >= hours) and h > 2 else "warn" if h > 1 else "error"), h
 
     typed, refused, night_out = out, None, None   # night_out: the folder of the camera, when it can be told
@@ -298,6 +307,14 @@ def preflight(camera=None, settings=None, hours=None, folder=None, night=None, k
                 "with %g s before and after each" % (mo["buffer_s"] / 60.0, mo["margin_s"])))
         elif night_out and (there := keepmode.mixed(night_out, keepmode.FULL)):
             add("Keep: Full recording", "warn" if schedule else "error", there + (": the schedule is made all the same" if schedule else ""))
+        if co or co_err:
+            why = co_err or codec.refusal(codec.pixel_format(d["manifest"], vals), chk.get("features"), not mo)
+            try:
+                seg = float(str(keep_mode.get("segment_s") or "").strip() or codec.SEGMENT_S)
+            except ValueError:
+                seg = codec.SEGMENT_S
+            for name, level, text in ([("Codec", "error", why)] if why else codec.say(co, not mo, speed, shape, rate, hours, seg, keep)):
+                add(name, level, text)
         if not d["manifest"]["fmdt"]:
             add("Detection (FMDT)", "warn", "the %s driver does not feed FMDT yet (fmdt = false): the night is recorded "
                                             "without detection" % d["manifest"]["name"])

@@ -49,6 +49,7 @@ import hashlib
 import os
 import queue
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -665,3 +666,33 @@ def encode_file(src, quality, speed="superfast", check="read", geometry=None, fp
     if top is not None:
         sheet["check"].update(max_diff=top, mean_diff=mean)
     return sheet
+
+
+def main(argv=None):
+    """python3 -m meteorlink.recording.encode FILE QUALITY SPEED...: a video of FILE (a closed .binz) at each speed, compared with it, then
+    removed: how long each one took, a line of JSON for each. What Start measures the encoder with (campaign/codec.py)."""
+    import argparse
+    import json
+    ap = argparse.ArgumentParser(description=main.__doc__)
+    ap.add_argument("file")
+    ap.add_argument("quality", choices=list(QUALITIES))
+    ap.add_argument("speeds", nargs="+", choices=SPEEDS)
+    ap.add_argument("--fps", type=float, default=25.0)
+    ap.add_argument("--with-parent", type=int, metavar="PID", help="end once this program is no more the child of that process")
+    a = ap.parse_args(argv)
+    dst = os.path.splitext(os.path.abspath(a.file))[0] + "_measure" + EXT
+    for speed in a.speeds:
+        print(json.dumps({"start": speed}), flush=True)
+        try:
+            s = encode_file(a.file, a.quality, speed, check="compare", fps=a.fps, dst=dst,
+                            stop=lambda: a.with_parent is not None and os.getppid() != a.with_parent)
+        except EncodeError as e:
+            print(e, file=sys.stderr)
+            return 1
+        os.remove(dst)
+        print(json.dumps({"speed": speed, "frames": s["frames"], "bytes": s["bytes"], "seconds": sum(s["seconds"].values()), "check": s["check"]}), flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

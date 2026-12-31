@@ -213,6 +213,12 @@ export function rateOf(key, values) {
   const w = parseFloat(e.width) || own('width') || r.width, h = parseFloat(e.height) || own('height') || r.height, fps = parseFloat(e.fps) || own('fps') || r.fps;
   return r.gb_per_hour * (w * h * fps) / (r.width * r.height * r.fps);
 }
+export function shapeOf(key, values) {   // the frames it will give: {fmt, w, h, fps}, null for what nothing says (as codec.shape of the server)
+  const d = driverOf(key); if (!d) return null;
+  const e = setEffective(key, values), c = camOf(key) || {};   // (the rates of the driver are an example, not this camera)
+  const one = k => [e[k], c[k]].map(parseFloat).find(x => x > 0 && isFinite(x)) || null;
+  return {fmt: e.pixel_format || (d.pixel_formats || [])[0] || null, w: one('width'), h: one('height'), fps: one('fps')};
+}
 export const pixOf = (key, values) => setEffective(key, values).pixel_format || ((driverOf(key) || {}).pixel_formats || [])[0] || '?';
 
 // ---------------- camera presets: a named set of settings of a driver (campresets.py), in Start and the Viewer ----------------

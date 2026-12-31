@@ -203,6 +203,7 @@ a { color: var(--accent); }
 .b-offline { background: var(--err); color: #000; }
 button.busy { opacity: .6; pointer-events: none; }
 #askBody table td { padding: 0.214rem 0.571rem; } #askBody td:first-child { color: var(--muted); white-space: nowrap; }
+#askBody .pft td:first-child { white-space: normal; overflow-wrap: anywhere; width: 28%; }   /* the checks: the detail has the room, not the name of a folder */
 details.adv { border: 1px solid var(--line); border-radius: 0.429rem; padding: 0.429rem 0.714rem; margin-bottom: 0.714rem; }
 details.adv > summary { cursor: pointer; color: var(--muted); } details.adv[open] > summary { margin-bottom: 0.714rem; }
 input.bad { border-color: var(--err); }

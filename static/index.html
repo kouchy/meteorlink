@@ -253,6 +253,17 @@
         <select name="compress" id="f_cmp"></select></label>
       <span class="note" id="pixInfo"></span>
     </div>
+    <div class="row">
+      <label title="What the night is kept in. Raw: the files of the camera driver, every bit. 8-bit: while the night records, each raw file is encoded in a video of the 8 high bits of its pixels, compared with it image by image, then REMOVED. Lossless: these 8 bits come back exactly. High quality: a few gray levels of difference at most, and smaller files. FMDT works on 8 bits too. Chosen again for each start">Codec
+        <select name="codec" id="f_codec"></select></label>
+      <label id="f_codecSpeedL" hidden title="How much time the encoder takes for each image: ultrafast is the quickest and makes the largest files, fast the slowest and the smallest. A full recording needs a speed that holds the rate of the camera: Measure the encoder says which ones do on this machine">Speed
+        <select name="codec_speed" id="f_codecSpeed"></select></label>
+      <span class="note" id="f_codecNote"></span>
+    </div>
+    <div class="row" id="codecRow" hidden>
+      <button class="btn" type="button" id="codecBtn" data-op title="Encodes real frames of this camera at each speed, compares them as during a night, and says how many images per second this machine does. On the preview of the camera when it runs, else on one of about 20 s with the settings of this tab, opened for the measure (after a question). About half a minute, in RAM, with every core: never while a camera records"><ui-icon name="gauge"></ui-icon>Measure the encoder</button>
+      <span class="note" id="codecInfo"></span>
+    </div>
     <div class="row" id="recRow">
       <label title="The length of one raw segment (seg_*.bin / .binz and its .csv): a new file every so many seconds. Shorter: smaller files, less lost if the machine stops while one is written. Longer: fewer files. Empty: the driver's (120 s)">Segment length (s)
         <input name="segment_s" id="f_seg" type="number" min="10" max="3600" step="1" size="6" placeholder="120"></label>

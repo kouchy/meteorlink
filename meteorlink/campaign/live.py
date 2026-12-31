@@ -106,6 +106,46 @@ def black_measure(camera=None):
                  "high": v[n - 1 - n // 2000], "step": 16 if lo is None else 1, "samples": n}
 
 
+def _last_of(seg, fb, n):
+    """The last frames of a segment, at most n, as whole as they are now; [] when it cannot be read."""
+    try:
+        if segz.is_compressed(seg):
+            k = segz.frame_count(seg)
+            frames = [segz.read_frame(seg, i) for i in range(max(0, k - n), k)]
+        else:
+            k = os.path.getsize(seg) // fb
+            with open(seg, "rb") as f:
+                f.seek(max(0, k - n) * fb)
+                frames = [f.read(fb) for _ in range(min(n, k))]
+    except (OSError, ValueError):
+        return []
+    return [d for d in frames if len(d) == fb]
+
+
+def newest_frames(camera, n, most_bytes):
+    """The last frames of the preview of a camera, at most n and most_bytes: {"frames", "w", "h", "fmt", "fps", "real"}.
+    LookupError: it has no preview now; ValueError: no frame yet."""
+    night, procs, _ = current_night()
+    src = live_source(night, procs, camera=camera)
+    if not src:
+        raise LookupError("this camera is not previewed")
+    folder, source, _ = src
+    sess = session_info(folder)
+    try:
+        w, h, fb, fmt = int(sess["width"]), int(sess["height"]), int(sess["frame_bytes"]), sess.get("pixel_format", "Mono8")
+        fps = float(str(sess.get("resulting_frame_rate") or sess.get("frame_rate") or 25).split()[0])
+    except (KeyError, TypeError, ValueError, IndexError):
+        raise ValueError("no session file yet in %s" % folder)
+    n, frames = min(n, int(most_bytes // max(1, fb))), []
+    for seg in reversed(segz.list_segments(layout.Paths(folder).recording)):
+        if len(frames) >= n:
+            break
+        frames = _last_of(seg, fb, n - len(frames)) + frames
+    if not frames:
+        raise ValueError("no complete frame yet")
+    return {"frames": frames, "w": w, "h": h, "fmt": fmt, "fps": fps if 1 <= fps <= 1000 else 25.0, "real": is_real(source)}
+
+
 def compress_estimate(camera=None):
     """What the lossless codecs of tools/segz.py do on the frames being acquired (preview or night): ratio and speeds, measured
     on the latest complete frame and its neighbours. Read-only. The speeds are those of this Python on one core, lower
@@ -127,18 +167,7 @@ def compress_estimate(camera=None):
         return 409, {"error": "no session file yet in %s" % folder}
     frames = []
     for seg in reversed(segz.list_segments(layout.Paths(folder).recording)[-3:]):
-        try:
-            if segz.is_compressed(seg):
-                k = segz.frame_count(seg)
-                frames = [segz.read_frame(seg, i) for i in range(max(0, k - 4), k)]
-            else:
-                k = os.path.getsize(seg) // fb
-                with open(seg, "rb") as f:
-                    f.seek(max(0, k - 4) * fb)
-                    frames = [f.read(fb) for _ in range(min(4, k))]
-        except (OSError, ValueError):
-            frames = []
-        frames = [d for d in frames if len(d) == fb]
+        frames = _last_of(seg, fb, 4)
         if frames:
             break
     if not frames:

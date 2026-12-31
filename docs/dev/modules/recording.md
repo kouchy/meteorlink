@@ -431,8 +431,8 @@ bits and the comparison are several times faster; without it the same is done in
 `.binz` stored split already starts with its 8 high bits: they are taken there, after the CRC-32 of the frame was
 checked. The source is read by a thread a few frames ahead of ffmpeg (`_ahead`). Measured on a Raspberry Pi 5, a segment of
 119 s (1920 x 1200, `high`, `superfast`, `compare`): 161 s without these, 122 s with them. On that machine, with
-nothing else running, `compare` included: `high` 24 frames per second with `superfast` and 30 with `ultrafast`, `lossless`
-30 and 47.
+nothing else running, `compare` included: `high` 24 frames per second with `superfast` and 30 to 32 with `ultrafast`, `lossless`
+30 and 47 to 50 (two measures).
 
 ### keeper: the events of a launch, and what could go
 
@@ -585,8 +585,7 @@ it stops by itself once it is no more the child of that process.
 `encoder.py` (the program `tools/encoder.py`) replaces the raw file of each event by a [checked video](../../video-format.md)
 of its 8 high bits, or, in a full recording, the one of each segment. It is a program apart from the keeper, which never knows of it: `events.verify` answers for an event
 whether its frames are in the raw file or in the video. Only a launch whose record holds `"codec": {"quality", "speed"}`
-is touched: its events when its mode is `meteors`, its segments when it is `full`. The night runner writes `codec` from the plan of the night; Start does
-not put one there yet.
+is touched: its events when its mode is `meteors`, its segments when it is `full`. The night runner writes `codec` from the plan of the night, where Start puts it (`campaign/codec.py`).
 
 `convert()` does it in this order for an event, and the raw file goes last:
 

@@ -48,9 +48,9 @@ def encoder(path):
     """libx264 (H.264) when this ffmpeg has it, else mpeg4 (MPEG-4 part 2, older players): both in MP4."""
     if path not in _ENC:
         try:
-            out = subprocess.run([path, "-hide_banner", "-encoders"], capture_output=True, text=True, timeout=20).stdout
+            out = subprocess.run([path, "-hide_banner", "-encoders"], capture_output=True, text=True, timeout=20, check=True).stdout
         except (OSError, subprocess.SubprocessError):
-            out = ""
+            return None   # (a machine too busy to answer: asked again the next time)
         _ENC[path] = "libx264" if " libx264 " in out else "mpeg4" if " mpeg4 " in out else None
     return _ENC[path]
 

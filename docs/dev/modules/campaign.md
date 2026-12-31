@@ -285,6 +285,23 @@ A failure of the night or FMDT given up has the key `night-failed|<error_id>`: a
 (`/api/sounds/ack` also writes `acknowledged.json` through `nightctl.acknowledge`), then a warning; `sounds.py`
 raises an unacknowledged one again when Campaign starts.
 
+### codec: 8-bit videos in the place of the raw files
+
+`codec.py` reads what Start asks (`asked`), says why it cannot be (`refusal`: no ffmpeg with libx264, a pixel format that is
+not gray, a driver that does not announce its segments) and puts `"codec": {"quality", "speed"}` in the plan. The night
+runner writes it in the record of each launch, which is what the [encoder](recording.md#encoder-the-events-and-the-segments-in-videos)
+obeys. A scheduled evening that cannot be encoded is recorded raw: `codec_why` in the plan, said in the log of the night.
+
+`measure()` takes the last frames of the preview of a camera (150 at most, 25 at least, or 2 s of them for a slow camera), writes them in
+`/dev/shm` as a segment of 150 frames, there and back (fewer for large frames: 400 MB at most, 115 frames of 1920 x 1200 Mono12p), and runs `python3 -m meteorlink.recording.encode` on it: a process of its own, which encodes and
+compares it at each speed as during a night. It is refused while a camera records, and killed when a night starts. The results are in `codec_speed.json` of the
+state folder, by camera, with the size, the pixel format and the rate of the frames: a camera whose settings say something
+else is said to be not measured. (A camera that does not say its size is taken for the one measured: the texts name that size.)
+
+`say()` makes the checks of the pre-flight: too slow (less than the rate of the camera), just enough (less than `MARGIN`, 1.3
+times it), and the free space to keep when it is less than what the encoder and the driver need on a disk that fills. A
+warning in every case.
+
 ### drivers, presets, fmdt, camera, live, logs
 
 - `drivers`: the manifests of `drivers/*/driver.toml` (read by `drivers/common/mldriver.py`, and read again only

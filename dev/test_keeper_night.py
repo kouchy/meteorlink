@@ -334,9 +334,11 @@ def test_encoder(tmp):
         except OSError:
             return []
     for name, codec, keep, want in (("enc", good, {"by": "start"}, True), ("enc-bad", {"quality": "best", "speed": "fast"}, {"by": "start"}, False),
-                                    ("enc-full", good, None, True), ("enc-mute", good, None, False), ("enc-witness", good, {"by": "key", "mode": "witness"}, False), ("enc-none", None, {"by": "start"}, False)):
+                                    ("enc-full", good, None, True), ("enc-mute", good, None, False), ("enc-why", None, None, False), ("enc-witness", good, {"by": "key", "mode": "witness"}, False), ("enc-none", None, {"by": "start"}, False)):
         state, out = night(tmp, name, key=name == "enc-witness", key_mode="witness", keep=keep is not None, mode="meteors", more=keep, fmdt=trk)
         p = nightrun.read_json(nightrun.files(state)["plan"], {})
+        if name == "enc-why":   # (what Campaign writes for a scheduled evening whose codec cannot be made)
+            nightrun.write_json(nightrun.files(state)["plan"], dict(p, codec_why="8-bit video: no ffmpeg"))
         if codec:
             nightrun.write_json(nightrun.files(state)["plan"], dict(p, codec=codec, **({"driver": dict(p["driver"], features=["fmdt_run"])} if name == "enc-mute" else {})))
         pr = tr.start(state, {"FAKE_DRIVER_SEGMENTS": "1"})
@@ -365,7 +367,7 @@ def test_encoder(tmp):
         else:
             check("%s: no encoder, no codec in the record of the launch%s" % (name, ", and the log says why" if codec else ""), rc == 0 and "codec" not in rec
                   and pid is None and not lines(out) and ("what it records stays raw" in log) == bool(codec)
-                  and ("does not announce its segments" in log) == (name == "enc-mute"), (rec, log[-300:]))
+                  and ("8-bit video: no ffmpeg: this night stays raw" in log) == (name == "enc-why") and ("does not announce its segments" in log) == (name == "enc-mute"), (rec, log[-300:]))
 
 
 def main():
