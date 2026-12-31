@@ -149,7 +149,7 @@ query or the JSON body of the request and returns the answer (or `(code, answer)
 are cached in memory (`NIGHTS`, `DET_CACHE`): a night of a million frames is indexed once.
 
 The detections of a running night are asked every 5 s by each page that follows it, and the list grows with the
-night (870 kB after one hour on a Raspberry Pi 5). `review.Followed`, kept with the list in `DET_CACHE`, gives
+night (870 kB after one hour on the ARM test machine). `review.Followed`, kept with the list in `DET_CACHE`, gives
 each track a number (`uid`) and remembers at which revision of the list it came or last changed. The list is
 asked with `replay.detections(night, shared=True)`: the tracks as they are kept with the night
 ([below](#a-detection-from-fmdt-to-the-timeline)), where a track that did not change is the object given the time
@@ -178,8 +178,8 @@ for cam in layout.cameras_of("/data/nights/2026-12-13"):     # [] for a night of
 ```
 
 `Paths` also lists what is in these folders now: `sessions()`, `run_dirs()`, `clip_files()`, `tracks_files()` (the
-`tracks.txt` of the runs with their size). Each call lists the folder: 0.2 to 0.5 ms on the disk of a Raspberry Pi 5
-that records, now and then a hundred times more. **A request that asks several times takes
+`tracks.txt` of the runs with their size). Each call lists the folder: 0.2 to 0.5 ms on the disk of the ARM test machine
+while it records, now and then a hundred times more. **A request that asks several times takes
 `Paths(folder).looked()`**: the same folders, each listed once, and again when the listing is more than 1 s old
 (`LOOKED_S`: the request waited for another one). The page that follows a night asks its list every 5 s: that
 request (`review.replay_info`) listed the folders of the night 9 times, 11 for a night of three launches; it lists
@@ -372,7 +372,7 @@ writing.
 | `frames(path, w, h)` | every frame in order, with one `ffmpeg`; the error of a video that did not decode whole comes at the end: what was given is then not to be kept |
 | `VideoError` | no `ffmpeg`, a size that is not the one of the night, a video that does not hold as many frames as its `.csv` has rows or whose times are not regular from 0, anything `ffmpeg` says, a decoding that does not end by itself after exactly the frames asked: never another frame |
 
-A block of 1920 x 1200 frames takes 0.7 to 0.9 s to decode on a Raspberry Pi 5, for 1 s of night. A page that plays a
+A block of 1920 x 1200 frames takes 0.7 to 0.9 s to decode on the ARM test machine, for 1 s of night. A page that plays a
 night says so (`play=1` in `/api/replay/frame.png`, when it shows at least one frame out of 25), and `Night.read_ahead(g)` has the two blocks that follow the
 frame served made ready, in the next segment too. Not while a night is recorded: Campaign drops `play` then, so that
 no decoding nobody waits for starts next to an acquisition, and a playback of a video may skip frames. The folders of
@@ -548,8 +548,8 @@ after its segment went is counted (`events_wrong`), and what it held is lost.
 `catchup.py` is a program of its own too, `python3 tools/catchup.py RUN_FOLDER [--with-parent PID]`. FMDT is sometimes away while a
 night records; the frames it did not look at are still in the segments. One passage gives a list of them to a run of
 FMDT of its own, beside the run that follows the camera and out of its way: nice 19, the idle class of the scheduler
-(next to nothing of a processor something else wants) and one processor only, the second the program may use. On a
-Raspberry Pi 5 a passage at nice 19 alone made the FMDT that follows the camera miss frames; this way it misses none,
+(next to nothing of a processor something else wants) and one processor only, the second the program may use. On the
+ARM test machine a passage at nice 19 alone made the FMDT that follows the camera miss frames; this way it misses none,
 and the passage reads about 13 frames per second there (half the rate of the camera). **It removes nothing** and writes
 only its own folder and the logs of its FMDT. The keeper starts it for the long holes (below). With `--with-parent`
 it stops by itself once it is no more the child of that process.
@@ -694,11 +694,11 @@ Why a C module (`fastpix.c`, loaded by `native.py` through ctypes):
 - **The CRC by the processor.** On ARM64 Linux (built with GCC) the CRC-32 instruction is used when the processor
   has it (asked when the function runs); elsewhere zlib computes it.
 - **Plain C, no intrinsics.** At `-O3` the compiler makes vector code of the loops, as fast as intrinsics written by
-  hand (measured with NEON on a Raspberry Pi 5). No `-march=native`: the library must run on another machine of the
+  hand (measured with NEON on the ARM test machine). No `-march=native`: the library must run on another machine of the
   same kind. On x86-64 Linux with GCC, each loop exists in two versions (AVX2 and plain) and the right one is chosen
   when the library is loaded.
 
-Measured on a Raspberry Pi 5, before and after the module:
+Measured on the ARM test machine, before and after the module:
 
 | What | With the C module | Without |
 |---|---|---|
@@ -707,7 +707,7 @@ Measured on a Raspberry Pi 5, before and after the module:
 | the same when the page asks four at once, each | 10 ms | 35 ms |
 
 These times grow with what else the machine does. In the
-[picture of the front end page](front.md#where-the-time-of-an-image-goes), also taken on a Raspberry Pi 5, while it
+[picture of the front end page](front.md#where-the-time-of-an-image-goes), also taken on the ARM test machine, while it
 recorded and FMDT detected, *decompress it, check it (CRC)* takes 11.9 ms on average: compare two versions of the code
 under the same load only.
 
@@ -799,7 +799,7 @@ every frame written is seen at once.
 ### The night looked at again: whole, or its last two segments
 
 A whole look of `Night.refresh()` lists the folder of the sessions and the one of the segments, reads every session
-file and asks the size of every segment: 29 ms for a night of 335 segments on a Raspberry Pi 5, up to 150 ms. The
+file and asks the size of every segment: 29 ms for a night of 335 segments on the ARM test machine, up to 150 ms. The
 live image fell back on it each time the last segment had not grown since the image before, one to four times a
 second at 25 images per second, and each request of the page that follows the night asked it too.
 

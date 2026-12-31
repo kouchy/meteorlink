@@ -39,7 +39,7 @@
   </defs>
   <rect class="bg" x="0.5" y="0.5" width="999" height="399" rx="12"/>
   <rect class="group" x="20" y="20" width="960" height="150" rx="8"/>
-  <text class="h" x="36" y="46">FMDT alone (times of a Raspberry Pi 5, 35 frames of 3 Mpixels)</text>
+  <text class="h" x="36" y="46">FMDT alone (times of the ARM test machine, 35 frames of 3 Mpixels)</text>
   <text class="s" x="36" y="86">FMDT</text>
   <rect class="app" x="130" y="62" width="250" height="38" rx="6"/>
   <text class="h" x="255.0" y="86" text-anchor="middle">reads the frames</text>

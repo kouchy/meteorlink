@@ -38,7 +38,7 @@ The picture shows what happens after the click, and the three titles the confirm
 4. Confirm, or **Cancel**: cancelling starts nothing and leaves the form as it was.
 5. The page goes to [Monitor](watch.md), and a notification gives the folder of the night.
 
-In the picture below, a night of the demo camera on a Raspberry Pi 5: four warnings and no failed check, so the title is the
+In the picture below, a night of the demo camera on a small ARM machine: four warnings and no failed check, so the title is the
 plain *Start the night?*. The clock on Internet, the GPS without a fix and the simulated camera are normal for such a
 try. The first warning says that the disk would not hold the whole night if nothing were compressed.
 
@@ -110,9 +110,9 @@ another one here. Your choice holds for this camera until you choose the one wit
 !!! warning "Use a USB 3 port and cable"
     A Basler camera on USB 2 cannot carry its frames: Start refuses it.
 
-!!! warning "On a Raspberry Pi, mind the power of the USB ports"
-    The check *USB power* adds up what the camera and the disks may ask. When it is more than the ports of the Pi give,
-    it warns that the camera or the disk may be cut during the night: put one of them on a USB 3 hub with its own power
+!!! warning "On a small board, mind the power of the USB ports"
+    Where Campaign knows what the USB ports give (the Raspberry Pi 4 and 5 for now), the check *USB power* adds up what the
+    camera and the disks may ask. When it is more, it warns that the camera or the disk may be cut during the night: put one of them on a USB 3 hub with its own power
     supply.
 
 ### Compression
@@ -172,7 +172,7 @@ should then read 0 %.
 ??? note "Segment length, RAM frame pool"
     Leave them empty unless you have a reason. The recording is cut in files, the segments, of 120 s (10 to 3600 s).
     The RAM frame pool holds the frames in memory while the disk is slow for a moment. The note beside it
-    says how many seconds it holds. On a small machine (a Raspberry Pi), take less: Start refuses a pool that leaves too
+    says how many seconds it holds. On a machine with little memory, take less: Start refuses a pool that leaves too
     little memory to the rest.
 
 ## Choose the detection
@@ -332,7 +332,7 @@ Without the option the night ends there, and a notification says so.
   step `more-packages`).
 - **The pylon camera emulator** gives a test pattern, when the Basler driver is built.
 
-Such a night is marked *simulated* everywhere. It is the way to try MeteorLink Campaign on a Raspberry Pi 5, or on any
+Such a night is marked *simulated* everywhere. It is the way to try MeteorLink Campaign on any
 machine, before a camera is there.
 
 Next: [Watch the night](watch.md).

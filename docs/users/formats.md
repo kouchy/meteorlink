@@ -134,7 +134,7 @@ Nothing changes in what is read: the same bytes, the same checks. Without the mo
 another version or another processor), the same work is done by Python and numpy, more slowly, and nothing has to be
 set.
 
-Measured on a Raspberry Pi 5 (December 2026): a frame of a demo-camera night (2048 x 1536 `Mono8`, zstd) is decompressed
+Measured on a small ARM machine (December 2026): a frame of a demo-camera night (2048 x 1536 `Mono8`, zstd) is decompressed
 and checked for the Viewer in about 5 ms with the module, 17 ms without. To build it again after an update:
 
 ```bash

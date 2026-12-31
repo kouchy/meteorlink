@@ -6,7 +6,7 @@ any language.
 
 Three drivers ship in `drivers/`: [`demo`](#the-demo-driver) (videos played as a camera, for a night without
 hardware), [`v4l2`](#the-v4l2-driver) (USB webcams on Linux) and [`basler`](#the-basler-driver) (Basler cameras through
-pylon). They run on x86-64 and on ARM64 (tried on a Raspberry Pi 5). The two written in Python need nothing built; the
+pylon). They run on x86-64 and on 64-bit ARM. The two written in Python need nothing built; the
 installer builds the program of the Basler driver on the machine itself.
 
 To write a driver, read the first two sections. All the rest is the reference of **contract 1**: open it when you need
@@ -777,7 +777,7 @@ of its own (Machine, **Processor**, *Cores of the cameras*: **None**, **Automati
 for the nights started after the choice). The driver has a part in it, and says so with `dedicated_core = true` in
 its manifest.
 
-![Machine, Processor: under Cores of the cameras, the row Dedicated cores with the buttons None, Automatic and Chosen, here on a Raspberry Pi 5 of 4 cores, of which up to 2 can be given](../assets/screens/campaign-processor.webp){ width="100%" }
+![Machine, Processor: under Cores of the cameras, the row Dedicated cores with the buttons None, Automatic and Chosen, here on a machine of 4 cores, of which up to 2 can be given](../assets/screens/campaign-processor.webp){ width="100%" }
 
 Follow the upper row of the picture from left to right, then look at what runs where.
 
@@ -1001,9 +1001,9 @@ SIGINT, SIGUSR1, prunes the segments of a preview, and writes `config/camera_con
 `session_*.json` (`driver`, `simulated` for the emulator, `timestamp_source = "camera"`, `fmdt_feed`). Without it, the
 program writes in `--out-dir`, as in the nights of layout 1.
 
-The installer builds the program on the machine, for x86-64 or for ARM64: pylon exists for both. On a Raspberry
-Pi 5 (Ubuntu 26.04) it is built against pylon 12.5. A real camera and a USB disk together may ask more current than the
-ports of the Pi give: use a powered USB hub ([Raspberry Pi 5](../users/install-rpi5.md)). The program also builds on
+The installer builds the program on the machine, for x86-64 or for ARM: pylon exists for both. On the ARM test
+machine (Ubuntu 26.04) it is built against pylon 12.5. A real camera and a USB disk together may ask more current than the
+ports of a small board give: use a powered USB hub. The program also builds on
 macOS, where it has not been tried with a camera.
 
 #### How the Basler cameras are found

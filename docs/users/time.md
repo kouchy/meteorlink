@@ -122,7 +122,7 @@ the buttons **GPS**, **Internet** and **Manual**:
 - On a machine without chrony, the tile says `not checked`: Campaign records, and nothing tells how right the clock
   was.
 
-This is the same on every machine Campaign runs on, an x86-64 PC or an ARM64 board such as a Raspberry Pi 5.
+This is the same on every machine Campaign runs on, x86-64 or ARM.
 
 The diagram shows the two sources and, on the right, the files a night keeps of them:
 
@@ -167,8 +167,8 @@ What to know:
 - When a GPS or a server answers, the tile **Clock** of Monitor says how far the clock is from it, and warns beyond
   1 second. That source is only watched: it does not move the clock.
 - Campaign sets the hardware clock of the machine from its clock at each setting, then every hour, so that the time
-  comes through a restart. It does not come through a **power cut** when that clock has no battery (a Raspberry Pi 5
-  without its clock battery), nor through any restart on a machine without a hardware clock. The section says which
+  comes through a restart. It does not come through a **power cut** when that clock has no battery (many small boards
+  come without one), nor through any restart on a machine without a hardware clock. The section says which
   machine yours is.
 - When the time was lost, Campaign sees it (the clock says a time before the last one it noted, or before the last
   one the night wrote) and says so as an error. **No night starts until the clock is set again**: Start refuses the

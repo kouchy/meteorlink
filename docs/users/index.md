@@ -4,7 +4,7 @@ MeteorLink is two applications, served by one small Python server each and used 
 
 | | MeteorLink Campaign | MeteorLink Catalog |
 |---|---|---|
-| Where it runs | the machine with the camera(s): Ubuntu 26.04 on x86-64 or ARM64 (an Intel mini PC, a Raspberry Pi 5) | a server that reads the recorded nights (a lab server, a NAS) |
+| Where it runs | the machine with the camera(s): Ubuntu 26.04 (Desktop or Server) on x86-64 or 64-bit ARM | a server that reads the recorded nights (a lab server, a NAS) |
 | What it does | starts and stops the acquisition, shows the camera, the detections and the health of the machine during the night; replay and labelling after it | publishes the nights as datasets: pages, viewer, downloads, proposals of labels, versions to be cited |
 | Who uses it | the observers on site (operators and observers) | signed-in users (LDAP accounts) and the public |
 | Started by | `campaign.py serve` | `catalog.py serve` |
@@ -12,9 +12,9 @@ MeteorLink is two applications, served by one small Python server each and used 
 Both read the same files with the same code ([`meteorlink.recording`](../dev/modules/recording.md)), so a night looks
 the same in the viewer of Campaign and in that of the Catalog.
 
-!!! tip "A small machine to try it"
-    Campaign is the same program on a PC and on an ARM board. A Raspberry Pi 5 is the small, cheap machine we use to
-    show it, with videos played as a camera: [Raspberry Pi 5, step by step](install-rpi5.md).
+!!! tip "No camera yet?"
+    Everything can be tried with videos played as a camera, on any [supported machine](install.md#which-machine):
+    [Without a camera](campaign/start.md#without-a-camera).
 
 ## Where to start
 

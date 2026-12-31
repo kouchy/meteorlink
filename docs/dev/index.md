@@ -3,8 +3,8 @@
 MeteorLink is written to be read and changed by people **and by coding agents**. This guide explains why it is built
 the way it is, where things are, and how to check a change without a camera, a GPS receiver or a server.
 
-MeteorLink Campaign runs on x86-64 and on ARM64 with the same code. It is tried on a Raspberry Pi 5, a small and
-cheap machine, where the slow steps of the machine were measured ([Technical choices](choices.md)). In the picture,
+MeteorLink Campaign runs on x86-64 and on 64-bit ARM with the same code, on Ubuntu 26.04. Its slow steps were measured
+on a small ARM machine ([Technical choices](choices.md#the-machine-x86-64-and-arm)). In the picture,
 the left part runs in the field without the Internet, the right part on a server.
 
 ![What runs on the field machine and on the server: camera, driver, segments, FMDT, the night runner, Campaign, the Catalog](../assets/diagrams/overview.svg){ width="100%" }

@@ -20,9 +20,9 @@ after the camera (the name you give it in Viewer). Another kind of camera is add
 
 | Driver | Cameras | Pixel formats | Where it runs, and its state |
 |---|---|---|---|
-| `basler` (`drivers/basler/`) | Basler monochrome cameras, through pylon | `Mono12p`, `Mono8`, `Mono12`, `Mono16` | Linux, x86-64 and ARM64 (pylon exists for both). **Used for the Geminids 2026** on an Intel mini PC. Built by the installer (step `basler-build`); the pylon camera emulator is listed as a simulated camera |
+| `basler` (`drivers/basler/`) | Basler monochrome cameras, through pylon | `Mono12p`, `Mono8`, `Mono12`, `Mono16` | Linux, x86-64 and 64-bit ARM (pylon exists for both). **Used for the Geminids 2026** on an Intel mini PC. Built by the installer (step `basler-build`); the pylon camera emulator is listed as a simulated camera |
 | `v4l2` (`drivers/v4l2/`) | any camera Linux sees as `/dev/videoN`: UVC webcams and others, read by ffmpeg or directly (V4L2 system calls: frames lost by the device counted, kernel time stamps) | `Mono8` (the gray of the frames) | Linux. Tried on two USB webcams with the ffmpeg reader; the direct reader is tested without a webcam so far |
-| `demo` (`drivers/demo/`) | **simulated**: videos played as if a camera gave them, listed in a playlist | `Mono8` | Linux, macOS. The demo of Campaign, and the camera of the nights recorded on the Raspberry Pi 5 |
+| `demo` (`drivers/demo/`) | **simulated**: videos played as if a camera gave them, listed in a playlist | `Mono8` | Linux, macOS. The demo of Campaign, and the camera of the nights recorded on ARM so far |
 
 The drivers `v4l2` and `demo` need Python 3.11 or newer and ffmpeg (5.1 or newer for `v4l2`; its direct reader needs
 no ffmpeg); `v4l2` needs `v4l2-ctl` (package `v4l-utils`) to set exposure, gain or other controls. Every driver feeds
@@ -35,12 +35,11 @@ rates of the manifest, scaled to the size and frame rate asked in the settings, 
 (the videos of a demo camera). For a webcam whose size and rate are left to the device, the estimate is that of
 the first rate of the manifest: set the size and the rate to get the real one.
 
-!!! info "x86-64 and ARM64"
-    Campaign runs on a PC (x86-64) and on an ARM64 board; the programs that are compiled are built on the machine
-    by the installer. On a **Raspberry Pi 5**, the nights recorded so far are those of the demo
-    camera. The Basler driver is built there too, but no real camera has recorded a night on it yet:
-    [what was tried](install-rpi5.md). The USB ports of a Raspberry Pi give little current: plug a
-    disk and a camera into a hub that has its own power supply.
+!!! info "x86-64 and ARM"
+    The drivers are the same on both; the programs that are compiled are built on the machine by the installer. On ARM,
+    the nights recorded so far are those of the demo camera: the Basler driver is built there too, but no real camera has
+    recorded a night on it yet. The USB ports of a small board may give little current: plug a disk and a camera into
+    a hub that has its own power supply.
 
 ## The demo camera
 
@@ -81,7 +80,7 @@ MeteorLink, or in its place the folder given to `campaign.py serve --demo-playli
 
 In Start, the demo camera has three settings: the pixel format (`Mono8`), the **frame rate** (0: that of the
 playlist) and a **digital gain**. A first night, command by command:
-[step 10 of the Raspberry Pi page](install-rpi5.md#10-a-first-night-with-the-demo-camera), which is the same on any
+[this first night](install-rpi5.md#10-a-first-night-with-the-demo-camera), which is the same on any
 machine. See also [Without a camera](campaign/start.md#without-a-camera).
 
 ## Basler cameras
@@ -93,7 +92,7 @@ in [raw segments](../segment-format.md), with its hardware time stamp.
 To use one:
 
 1. Install the pylon SDK ([how](install-campaign.md#2-install-the-sdk-of-the-camera-if-it-needs-one)): the package
-   for x86 64 bit on a PC, for ARM 64 bit on an ARM board.
+   for x86 64 bit or for ARM 64 bit, as the machine is.
 2. Run the installer steps `basler-build` (it builds `basler_meteor_night`) and `usbfs` (more USB memory, which a
    USB 3 camera needs): `install/install.sh --profile campaign --only pylon,basler-build,usbfs`.
 3. Plug the camera into a **USB 3** port, with a USB 3 cable: on USB 2 it cannot carry its frames.

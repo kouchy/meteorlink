@@ -5,8 +5,9 @@ title: Install a Catalog server
 # Install a Catalog server
 
 MeteorLink Catalog publishes recorded nights as datasets: a page per dataset, a viewer, downloads, citable
-versions. It needs no camera and no GPS: any Ubuntu server that can read the recordings (a lab server, a NAS) will
-do. This page goes from an empty server to a site you can open; the [Catalog reference](catalog/index.md) has the rest.
+versions. It needs no camera and no GPS: any server that can read the recordings will do. The
+installer is made for **Ubuntu 26.04** (Server or Desktop) and was tried on no other system;
+elsewhere, the Catalog needs Python 3.11 or newer and [its packages](cameras.md#python-packages). This page goes from an empty server to a site you can open; the [Catalog reference](catalog/index.md) has the rest.
 
 ```mermaid
 flowchart LR

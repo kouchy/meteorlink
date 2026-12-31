@@ -5,8 +5,9 @@ title: Installer reference
 # Installer reference
 
 The scripts of `install/`, in full: every step, every option, what a run records and how to undo it. To install a
-machine, start with the guides: [a Raspberry Pi 5, step by step](install-rpi5.md),
-[the field machine](install-campaign.md) or [a Catalog server](install-catalog.md).
+machine, start with the guides: [the field machine](install-campaign.md) or [a Catalog server](install-catalog.md). The
+scripts are written for **Ubuntu 26.04**, Desktop and Server, on x86-64 and 64-bit ARM; elsewhere they warn that the names of
+the packages and of the services may differ ([tested systems](install.md)).
 
 ## At a glance
 

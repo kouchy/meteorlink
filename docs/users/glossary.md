@@ -169,8 +169,8 @@ Proposal
 ## The machine
 
 Field machine
-:   The computer with the camera(s), which runs MeteorLink Campaign: a PC (x86-64) or an ARM64 board, such as an Intel
-    mini PC or a Raspberry Pi 5, with Ubuntu 26.04. See [Installation](install.md).
+:   The computer with the camera(s), which runs MeteorLink Campaign: an x86-64 or 64-bit ARM
+    machine with Ubuntu 26.04. See [Installation](install.md).
 
 Access point
 :   The Wi-Fi network the machine makes itself, so that a phone or a laptop next to the camera reaches the dashboard

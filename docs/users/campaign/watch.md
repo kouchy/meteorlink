@@ -21,7 +21,7 @@ When several cameras record, choose the one shown with the buttons above the til
 same for every camera.
 
 !!! example "Reading the picture above"
-    It was taken on a Raspberry Pi 5 that records the demo camera (2048 × 1536 pixels, 25 frames per second).
+    It was taken on a small ARM machine that records the demo camera (2048 × 1536 pixels, 25 frames per second).
     *Camera* and *Disk write* give the same rate, *Gaps* are at 0 and *FMDT* dropped nothing: every frame is on the
     disk, and every frame was analysed. Three tiles have no mark, because there is nothing to judge: *Meteors*; *Pixels at 0*, as the
     camera is simulated; *GPS*, which has no fix, but the clock follows Internet here.
@@ -98,16 +98,15 @@ The **CPU** tile gives the mean of all the cores over the last 10 seconds, then 
 `htop` shows each core apart and the last instant, so its numbers move more. The tile also gives the frequency of the
 processor and its [mode](prepare.md#the-processor). *iowait* is the time spent waiting for a disk, not working.
 
-The **Power** tile says how many watts are measured and what they cover: the board of a Raspberry Pi 5 without its USB
-ports, the processor of an Intel or AMD machine, or a whole laptop on its battery. Except on a battery, it needs the
+The **Power** tile says how many watts are measured and what they cover: the processor of an Intel or AMD machine, the
+whole board without its USB ports on a board that measures its power (the Raspberry Pi 5), or a whole laptop on its battery. Except on a battery, it needs the
 optional install step `power`; without a sensor the tile says *Not detected*. When the power is measured, the
 curve **Power W (last hour)** under the tiles shows how it moved.
 
-!!! warning "A Raspberry Pi, a disk and a camera on its USB ports"
-    On a Raspberry Pi 4 or 5 the tile also adds up what the USB devices may ask, which is not a measure: click the value
-    for the detail of each device. When it turns into a warning, plug the disk or the camera into a hub that has its own
-    power supply. No real camera has recorded a night on the Pi yet, and an earlier trial with a USB disk ended with a power problem
-    on its USB ports: use such a hub.
+!!! warning "A small board, a disk and a camera on its USB ports"
+    Where Campaign knows what the USB ports give (the Raspberry Pi 4 and 5 for now), the tile also adds up what the USB
+    devices may ask, which is not a measure: click the value for the detail of each device. When it turns into a warning, plug the disk or the camera into a hub that has its own
+    power supply. On any small board, use such a hub as soon as a disk and a camera are plugged in together.
 
 A **Preview** tile joins them while a camera preview runs, with the time it has left.
 

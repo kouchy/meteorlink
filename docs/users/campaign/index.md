@@ -12,7 +12,7 @@ on the Wi-Fi of the machine, without Internet, on a phone as on a laptop.
 
     ![The same Monitor tab in the Outdoor theme with the red light on: dim and all in red, for the observing site](../../assets/screens/campaign-monitor-outdoor.webp){ width="100%" }
 
-The screenshots of this guide were made on a Raspberry Pi 5 that records the demo camera, in the *Indoor* theme. The
+The screenshots of this guide were made on a small ARM machine that records the demo camera, in the *Indoor* theme. The
 first time you open it, the page is dim and all in red: the *Outdoor* theme, with its red light on, keeps your eyes used
 to the dark. In daylight, choose *Indoor* or *Light* in [⚙](#the-settings).
 
@@ -30,16 +30,13 @@ to the dark. In daylight, choose *Indoor* or *Light* in [⚙](#the-settings).
 
 ## Which machine
 
-MeteorLink Campaign runs on Linux, on **x86-64** (a PC, a mini PC) and on **ARM64**. It is used on an x86-64 mini PC with
-a Basler camera, and tried on a **Raspberry Pi 5** (8 GB of memory, Ubuntu Server 26.04): a small and cheap machine to
-discover it. On that Pi, a night of the demo camera (2048 × 1536 pixels, 25 frames per second) is recorded, and the
-Viewer follows it live over the Wi-Fi at the rate of the camera.
+MeteorLink Campaign supports **Ubuntu 26.04**, Desktop and Server, on **x86-64** and on **64-bit ARM** machines. What the
+machine needs, and what was tested: [Which machine](../install.md#which-machine). A disk and a camera on the USB ports of a
+small board may ask more current than it gives: use a hub that has its own power supply, and see the
+[Power tile](watch.md#machine).
 
-No real camera has recorded a night on the Pi yet. An earlier trial with a USB disk ended with a power problem on its
-USB ports: use a hub that has its own power supply, and see the [Power tile](watch.md#machine).
-
-Nothing installed yet? Follow [Install the field machine](../install-campaign.md), or
-[Raspberry Pi 5, step by step](../install-rpi5.md) from an empty Pi; then [Cameras and dependencies](../cameras.md).
+Nothing installed yet? Follow [Install the field machine](../install-campaign.md), then
+[Cameras and dependencies](../cameras.md).
 
 ## Open the page
 

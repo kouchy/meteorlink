@@ -285,7 +285,7 @@ catches up:
 4. The next frame asked is the one after, or, when the playback is late, the first that can still come in time: frames
    are skipped, the clock of the night is kept.
 
-**The images per second.** In the picture below (a Raspberry Pi 5 recording a simulated camera), a running night is
+**The images per second.** In the picture below (a small ARM machine recording a simulated camera), a running night is
 the source (1) and **Live** (2) follows its newest frame; **refresh** (3) is the rate asked. The button beside it (4)
 shows what the page really displays, in images per second, with a mark. The line under the timeline gives the size,
 the transfer and the time of the image shown (here `12 kB zstd wasm · 34 ms`).
@@ -330,7 +330,7 @@ answer: the line **wait in the browser**. Without it a request the browser holds
 computer that is busy) would be read as a slow network. A browser that does not give these times: the whole wait less
 the machine is counted as the latency, and the line is not shown.
 
-The picture was measured on a Raspberry Pi 5 while it recorded a night of a simulated camera (2048 × 1536
+The picture was measured on the ARM test machine while it recorded a night of a simulated camera (2048 × 1536
 `Mono8`, 25 images per second, zstd) and FMDT detected:
 
 ![The bubble of the images per second: the time of one refresh on the machine, on the network and in the page](../../assets/screens/campaign-rate.webp){ width="100%" }

@@ -7,8 +7,7 @@ hide: [navigation, toc]
 
 **Record meteor cameras through the night, review what was detected, and publish the recordings as citable
 datasets.** MeteorLink is two web applications that share one Python package and one interface. The field
-application runs on an ordinary PC (x86-64) and on ARM boards: a **Raspberry Pi 5** runs the whole of it, tried so far
-with the demo camera.
+application runs on a small computer, x86-64 or ARM, with Ubuntu 26.04.
 
 <div class="ml-carousel" role="region" aria-roledescription="carousel" aria-label="Screenshots of MeteorLink" tabindex="0">
 <div class="ml-viewport"><div class="ml-slides">
@@ -89,10 +88,9 @@ with the demo camera.
     install/install.sh --profile campaign
     ```
 
-    Ubuntu 26.04 on an x86-64 PC or on an ARM64 board, one or several cameras, a disk with room for the nights,
-    and a GPS receiver if there is no Internet in the field: [Install the field machine](users/install-campaign.md).
-    On a Raspberry Pi 5, from the system image to a first night:
-    [step by step](users/install-rpi5.md).
+    Ubuntu 26.04, Desktop or Server, on an x86-64 or 64-bit ARM machine, one or several cameras, a disk with room for
+    the nights, and a GPS receiver if there is no Internet in the field:
+    [Install the field machine](users/install-campaign.md).
 
 === "Publish datasets"
 
@@ -118,27 +116,21 @@ with the demo camera.
 
     No server needed: [The Python package](users/python.md).
 
-## A station on a Raspberry Pi 5
+## Which machine
 
-MeteorLink Campaign needs no particular machine: Python, a disk and a camera driver. It is tried on two kinds of
-machines.
+MeteorLink supports **Ubuntu 26.04**, Desktop and Server. It has been tested on no other system so far: it may work
+elsewhere, but the installer is made for this version.
 
-| Machine | Processor | What was done with it |
-|---|---|---|
-| Intel mini PC | x86-64 | the first campaign, in December 2026, with a Basler camera |
-| Raspberry Pi 5 (8 GB) | ARM64 | the whole dashboard, with the demo camera and a USB SSD; the screenshots of Campaign on this site |
+It was tested on **x86-64** and on **64-bit ARM** (ARMv8, ARMv9) machines, with the same code: the steps that Python does
+slowly (decoding a frame, preparing it for the browser) are a small C file built on the machine.
 
-The Raspberry Pi 5 is the small, cheap demonstrator: it serves the dashboard on its own Wi-Fi access point, records
-on a USB SSD, runs the detection, and shows the night live on a phone. The steps that Python does slowly (decoding a
-frame, preparing it for the browser) are a small C file built on the machine, for Intel and for ARM alike.
+A small computer is enough. A **Raspberry Pi 5** is a typical example on the ARM side: USB 3 for the camera and the disk,
+a Wi-Fi that can be an access point, Gigabit Ethernet, and four cores that hold the detection of the meteors and the
+compression of the frames while the camera records.
 
-![A station on a Raspberry Pi 5: the power supply, the microSD card, the Internet box for the installation and an optional GPS receiver on one side; a USB SSD and a camera on a powered USB hub on the other; a phone or a laptop reaches the page through the Wi-Fi access point of the Pi](assets/diagrams/install-rpi5-hardware.svg){ width="100%" }
-
-From the system image to a first night seen in a browser, with no camera needed:
-[Raspberry Pi 5, step by step](users/install-rpi5.md).
+More: [which machine, which edition of Ubuntu](users/install.md#which-machine).
 
 !!! note "Status"
-    MeteorLink is in **beta**: it recorded its first campaign in December 2026, with a Basler camera on an Ubuntu
-    26.04 mini PC. A real camera has not yet recorded a whole night on the Raspberry Pi 5: plug a camera and a disk
-    through a USB hub that has its own power supply. Webcams have their driver too, and other cameras can be added:
+    MeteorLink is in **beta**: it recorded its first campaign in December 2026, with a Basler camera on an x86-64
+    mini PC. On ARM, the nights recorded so far are those of the demo camera. Webcams have their driver too, and other cameras can be added:
     [Cameras](users/cameras.md). New words are in the [Glossary](users/glossary.md).

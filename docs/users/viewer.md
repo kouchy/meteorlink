@@ -77,7 +77,7 @@ frame, and the line under the image names the event they come from.
 | **Hide** (++h++) | hides everything drawn over the image, to see the object itself |
 | **⛶** | the image in full screen. The tools of the playback and of the display (previous and next meteor, step, play, speed, refresh, **Image ▾**, **Draw ▾**, **Hide**) are then on one line at the bottom of the image; **▾** beside **⛶ exit** hides that line, **▴ tools** shows it again On a phone, a finger on the image plays or pauses (on an object, it selects it) |
 
-The choices of **Image ▾**, here opened over the live view of a simulated night on a Raspberry Pi 5. The mark beside the
+The choices of **Image ▾**, here opened over the live view of a simulated night on a small ARM machine. The mark beside the
 images per second is yellow: at that moment the rate asked (every frame) was not quite held.
 
 ![The Image menu open in the Viewer: Resolution, Gain, Curve, Auto levels and Transfer compress](../assets/screens/campaign-image-menu.webp){ width="100%" }
@@ -136,7 +136,7 @@ images.
 
 ![The bubble of the images per second: the steps of the machine, of the network and of the page, with their milliseconds and a bar for each](../assets/screens/campaign-rate.webp){ width="100%" }
 
-In this picture a Raspberry Pi 5 records the demo camera (2048 × 1536 pixels, 25 frames per second) and detects while it
+In this picture a small ARM machine records the demo camera (2048 × 1536 pixels, 25 frames per second) and detects while it
 serves the image, and every frame is asked (*native*). Look for the longest bars, then at the last lines: the rate asked
 and the rate shown. The numbers change from one moment to the next. A step that was not done is not listed.
 
@@ -163,7 +163,7 @@ bar is the step to act on.
 With *Transfer compress* on *none*, the steps 5 and 6 are one, *make the PNG*, and the page decodes the PNG instead of
 the steps 9 and 10.
 
-The C module is a small optional part of the installer that does the slow steps of the machine. On a Raspberry Pi 5 it
+The C module is a small optional part of the installer that does the slow steps of the machine. On a small ARM machine it
 decompressed and checked a frame of the demo camera in about 5 ms instead of 17 (measured in December 2026). The time
 varies with what else the machine does: the bubble above shows more. To build it (it needs the C compiler of the step
 `build-tools`):

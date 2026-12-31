@@ -4,13 +4,13 @@ title: Install the field machine
 
 # Install the field machine (Campaign)
 
-This page takes a fresh Ubuntu machine to a working MeteorLink Campaign, one step at a time. Each step says what to
+This page takes a fresh **Ubuntu 26.04** machine to a working MeteorLink Campaign, one step at a time. Each step says what to
 type, what you should see, and what to do when it does not go as planned. The [reference of the
 scripts](install-reference.md) has every detail; you should not need it to get through.
 
-The machine may be a PC (**x86-64**) or an **ARM64** board: Campaign is used on an Intel mini PC with a Basler camera, and
-was tried on a Raspberry Pi 5 with the demo camera. For a Raspberry Pi 5 taken out of its box, [Raspberry Pi 5, step by step](install-rpi5.md) follows the
-same route from the writing of its card to a first night.
+The machine is x86-64 or 64-bit ARM, with the **Desktop** or the **Server** edition: the route is the same, and the few
+differences are said where they come ([which machine, which edition](install.md#which-machine)). Another version of Ubuntu
+or another Linux has not been tried: the installer is made for Ubuntu 26.04.
 
 ## What you are building
 
@@ -45,12 +45,12 @@ Machine tab:
 | [7](#7-prepare-the-first-night) | choose the folder of the nights, run the checks | the settings of Campaign |
 
 On **Ubuntu Server**, one more run and one more reboot come between steps 3 and 4:
-[On Ubuntu Server](#on-ubuntu-server-raspberry-pi-5).
+[On Ubuntu Server](#on-ubuntu-server).
 
 ## Before you start
 
-- [ ] A machine with **Ubuntu 26.04** installed (desktop or [server](#on-ubuntu-server-raspberry-pi-5) edition), x86-64
-      or ARM64, a port for each camera (USB 3 for a Basler), and a user account with `sudo` rights.
+- [ ] A machine with **Ubuntu 26.04** installed (Desktop or [Server](#on-ubuntu-server) edition), x86-64
+      or 64-bit ARM, a port for each camera (USB 3 for a Basler), and a user account with `sudo` rights.
 - [ ] **Internet through a cable** for the installation: packages, the source of FMDT, the SDK of the camera if it
       needs one.
       Keep the cable: the Wi-Fi card will become an access point (step 4) and leave any Wi-Fi network it is on.
@@ -66,7 +66,7 @@ On **Ubuntu Server**, one more run and one more reboot come between steps 3 and 
     `--check` and `--dry-run` are read-only. Every change asks first. ++enter++ installs a missing step that is required
     or recommended; it never replaces what is there.
 
-## On Ubuntu Server (Raspberry Pi 5)
+## On Ubuntu Server
 
 Skip this on the desktop edition. Ubuntu Server gives the network to `systemd-networkd`; the access point, the roles
 of the interfaces and the Machine tab need NetworkManager. So the installation is done in **two runs with a reboot
@@ -122,7 +122,7 @@ A webcam (V4L2) and the demo camera need none: go to step 3.
 **Basler cameras.** The pylon SDK cannot be downloaded by a script (its licence asks you to accept it):
 
 1. On the Basler web site, download the **pylon Software Suite for Linux** (the Debian package): **x86 64 bit** for a
-   PC, **ARM 64 bit** for an ARM machine such as a Raspberry Pi. The step `pylon` of the installer names the one
+   PC, **ARM 64 bit** for an ARM machine. The step `pylon` of the installer names the one
    your machine needs.
 2. Install it as its `INSTALL` file says. It goes to `/opt/pylon`.
 3. Log out and in again (or unplug and replug the camera) so that the rule that gives the camera to your user applies.
@@ -243,7 +243,7 @@ Optional steps are proposed with *no*. Those worth a *yes* (`y`, or the whole wo
 
 | Step | Say yes when |
 |---|---|
-| `power` | you want the watts in the *Power* tile of Monitor: the board of a Raspberry Pi 5, or the processor of an Intel or AMD machine |
+| `power` | you want the watts in the *Power* tile of Monitor, on a machine whose power can be measured ([which ones](campaign/watch.md#machine)) |
 | `wifi-country` | the machine has a Wi-Fi card: the radio then uses the channels and the power of your country, and the access point may go to the 5 GHz band. Restart the machine afterwards |
 | `wifi-ap`, `net-roles` (the word `yes`) | the machine is to be reached in the field through its own Wi-Fi |
 | `gps` | a GPS receiver is plugged in (the default is then *yes*) |
@@ -344,7 +344,7 @@ In the dashboard, logged in as operator, tab **Machine**:
 
 Then tab **Start**: [the night itself](campaign/index.md). No camera yet? A first night with videos played as a camera:
 [Without a camera](campaign/start.md#without-a-camera), or, command by command,
-[step 10 of the Raspberry Pi page](install-rpi5.md#10-a-first-night-with-the-demo-camera), which is the same on any
+[this first night](install-rpi5.md#10-a-first-night-with-the-demo-camera), which is the same on any
 machine.
 
 ## Update
@@ -381,7 +381,7 @@ it shows the same images: Python does what the old module cannot, more slowly.
 | `decoder`: *no C compiler (cc): the step build-tools comes first* | the compilers are not installed | `install.sh --only build-tools,decoder` |
 | `gps` or `mdns` cannot be completed by `--yes` | the package brought a file (`/etc/default/gpsd`, `/etc/avahi/avahi-daemon.conf`) that differs, and `--yes` never replaces a file | run it interactively: `install.sh --only gps` (or `mdns`) |
 | `hostname`: */etc/hosts kept: the name of the machine is not changed* | the question *Replace it?* was answered *no* | `install.sh --only hostname`, and answer `y` |
-| `wifi-ap` or `net-roles`: *NetworkManager is not in charge of … yet* | Ubuntu Server, before the step `network-manager` and its reboot | [On Ubuntu Server](#on-ubuntu-server-raspberry-pi-5) |
+| `wifi-ap` or `net-roles`: *NetworkManager is not in charge of … yet* | Ubuntu Server, before the step `network-manager` and its reboot | [On Ubuntu Server](#on-ubuntu-server) |
 | `wifi-ap` or `net-roles`: *NetworkManager does not let … change the connections of the system from this session* | through SSH, NetworkManager cannot ask for a password | `install.sh --only polkit-net` first, or run the step at the console |
 | `cgps -s` shows no fix | the receiver needs an open sky, a few minutes the first time | wait outside; `chronyc sources` must then show `#* GPS` |
 | the SSH session froze during `wifi-ap` | the Wi-Fi card became the access point | expected: reconnect through the cable, or join the new Wi-Fi network |

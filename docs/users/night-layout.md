@@ -14,7 +14,7 @@ the machine, the camera or people: [before you publish a night](#before-you-publ
 | give a night to others: what it says of you | [Before you publish a night](#before-you-publish-a-night) |
 | open a night of an older layout (no `night.json` in it) | [Moving an older night into layout 3](#moving-an-older-night-into-layout-3) |
 
-The folder is the same whatever machine recorded it, an x86-64 PC or an ARM64 board such as a Raspberry Pi 5: a night
+The folder is the same whatever machine recorded it, x86-64 or ARM: a night
 is copied from one to the other and read there as it is.
 
 !!! note "Layout 3"

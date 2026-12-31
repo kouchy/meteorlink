@@ -38,6 +38,6 @@ Three things hold for every file of a night:
 - **A night is readable while it is recorded, and after a crash.** A segment is valid at each moment: when a program
   crashes, only the frame being written is lost. A **power cut** can cost more: the last frames of the current segment,
   which the system had not yet put on the disk. The segments closed before were forced to the disk.
-- **The files do not depend on the machine.** Campaign runs on x86-64 PCs and on ARM64 boards (it was tried on a
-  Raspberry Pi 5); a night recorded on one is [copied to the other](../night-layout.md#take-a-night-to-another-computer)
+- **The files do not depend on the machine.** Campaign runs on x86-64 and on ARM
+  machines; a night recorded on one is [copied to the other](../night-layout.md#take-a-night-to-another-computer)
   and read there as it is, by MeteorLink or by the Python package alone.

@@ -27,7 +27,7 @@ still readable: its records are walked from the start.
 
 **Conventions.** All integers are **little endian**, unsigned unless said otherwise, fixed width: `u8`, `u16`, `u32`,
 `u64` are unsigned integers of 8, 16, 32 and 64 bits, `i8` a signed one of 8 bits. The bytes are the same whatever
-machine wrote the file: a segment recorded on an ARM64 machine (a Raspberry Pi 5) is read on an x86-64 PC, and the
+machine wrote the file: a segment recorded on an ARM machine is read on an x86-64 PC, and the
 reverse. Offsets are absolute, from the start of the file, on 64 bits. `CRC-32` is the CRC of zlib / PNG / IEEE 802.3
 (polynomial `0xEDB88320` reflected, initial value and final XOR `0xFFFFFFFF`; `crc32("123456789") = 0xCBF43926`).
 

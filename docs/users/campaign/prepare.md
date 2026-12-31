@@ -189,7 +189,7 @@ its **mode**.
 | Mode | The processor | For |
 |---|---|---|
 | **Automatic** | slows down when there is little to do. This is what the system does by itself | a machine on a battery |
-| **Performance** | stays at its highest frequency. The machine heats more and uses more power | a small machine (a Raspberry Pi) whose Viewer or detection is slow |
+| **Performance** | stays at its highest frequency. The machine heats more and uses more power | a small machine whose Viewer or detection is slow |
 | **Performance during nights** | is in Performance from just before a night starts to its end, in Automatic the rest of the time | a machine that stays on between the nights |
 
 - The choice is kept when the machine restarts.
@@ -217,7 +217,7 @@ The detection, the compression and the page stay on the other cores.
 | **Chosen** | you choose the cores; the first one goes to the first camera started |
 
 The choice is for the nights started after it, and the camera driver must know how to use a core (the Basler driver
-does). In a short trial on a Raspberry Pi 5 with a simulated camera, the low priority was enough and a dedicated core brought
+does). In a short trial on a small ARM machine with a simulated camera, the low priority was enough and a dedicated core brought
 nothing more: try it on a short night with your camera before you rely on it. It does not help when the memory or the disk is what slows the machine down. The
 other programs of the machine may still use the core.
 
@@ -228,7 +228,7 @@ and which one brings Internet.
 
 ![Machine, Network: what brings Internet, how this page is reached, then one line per interface with its role, its address and its link](../../assets/screens/campaign-network.webp){ width="100%" }
 
-In the picture (a Raspberry Pi 5), the Ethernet port joins a network and brings Internet, and the Wi-Fi is the access
+In the picture, the Ethernet port joins a network and brings Internet, and the Wi-Fi is the access
 point. The line marked *you* is the one your page comes through: a change there may cut you off for a moment.
 
 | In the section | What it does |
@@ -267,12 +267,12 @@ you. Run the step again to choose a way back in once the change is made.
 ### 2.4 GHz or 5 GHz
 
 The access point is on the **2.4 GHz** band by default: it reaches further and every device knows it. **5 GHz** is
-faster and less crowded, over a shorter distance (on a Raspberry Pi 5: a link of up to 433 Mbit/s at 80 MHz, against
+faster and less crowded, over a shorter distance (measured on one machine: a link of up to 433 Mbit/s at 80 MHz, against
 72 Mbit/s on 2.4 GHz at 20 MHz). A faster link helps the [live view](watch.md#see-the-sky-live).
 
 1. Set the country of the radio first, so that it uses the channels and the power your country allows; some cards
-   refuse 5 GHz without it: `install/install.sh --optional --only wifi-country`. Then restart the machine: a Raspberry
-   Pi lists the channels of the new country only after a restart.
+   refuse 5 GHz without it: `install/install.sh --optional --only wifi-country`. Then restart the machine: some
+   cards list the channels of the new country only after a restart.
 2. On the line of the Wi-Fi, click **Change…** (a lock instead? [The way back in](#change-the-way-back-in)), then choose
    the band and a channel. Every 5 GHz channel is listed. Those the card does not allow in the
    country of its radio, and those shared with the radars (52 to 144), are marked: the page warns you and asks you to

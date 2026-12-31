@@ -27,8 +27,8 @@ given; a ground truth `Store` writes its file, its history (`.history.jsonl`) an
 
     In a new terminal, type the `export` line (from the same folder) and the line that ends with `activate` again.
 
-    Python 3.11 or newer, on any machine: the package is plain Python, the same on x86-64 and on ARM64 (a Raspberry
-    Pi 5). numpy is optional for reading (without it, `pixels()` gives an `array.array`); the `.binz` and `.logz`
+    Python 3.11 or newer, on any machine: the package is plain Python, the same on x86-64 and on
+    ARM. numpy is optional for reading (without it, `pixels()` gives an `array.array`); the `.binz` and `.logz`
     files compressed with zstd need `compression.zstd` (Python 3.14 or newer) or the `zstandard` package. The videos
     need `ffmpeg` and `ffprobe` on the `PATH`.
 

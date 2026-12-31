@@ -5,9 +5,8 @@ labels: for whoever changes it, or looks for the cause of a problem. How to use 
 [user guide](../users/campaign/index.md); the modules are in [meteorlink.campaign](modules/campaign.md), the routes in
 [the HTTP API](api.md).
 
-Campaign is Python with the standard library, and runs the same on x86-64 and on ARM64. It is used on an Intel mini
-PC with Basler cameras, and was tried on a Raspberry Pi 5 (8 GB, Ubuntu Server 26.04), a small and cheap machine to
-try it on.
+Campaign is Python with the standard library, and runs the same on x86-64 and on 64-bit ARM
+([what was tested](../users/install.md#which-machine)).
 
 ## The service and the options of `campaign.py serve`
 
@@ -495,7 +494,7 @@ connected) is under **Details**, on the line of the Wi-Fi.
   included. *(this machine)*, the first line: the time zone of the machine. It is kept in
   `campaign.toml` (`site_time_zone`); the clock and the time zone of the system are not changed.
 - **External disks.** The disks plugged in (USB, Thunderbolt...: removable or hot-plugged; never an internal one, nor
-  the one the system runs on, such as the SD card of a Raspberry Pi),
+  the one the system runs on, such as the memory card of a small board),
   and the known ones that are not. **Mount** / **Unmount** (before unplugging; refused while the night records on
   it); *automatic*: mounted at start and whenever it is plugged in. A disk unmounted from the page is not mounted
   again until it is unplugged. A disk is known by the UUID of its file system, not by its label; **Forget** takes a
@@ -580,7 +579,7 @@ when other cameras record or are previewed (the preview and the measure may slow
 driver's, kept from one night to the next. The segment length is the time of one raw file (120 s; 10 to 3600). Below
 the free space to keep (20 GB) the driver stops writing segments, FMDT goes on. The RAM frame pool holds the frames
 while the disk is slow for a moment (Basler: 4096 MB, about 50 s at 311 GB/h); the note says how many seconds it holds
-and how much of the memory of the machine it takes: on a small machine (a Raspberry Pi) take less. Start refuses a
+and how much of the memory of the machine it takes: on a machine with little memory take less. Start refuses a
 pool above 80 % of the memory or that leaves less than 1.5 GB to the rest, the driver's included.
 
 **A camera on USB 2** (a Basler camera on a USB 2 port, or a USB 3 camera that came back at USB 2 speed after a bad
@@ -687,9 +686,9 @@ first question answered yes gives it.
 ### FMDT writes no clip of the meteors
 
 FMDT can write a short video of each meteor (`--vid-ext-path`): it pipes the frames to `ffmpeg` and waits for the
-encoding, 2 to 5 s on a Raspberry Pi 5 for 35 frames of 3 Mpixels. During that time it reads no frame, and the driver
+encoding, 2 to 5 s on the ARM test machine for 35 frames of 3 Mpixels. During that time it reads no frame, and the driver
 drops what waits beyond `--fmdt-backlog`. Encoding aside (a relay that took the frames in memory) removed the wait but
-not the load: measured on a Raspberry Pi 5 with a sky full of meteors, the encoder took 64 % of a core, FMDT missed
+not the load: measured on the ARM test machine with a sky full of meteors, the encoder took 64 % of a core, FMDT missed
 frames, and a frame FMDT did not look at is a frame nothing is known about.
 
 The night runner therefore **never asks FMDT for clips**, whatever the preset says (`clips` and `ext_margin` of a

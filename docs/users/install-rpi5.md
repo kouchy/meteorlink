@@ -9,8 +9,9 @@ as a camera): no real camera is needed to get there. Every step says what to typ
 check that it worked. Nothing here asks you to know Linux; if you do, the shorter page
 [Install the field machine](install-campaign.md) says the same for any machine.
 
-MeteorLink Campaign is the same program on a PC (x86-64) and on an ARM64 board. The Raspberry Pi 5 is the small, cheap
-machine we use to show it.
+The Raspberry Pi 5 is one example of a small ARM machine that is enough for MeteorLink Campaign: two USB 3 ports for the
+disk and the camera, a Wi-Fi that can be an access point, Gigabit Ethernet, and four cores that detect and compress
+at the rate of the demo camera. Another machine, of any kind: [which machine](install.md#which-machine).
 
 !!! info "What was tried, and what was not"
     **Tried**: a Raspberry Pi 5 with 8 GB of memory, Ubuntu Server 26.04 LTS (64-bit), Campaign installed with

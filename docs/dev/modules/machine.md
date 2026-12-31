@@ -18,8 +18,8 @@ This package serves the **Machine tab** of Campaign and the sounds of the dashbo
 change without `sudo`, reads the rest, and shows as a command what needs root. It never touches the acquisition nor
 [FMDT](https://github.com/alsoc/fmdt).
 
-It is the same code on x86-64 and on ARM64: it reads what Linux says of the machine (`/sys`, `/proc`, `nmcli`,
-`wpctl`, `chronyc`). It runs on an Intel mini PC and on a Raspberry Pi 5. The two places that depend on the machine
+It is the same code on x86-64 and on ARM: it reads what Linux says of the machine (`/sys`, `/proc`, `nmcli`,
+`wpctl`, `chronyc`). The two places that depend on the machine
 say so: the number of one system call, per architecture (`cores.IOPRIO_SET`), and the reader of the power, per kind
 of machine (`system/meteorlink-power`).
 
@@ -369,7 +369,7 @@ Why a program and a rule, and not `sudo`: the page never holds a password, and t
 arguments are two words. The time source is built the same way (`system/meteorlink-timesource`, step
 `timesource`).
 
-Tried on a Raspberry Pi 5; the Intel and AMD cases are tested on simulated files only (`dev/test_cpu.py`).
+Tried on the ARM test machine; the Intel and AMD cases are tested on simulated files only (`dev/test_cpu.py`).
 
 #### Performance during nights
 
@@ -403,14 +403,13 @@ routes of `web.py` that decode (`GATE.run(fn, ...)`). Follow the picture from th
 
 - **Low priority**: the work is done by a thread that has nice 10 and the idle class of the disk
   (`lower_thread()`); the `ffmpeg` it starts inherits both.
-- **A few at a time**: one such thread per four processors (one on a Raspberry Pi 5, which has four), started when
+- **A few at a time**: one such thread per four processors (one on a machine that has four), started when
   first needed and ended after 60 s with nothing to do (`IDLE_S`). Work that no thread took within 15 s (`WAIT_S`)
   is forgotten and its request gets a 503.
 - **Why another thread**: a priority of a thread can be lowered but not raised back, and a connection serves
   several requests with one thread (HTTP/1.1), the next of which may be the status of the page. Lowering the thread
   of the request therefore meant closing its connection: one new connection for each image of the live view during
-  a night. Handed over, the work is the only thing that is slow, and the connection is kept (400 images on a
-  Raspberry Pi 5: 400 connections before, 1 now; 17 to 15.5 ms per image on the machine itself, and the 7 ms of a
+  a night. Handed over, the work is the only thing that is slow, and the connection is kept (400 images on the ARM test machine: 400 connections before, 1 now; 17 to 15.5 ms per image on the machine itself, and the 7 ms of a
   handshake over Wi-Fi no longer paid for each image). Should the thread of a request be lowered all the same,
   `Handler.end_headers` still closes its connection (`cores.lowered()`).
 - **What is handed over** is a function and its arguments, never the request: the answer is written by the thread
@@ -428,8 +427,8 @@ A new route that decodes goes through `GATE.run()`.
 
 #### A core per camera
 
-Off by default (**Machine → Processor → Cores of the cameras**). The picture shows a processor of four cores, such
-as a Raspberry Pi 5: the last core is given to the camera, and the four steps below it say how.
+Off by default (**Machine → Processor → Cores of the cameras**). The picture shows a processor of four
+cores: the last core is given to the camera, and the four steps below it say how.
 
 ![On four cores, core 0 is not given in automatic mode, cores 1 and 2 are shared by FMDT, Campaign and the rest, and core 3 holds only the thread of the driver that takes the frames; the runner claims the core, tells the driver, the driver moves its thread, and everything else is kept off every 5 seconds](../../assets/diagrams/dev-machine-cores.svg){ width="100%" }
 
@@ -448,7 +447,7 @@ as a Raspberry Pi 5: the last core is given to the camera, and the four steps be
 
 #### What was measured
 
-Measured on a Raspberry Pi 5 on 2026-12-23, with the camera emulator of pylon (2048 x 1536, Mono8, 25 frames/s, 17 s
+Measured on the ARM test machine on 2026-12-23, with the camera emulator of pylon (2048 x 1536, Mono8, 25 frames/s, 17 s
 per case) and 8 clients that read the images of a night. No frame was lost in any case.
 
 | Case | Longest gap | Gaps over 45 ms |

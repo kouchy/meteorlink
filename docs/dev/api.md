@@ -5,7 +5,7 @@ The page of MeteorLink Campaign talks to `campaign.py serve` in JSON over HTTP. 
 
 The API is the one the page uses: it has no version number and may change with the page. The code is the
 reference: the table `Handler.GET` and the table `routes` of `do_POST` in `meteorlink/web.py`, and the three routes
-of `roles.AUTH_POST`. It is the same on every machine Campaign runs on, x86-64 or ARM64 (a Raspberry Pi 5).
+of `roles.AUTH_POST`. It is the same on every machine Campaign runs on, x86-64 or ARM.
 
 ## Try it
 

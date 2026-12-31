@@ -1,6 +1,6 @@
 # Installing MeteorLink and the observing chain
 
-This folder sets up, on **Ubuntu 26.04**, what was configured by hand on the first machine: MeteorLink itself, and for
+This folder sets up, on **Ubuntu 26.04** (Desktop or Server, x86-64 or 64-bit ARM), what was configured by hand on the first machine: MeteorLink itself, and for
 the machine with the camera(s) the camera drivers, FMDT, the GPS clock, the Wi-Fi access point, the remote desktop
 and the settings that keep a night alive.
 
@@ -77,7 +77,7 @@ servers; `dev/test_bare.py` runs Campaign, and a night, on a machine that has Py
 | `chrony-gps` | opt / -, root | **Dangerous.** `/etc/chrony/conf.d/gps.conf` (GPS through gpsd's shared memory) and `noselect` on the NTP pools: the clock follows the GPS only, as it must in the field, where there is no Internet. The offset of the receiver is `0.0` until it is measured ([how](https://kouchy.github.io/meteorlink/users/install-campaign/#measure-the-offset-of-the-gps)). |
 | `timesource` | rec / -, root | The time source (GPS, NTP servers, or none: the clock is then set by hand) chosen from the Machine tab: a program owned by root that this user alone may run, and nothing else. Installing it changes no time source ([detail](#four-steps-in-detail)). |
 | `cpu` | rec / -, root | `/usr/local/sbin/meteorlink-cpu` (from `system/`, owned by root), `/etc/polkit-1/rules.d/50-meteorlink-cpu.rules` (this user, and nobody else, may run it through `pkexec`) and `meteorlink-cpu.service`, which sets the choice again at boot. It is how the Machine tab chooses the mode of the processor and its highest frequency. Installing it changes nothing. |
-| `power` | opt / -, root | `/usr/local/sbin/meteorlink-power` (from `system/`, owned by root) and `meteorlink-power.service`: measures the power of a Raspberry Pi 5 (its board) or of an Intel or AMD processor (RAPL) every 5 s, or as often as an open page asks (0.5 s at least), for the tile *Power* of Monitor. Linux keeps these measures for root. It changes nothing; the group of the user may only tell it how often to measure. |
+| `power` | opt / -, root | `/usr/local/sbin/meteorlink-power` (from `system/`, owned by root) and `meteorlink-power.service`: measures the power of an Intel or AMD processor (RAPL) or of a Raspberry Pi 5 (its board) every 5 s, or as often as an open page asks (0.5 s at least), for the tile *Power* of Monitor. Linux keeps these measures for root. It changes nothing; the group of the user may only tell it how often to measure. |
 | `linger` | req / req | `loginctl enable-linger`: the user's services start at boot and survive the end of every session (else a night can die when the last session closes). |
 | `service` | req / req | The service of the profile, a systemd user unit from `system/` with `ExecStart` following where this copy is. Campaign: `meteorlink-campaign.service` (`campaign.py serve`), enabled and started. Catalog: `meteorlink-catalog.service` (`catalog.py serve` on the catalog folder asked for, `~/catalog` by default), enabled and started; without a `catalog.toml` yet, it shows the page of the first installation. |
 | `polkit-disks` | rec / opt, root | `/etc/polkit-1/rules.d/50-meteor-disks.rules`: lets this user mount any external disk (never an internal one) without a desktop session: at boot, from SSH, from the Machine tab. |
@@ -135,7 +135,7 @@ band for the access point when the card allows it.
 - It installs the package `wireless-regdb`; `iw` comes with `more-packages`.
 - The country proposed is the one of the radio now, else the one of the time zone of the machine; the step is left out
   with `--yes` when there is none.
-- Restart the machine afterwards: some radios (that of the Raspberry Pi) list the channels of the new country only then.
+- Restart the machine afterwards: some radios list the channels of the new country only then.
 - A card that takes its rules from the networks around (Intel) does not follow it.
 
 **`net-roles`** asks for the role of each interface, then for the way back in.
@@ -271,8 +271,8 @@ is kept too, unless `--purge-data` is given: then each item is offered separatel
 commands (`apt-get`, `systemctl`, `nmcli`, `git`, `sudo`...): `--check` and `--dry-run` on an empty system leave it
 byte-identical; `--yes` for each profile; a second run changes nothing; a file edited by hand is kept; the secrets
 appear nowhere; `uninstall.sh` removes the manifest entries and keeps the data and what was there before.
-This tests the logic of the scripts, **not** the real commands. Those of the profile `campaign` have run on a Raspberry
-Pi 5 with Ubuntu Server 26.04. The steps that need a graphical interface (`rdp`, `rfkill-udev`, `audio-greeter`,
+This tests the logic of the scripts, **not** the real commands. Those of the profile `campaign` have run on an ARM
+machine with Ubuntu Server 26.04. The steps that need a graphical interface (`rdp`, `rfkill-udev`, `audio-greeter`,
 `indexer-off`) could not be tried there: they come from the notes taken when the first machine was configured by hand.
 Start with `install.sh --check`, then `--dry-run`.
 The scripts need bash only (they also run with the bash 3.2 of macOS, which is how the tests run).
