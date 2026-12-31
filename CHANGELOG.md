@@ -8,6 +8,10 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **Logs: the journals and the logs are laid out, a line per entry**: the time, the program in its colour, the
+  message with its paths, values and numbers marked; warnings in yellow, errors in red. **Find** and **problems only**
+  leave out the rest, a line repeated is counted, the trace of an error of Python folds into one entry. **raw text**
+  gives the log as it is written.
 - **Start: Meteors only is greyed out on a machine without FMDT**, and the form says why: without the detection nothing
   tells which images hold a meteor.
 - **Monitor, tile Power: the NVIDIA Jetson too** (Xavier, Orin, Thor), by the power monitors of the module and of its

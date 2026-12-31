@@ -89,6 +89,11 @@
   pre { white-space: pre-wrap; overflow-wrap: anywhere; }
   /* a log is read line by line: its lines are not folded, the box scrolls sideways */
   #logOut { white-space: pre; overflow-wrap: normal; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  /* ... unless it is laid out: the time and the program on one line, the message under them */
+  .lgrow { flex-wrap: wrap; gap: 0 var(--sp-3); padding-block: var(--sp-1); }
+  .lgrow .lgp { width: auto; }
+  .lgrow .lgp:empty { display: none; }
+  .lgrow .lgmsg { flex-basis: 100%; }
   .two { grid-template-columns: 1fr; }
   td, th { padding: var(--sp-1) var(--sp-2); }
 

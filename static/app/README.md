@@ -70,6 +70,7 @@ without the campaign (this is what MeteorLink Catalog does: `../catalog/viewer.j
 | `header.js` | full screen, clock |
 | `start/form.js`, `tabs.js`, `drivers.js`, `presets.js`, `kind.js`, `options.js`, `camera.js`, `codec.js` | Start tab; `tabs.js`: a tab per camera; `drivers.js`: the cameras and the settings their drivers declare; `camera.js`: black level and compression measured on the camera; `codec.js`: raw files or 8-bit videos, and the speed of the encoder measured |
 | `logs.js` | Logs tab |
+| `logfmt.js` | the text of a log laid out: entries, levels, what stands out (no page: `dev/test_logfmt.mjs`) |
 | `clip.js` | meteor clip player |
 | `proposal.js` | labels proposed by somebody else, compared with the ground truth |
 | `video.js` | the button that makes a video of an extract |

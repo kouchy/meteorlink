@@ -44,7 +44,7 @@ def say(line):
 def suites():
     """(short, long): the names of the suites of dev/, sorted. A name of LONG that is no file is an error."""
     names = sorted(os.path.basename(p) for p in glob.glob(os.path.join(HERE, "test_*.py")))
-    extra = [n for n in ("test_install.sh", "test_layer.mjs") if os.path.exists(os.path.join(HERE, n))]
+    extra = [n for n in ("test_install.sh", "test_layer.mjs", "test_logfmt.mjs") if os.path.exists(os.path.join(HERE, n))]
     gone = [n for n in LONG if n not in names + extra]
     if gone:
         sys.exit("dev/run_tests.py: LONG names what is not in dev/: %s" % ", ".join(gone))

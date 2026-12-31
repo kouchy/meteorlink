@@ -111,6 +111,7 @@ needs beyond Python; an empty one means nothing.
 | `dev/test_manage.py` | the first installation of a Catalog from the web, the datasets added, removed and put back | |
 | `dev/test_runner.py` | the runner of requests with a fake FMDT (`dev/fake_fmdt.py`) | |
 | `node dev/test_layer.mjs` | the visitor's own labels in the Catalog (IndexedDB in memory) | Node.js |
+| `node dev/test_logfmt.mjs` | the logs laid out in the Logs tab: journals, logs of the runner, traces of Python, levels, hostile lines | Node.js |
 
 ### The installation (`install`)
 
@@ -131,19 +132,19 @@ $PY dev/run_tests.py --list     # what each set holds
 
 | Set | What | How long | When |
 |---|---|---|---|
-| short | `check_names.py`, `check_page.py`, pyflakes, every `dev/test_*.py` that is not long, `dev/test_layer.mjs` | about 2 min 30 | at each change |
+| short | `check_names.py`, `check_page.py`, pyflakes, every `dev/test_*.py` that is not long, `dev/test_layer.mjs`, `dev/test_logfmt.mjs` | about 2 min 30 | at each change |
 | long | `test_nightrun.py` (13 min), `test_keeper_night.py` (1 min), `test_drivers.py`, `test_schedule.py`, `test_twilight.py`, `test_soak.py` (1 min 30), `test_install.sh` | about 18 min | before a push, and when the night runner, the drivers, the schedule or the installer are changed |
 
 The long suites are named in one place, `LONG` in `dev/run_tests.py`: a new suite is in the short set unless it
 is added there (more than half a minute: add it). `--python` may be given several times, to run the suites under
 several Pythons at once (`--python ~/v311/bin/python --python ~/v314/bin/python`); `check_names.py` and pyflakes
-run under each, `check_page.py`, `test_install.sh` and `test_layer.mjs` once. pyflakes, bash and Node.js are used when they are installed,
+run under each, `check_page.py`, `test_install.sh`, `test_layer.mjs` and `test_logfmt.mjs` once. pyflakes, bash and Node.js are used when they are installed,
 and said *NOT RUN* at the end when they are not. The end of what a failed suite printed is shown, the exit status
 is then 1, and what each suite printed is kept in a folder named on the last line (`--keep`: also when everything
 passed). Ctrl-C stops the run.
 
 On GitHub, `.github/workflows/tests.yml` runs the two static checks and pyflakes (no warning is allowed), every
-`dev/test_*.py`, `dev/test_install.sh` and `dev/test_layer.mjs` on each push and pull request, except when only the
+`dev/test_*.py`, `dev/test_install.sh`, `dev/test_layer.mjs` and `dev/test_logfmt.mjs` on each push and pull request, except when only the
 documentation changed (`docs/`, `*.md`, `zensical.toml`, `requirements-docs.txt`): on Ubuntu, with ffmpeg,
 Node.js and the zstd library (for the C module), on Python 3.11 (the oldest the code is written for) and 3.14 (the
 one of the field machine): the short set and the long suites, always. Run the short set at each change, and

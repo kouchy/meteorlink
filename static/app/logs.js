@@ -3,21 +3,24 @@ import {every} from './base/refresh.js';
 import {pvOf} from './availability.js';
 import {MON} from './monitor/status.js';
 import {schedules} from './schedule.js';
+import {logHtml, parseLog} from './logfmt.js';
 
 // ---------------- logs ----------------
 export async function loadLog() {
+  const asked = LOG.asked = (LOG.asked || 0) + 1;
   let which = $('#logWhich').value, unit = LOG.unit;
   const run = $('#logRun').selectedIndex > 0 ? $('#logRun').value : '';   // first entry = always the newest run
   if (which === 'schedule') {   // the scheduler of the nights of the camera of Monitor: the journal of its service
     const v = MON.rid ? schedules().find(x => x.runner === MON.rid) : schedules()[0];
-    if (!v) { $('#logPath').textContent = 'the camera shown in Monitor has no schedule (Start, Multiple nights)'; $('#logOut').textContent = '—'; $('#logState').textContent = ''; $('#logRunL').style.display = 'none'; return; }
+    if (!v) { $('#logPath').textContent = 'the camera shown in Monitor has no schedule (Start, Multiple nights)'; LOG.lines = []; drawLog(''); $('#logState').textContent = ''; $('#logRunL').style.display = 'none'; return; }
     if (v.systemd) { which = 'unit'; unit = v.unit; }
     LOG.rid = v.runner;
   }
-  if (which === 'unit' && !unit) { $('#logPath').textContent = 'click a service of the table above'; $('#logOut').textContent = '—'; $('#logState').textContent = ''; $('#logRunL').style.display = 'none'; return; }
+  if (which === 'unit' && !unit) { $('#logPath').textContent = 'click a service of the table above'; LOG.lines = []; drawLog(''); $('#logState').textContent = ''; $('#logRunL').style.display = 'none'; return; }
   const r = await api(`/api/log?which=${which}&n=${$('#logN').value}&run=${encodeURIComponent(run)}` + (which === 'unit' ? `&unit=${encodeURIComponent(unit)}` : '') +
     (which === 'schedule' ? `&runner=${encodeURIComponent(LOG.rid || '')}` : MON.rid && which !== 'preview' ? `&runner=${encodeURIComponent(MON.rid)}` : '') +   // the camera shown in Monitor
     (which === 'preview' && pvOf($('#c_cam').value) ? `&camera=${encodeURIComponent($('#c_cam').value)}` : ''));   // that of the Viewer
+  if (asked !== LOG.asked || r.offline) return;   // (another log was chosen since; no answer: what is shown stays)
   $('#logRunL').style.display = which.startsWith('fmdt') ? '' : 'none';
   if (which.startsWith('fmdt')) {   // FMDT runs of the night, newest selected by default
     const keep = r.run || run;
@@ -25,13 +28,34 @@ export async function loadLog() {
   }
   $('#logPath').textContent = (r.path || '') + (r.error ? (r.path ? ' · ' : '') + r.error : '') || '(no file)';
   $('#logState').innerHTML = which === 'unit' ? `<b class="mono">${esc(unit)}</b>` + (r.active ? ` · ${esc(r.active)}` : '') : !which.startsWith('fmdt') || r.error ? '' : (r.running ? '<span class="lvl ok">● FMDT is running</span>' : 'this FMDT run is over') + (r.stdout_pending && which === 'fmdt' ? ' · no stdout yet' : '');
-  const pre = $('#logOut'); const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
-  pre.textContent = (r.lines || []).join('\n') || '—';
-  if (atBottom) pre.scrollTop = pre.scrollHeight;
+  LOG.lines = r.lines || [];
+  drawLog(`${which}|${unit}|${r.run || run}|${LOG.rid}|${MON.rid}`);
 }
-  
+// The log laid out (logfmt.js): a line per entry, with its time, its program and its message; or its text as it is, for a
+// text of another form (the console of FMDT) and for who wants it so (Raw text). key: which log this is
+function drawLog(key) {
+  const pre = $('#logOut'), list = $('#logList'), other = key != null && key !== LOG.key;
+  if (key != null) LOG.key = key;
+  if (other) LOG.prog = '';
+  const E = parseLog(LOG.lines), nice = !!E && !$('#logRaw').checked;
+  $('#logRawL').hidden = !E; $('#logFindL').hidden = $('#logBadL').hidden = !nice;
+  const sig = JSON.stringify([nice, LOG.lines, $('#logFind').value, $('#logBad').checked, LOG.prog]);
+  if (sig === LOG.sig && !other) return;   // the same: a text being selected, an entry open stay as they are
+  const box = nice ? list : pre, was = box.hidden ? null : box.scrollTop + box.clientHeight >= box.scrollHeight - 20;
+  const sel = getSelection();
+  if (!other && nice && key != null && sel && !sel.isCollapsed && list.contains(sel.anchorNode)) return;   // (drawn once the selection is let go)
+  LOG.sig = sig;
+  pre.hidden = nice; list.hidden = !nice;
+  if (nice) {
+    const got = logHtml(E, {text: $('#logFind').value, bad: $('#logBad').checked, prog: LOG.prog, open: LOG.open});
+    list.innerHTML = got.html || `<p class="note">${E.length ? 'No line is like what is asked' : '—'}</p>`;
+    $('#logBadN').textContent = got.bad ? `(${got.bad})` : '';
+  } else pre.textContent = LOG.lines.join('\n') || '—';
+  if (other || was !== false) box.scrollTop = box.scrollHeight;
+}
+
 let LOG_BUSY = false;
-const LOG = {unit: '', rid: ''};   // the service whose journal is shown (Log: journal of a systemd service)
+const LOG = {unit: '', rid: '', key: null, sig: '', lines: [], open: new Set(), prog: ''};   // unit: the service whose journal is shown (Log: journal of a systemd service); open: the entries whose lines are shown
 const live = () => $('#logAuto').checked && $('#tab-logs').classList.contains('active');
 const fmdtShown = () => $('#logWhich').value.startsWith('fmdt');
 
@@ -112,7 +136,7 @@ export async function loadUnits() {
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
 export function init() {
-  $('#logBtn').onclick = () => { loadLog(); loadUnits(); };
+  $('#logBtn').onclick = () => { getSelection().removeAllRanges(); loadLog(); loadUnits(); };   // (a text being selected holds the drawing back)
   const ub = $('#logUnitsBox');   // the table of the services, above the log: folded or not as it was left
   ub.open = localStorage.getItem('logUnitsOpen') !== '0';
   ub.addEventListener('toggle', () => localStorage.setItem('logUnitsOpen', ub.open ? '1' : '0'));
@@ -156,6 +180,14 @@ export function init() {
     drawUnits();
   });
   $('#logWhich').onchange = loadLog;
+  $('#logRaw').checked = localStorage.getItem('logRaw') === '1';
+  $('#logRaw').onchange = e => { localStorage.setItem('logRaw', e.target.checked ? '1' : '0'); drawLog(); };
+  $('#logFind').oninput = $('#logBad').onchange = () => drawLog();
+  $('#logList').addEventListener('click', e => {   // the name of a program: its lines alone; again: all of them
+    const b = e.target.closest('[data-prog]'); if (!b) return;
+    LOG.prog = LOG.prog === b.dataset.prog ? '' : b.dataset.prog; drawLog();
+  });
+  $('#logList').addEventListener('toggle', e => { const k = e.target.dataset && e.target.dataset.key; if (k != null) e.target.open ? LOG.open.add(k) : LOG.open.delete(k); }, true);
   $('#logUnits').addEventListener('click', e => {   // a service of the table: its journal
     const f = e.target.closest('[data-fold]');
     if (f) {   // the triangle of a night: its programs, and not its journal

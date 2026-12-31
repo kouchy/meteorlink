@@ -1738,7 +1738,7 @@ def tracks_table(tracks, n):
 def units_view(w, now):
     u = lambda unit, what, active, sub, since, user=True, enabled="enabled": {
         "unit": unit, "user": user, "what": what, "active": active, "sub": sub, "result": "success", "enabled": enabled,
-        "restarts": 0, "level": "ok" if active == "active" else "", "since": now - since}
+        "restarts": 0, "level": "ok" if active == "active" else "", "since": now - since, "journal": unit != "NetworkManager.service"}
     on = bool(w.run)
     night = u("meteorlink-night@demo.service", "night of the demo camera", *(("active", "running", 8000) if on else ("inactive", "dead", 30000)))
     if on:   # a night that runs says its programs
@@ -1751,11 +1751,36 @@ def units_view(w, now):
         u("NetworkManager.service", "network", "active", "running", 90000, False)]}
 
 
+def journal_lines(now):
+    """The journal of a systemd service, as journalctl -o short-iso prints it."""
+    said = [(90000, "systemd[1389]", "Started meteorlink-campaign.service - MeteorLink Campaign, the dashboard of the night (http://0.0.0.0:8765/)."),
+            (89990, "python3[1913682]", "MeteorLink Campaign: http://0.0.0.0:8765/ (state in /home/observer/.local/state/meteorlink)"),
+            (4000, None, "-- Boot 8319700eabf6464fb28a27960c646464 --"),
+            (3990, "systemd[1389]", "Started meteorlink-campaign.service - MeteorLink Campaign, the dashboard of the night (http://0.0.0.0:8765/)."),
+            (3989, "python3[45411]", "[%s] (II) sounds: played by the audio output of the machine, volume=60 %%"),
+            (3500, "python3[45411]", "[%s] (WW) disk ExtremePro: 95.2 GB free, 3 h left at 31 GB/h"),
+            (3400, "chronyd[948]", "Selected source 192.0.2.10 (1.ntp.example.org)"), (3300, "chronyd[948]", "System clock wrong by 1.925686 seconds")]
+    said += [(3000 - k, "gpsd[1083]", "gpsd:ERROR: SER: stat(/dev/serial/by-id/usb-GPS) failed: No such file or directory(2)") for k in range(3)]
+    said += [(2000, "python3[45411]", x) for x in (
+        "-" * 40, "Exception occurred during processing of request from ('192.0.2.77', 51812)", "Traceback (most recent call last):",
+        '  File "/usr/lib/python3.14/socketserver.py", line 697, in process_request_thread', "    self.finish_request(request, client_address)",
+        "    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^", "ConnectionResetError: [Errno 104] Connection reset by peer", "-" * 40)]
+    said += [(600, "python3[45411]", "[%s] (II) night runner east: started, pid=48211, plan 'plan.json' read in 0.4 s"),
+             (60, "python3[45411]", "[%s] (EE) camera driver: ended with exit code 3, started again in 30 s")]
+    out = []
+    for ago, who, text in said:
+        t = iso(now - ago)
+        out.append(text if who is None else "%s meteorlink %s: %s" % (t.replace("Z", "+00:00"), who, text.replace("%s", t).replace("%%", "%")))
+    return out
+
+
 def log_view(w, now, which, n_lines, run_name=""):
     res = {"path": None, "lines": [], "runs": []}
     n, run = w.last if w.last else (None, None)
     out = n.folder if n else None
-    if which == "acq" and out:
+    if which in ("unit", "schedule"):   # the journal of a service, whatever it is: what one looks like, a trace included
+        res.update(path="journalctl --user -u meteorlink-campaign.service", active="active", unit="meteorlink-campaign.service", lines=journal_lines(now)[-n_lines:])
+    elif which == "acq" and out:
         a = Acq(n, run, now, w.psince if w.run is run else None, w.fmdt_paused if w.run is run else None)
         res["path"] = out + "/acquisition/acquisition.log"
         lines = ["[%s] %s" % (iso(t), m) for t, m in a.messages() if t <= now and not m.startswith("(II) stopping")]

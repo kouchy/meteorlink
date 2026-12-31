@@ -572,10 +572,14 @@
     <label>Lines<input id="logN" type="number" value="2000" size="5"></label>
     <button class="btn" id="logBtn">Refresh</button>
     <label class="cb" title="The FMDT views are refreshed every second, the others at the period chosen in ⚙ > Refresh"><input type="checkbox" id="logAuto" checked> live</label>
+    <label id="logFindL" hidden title="Only the entries that hold all these words, in their message, their program or their lines">Find<input id="logFind" type="search" placeholder="word, program" size="14"></label>
+    <label class="cb" id="logBadL" hidden title="Only the warnings and the errors: what the programs say so of, and the lines with a word that tells it (failed, error, timeout…)"><input type="checkbox" id="logBad"> problems only <span class="note" id="logBadN"></span></label>
+    <label class="cb" id="logRawL" hidden title="The text of the log as it is written, for a copy or a report"><input type="checkbox" id="logRaw"> raw text</label>
     <span class="note onfield" id="logState"></span>
   </div>
   <p class="note mono" id="logPath"></p>
   <pre id="logOut">—</pre>
+  <div id="logList" tabindex="0" role="region" aria-label="The log" hidden></div>
 </section>
 
 <!-- ============================== REPLAY ============================== -->

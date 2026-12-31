@@ -103,7 +103,30 @@ table.chk .dt .vl { color: var(--text-strong); font-weight: 500; overflow-wrap: 
 
 /* Logs: the controls are one toolbar, the log takes the rest of the window */
 #tab-logs > .row { align-items: flex-end; margin-bottom: var(--sp-2); }
-#logOut { max-height: none; height: calc(100vh - 22.5rem); min-height: 16rem; }
+#logOut, #logList { max-height: none; height: calc(100vh - 22.5rem); min-height: 16rem; }
+/* ... laid out (app/logfmt.js): the time, the program, the message; the days and the restarts between them */
+#logList { overflow: auto; background: var(--page); border: 1px solid var(--border); border-radius: var(--r-md); padding: 0 0 var(--sp-2); font-size: var(--fs-sm); line-height: 1.5; font-variant-numeric: tabular-nums; }
+:root[data-theme="indoor"] #logList { background: #00000059; }
+#logList > .note { padding: var(--sp-3); }
+.lgsep { position: sticky; top: 0; z-index: 1; padding: var(--sp-1) var(--sp-3); background: var(--page); backdrop-filter: blur(12px); border-bottom: 1px solid var(--border); color: var(--text-strong); font-weight: 600; }
+.lgsep span { color: var(--text-muted); font-weight: 400; }
+.lgsep.boot { position: static; background: none; border: 0; color: var(--warn); font-weight: 400; text-align: center; }
+.lgrow { display: flex; gap: var(--sp-3); padding: 1px var(--sp-3) 1px calc(var(--sp-3) - 3px); border-left: 3px solid transparent; }
+.lgrow:hover { background: var(--surface-2); }
+.lgrow.warn { border-left-color: var(--warn); background: var(--warn-bg); }
+.lgrow.error { border-left-color: var(--err); background: var(--err-bg); }
+.lgt { flex: none; color: var(--text-muted); font-family: var(--mono); }
+.lgp { flex: none; width: 8.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lgp button { all: unset; cursor: pointer; font-family: var(--mono); color: var(--c, var(--text-muted)); }
+.lgp button:hover, .lgp button:focus-visible { text-decoration: underline; }
+.lgp .p0 { --c: var(--accent-strong); } .lgp .p1 { --c: var(--c-satellite); } .lgp .p2 { --c: var(--c-plane); }
+.lgp .p3 { --c: var(--c-other); } .lgp .p4 { --c: var(--c-noise); } .lgp .p5 { --c: var(--c-expected); }   /* (not the green, the yellow nor the red: those tell a level) */
+.lgmsg { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; color: var(--text); }
+.lgrow.error .lgmsg { color: var(--text-strong); }
+.lgn { padding: 0 var(--sp-1); border-radius: var(--r-sm); background: var(--surface-3); color: var(--text-muted); }
+.lgmsg details summary { cursor: pointer; color: var(--text-muted); }
+.lgmsg details pre { max-height: 20rem; margin: var(--sp-1) 0; }
+.lk-p { color: var(--accent-strong); } .lk-k { color: var(--text-muted); } .lk-v, .lk-n { color: var(--text-strong); } .lk-s { color: var(--ok); }
 .msec > h2 ui-icon { color: var(--accent-strong); --icon: 1.286rem; }
 /* Time: the time source and the Internet servers */
 #mc-clock h3 { margin: var(--sp-4) 0 var(--sp-2); font-size: var(--fs-sm); color: var(--text-muted); text-transform: none; letter-spacing: .02em; }

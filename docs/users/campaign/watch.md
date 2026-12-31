@@ -265,6 +265,19 @@ The **Logs** tab shows what each program writes, and the state of the services t
 Choose the log in the **Log** list: the console of FMDT, the log of the acquisition, the log of the night runner. With
 *live* ticked, it follows what is written.
 
+The journals of the services, the log of the night runner and that of the acquisition are **laid out**: a line per
+entry, with its time (UTC), the program that wrote it and its message; the date is written once, above its lines. Rest the
+pointer on a time to read the line as it is in the log.
+
+- **Warnings are yellow, errors are red**, from what the program says of the line or from its words (*failed*, *timeout*…). **problems
+  only** leaves out the rest; the number beside it says how many there are.
+- **Find** keeps the entries that hold all the words typed. A click on the name of a program keeps its lines alone, a
+  second click brings the others back.
+- The same line written several times in a row is shown once, with the number of times (*×3*). The long trace of an error of Python is
+  one entry, its last line: click *n lines* to read the rest.
+- **raw text** shows the log as it is written: take that one to copy it in a report. The console of FMDT is always
+  shown so, as in a terminal.
+
 At the top, **systemd services** (a section that folds, and stays as you left it) lists the dashboard, the night runner of each camera, the scheduler of each camera that
 has a [schedule](#scheduled-nights), the services MeteorLink installs for the machine (power meter, speed of the
 processor, port 80, country of the Wi-Fi), and the services of the clock, the GPS and the network. A night that is over is
@@ -286,7 +299,7 @@ In the top right corner of the section, **Show** opens a menu with a box per sta
 section says how many are not shown, and still counts
 the failed ones. **Click the head of a column** to sort by it: once one way, once more the other way, a third time
 the order of the list again. Sorted by CPU or memory, the lines stay where they are
-while the pointer is on them. The browser remembers both choices. On a phone the table and the log scroll sideways, each in its own frame.
+while the pointer is on them. The browser remembers both choices. On a phone the table scrolls sideways in its own frame.
 
 *encoder*, in the **Log** list, says file by file what was encoded, in how much time and how much smaller.
 

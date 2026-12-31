@@ -76,6 +76,7 @@ jobs:
           for t in dev/test_*.py; do suite "$t" python -u -B "$t"; done   # (-u: its lines in the order they were written)
           suite dev/test_install.sh bash dev/test_install.sh
           suite dev/test_layer.mjs node dev/test_layer.mjs
+          suite dev/test_logfmt.mjs node dev/test_logfmt.mjs
           if [ -n "$failed" ]; then
             set +e +o pipefail   # (what follows describes the machine, for a failure that is seen on no other one)
             m="failed:$failed%0Apython $(python -c 'import platform; print(platform.python_version(), platform.machine())'), kernel $(uname -r), $(nproc) processors"

@@ -42,6 +42,7 @@ import {init as availability, updActions} from './availability.js';
 import {init as header} from './header.js';
 import {init as startForm} from './start/form.js';
 import {init as startTabs} from './start/tabs.js';
+import './logfmt.js';
 import {init as logs} from './logs.js';
 import {init as preview, rFetchPreview, rPreviewInfo} from './preview.js';
 import {init as startDrivers} from './start/drivers.js';
