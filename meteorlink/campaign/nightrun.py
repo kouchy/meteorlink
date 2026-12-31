@@ -1989,7 +1989,7 @@ class Runner:
 
     def kill_driver(self):
         try:
-            os.killpg(self.driver.pid, signal.SIGKILL)   # the driver and what it started (basler_meteor_night)
+            os.killpg(self.driver.pid, signal.SIGKILL)   # the driver and what it started (basler_acquire)
         except OSError:
             try:
                 self.driver.kill()

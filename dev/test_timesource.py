@@ -210,6 +210,14 @@ def test_night():
         p("30", "./basler_meteor_night", "--out", "/run/media/u/SSD/n")
         check("the acquisition program (its kernel name is cut to basler_meteor_n) is seen", H.night_running(proc))
         check("... by the page too", timesource.night_running(proc))
+    for argv, night in ((("./basler_acquire", "--out-dir", "/run/media/u/SSD/n"), True), (("/x/basler_acquire", "--configure-only"), False),
+                        (("/x/basler_acquire", "--out-dir", "/dev/shm/meteor_preview/live"), False)):
+        with tempfile.TemporaryDirectory() as proc:
+            os.makedirs(os.path.join(proc, "31"))
+            with open(os.path.join(proc, "31", "cmdline"), "wb") as f:
+                f.write(b"\0".join(a.encode() for a in argv) + b"\0")
+            check("the acquisition program under its name of now: %s is %s" % (" ".join(argv[1:2]), "a night" if night else "no night"),
+                  H.night_running(proc) is night and timesource.night_running(proc) is night)
     with tempfile.TemporaryDirectory() as proc:
         os.makedirs(os.path.join(proc, "40"))
         with open(os.path.join(proc, "40", "cmdline"), "wb") as f:

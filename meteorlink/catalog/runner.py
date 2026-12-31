@@ -10,7 +10,7 @@ runner was given (--data-root), the entries of the queue are checked one by one,
 looked at, the oldest first (by their id, which carries their time).
 
 What a run is. The frames of the session, every one, in their order, converted to 8 bits as the acquisition converted
-them for FMDT during the night (basler_meteor_night.cpp, to_gray8: value minus the black level, shifted right, kept
+them for FMDT during the night (basler_acquire.cpp, to_gray8: value minus the black level, shifted right, kept
 within 0..255), sent to FMDT through a named pipe in its RAW-STREAM format; FMDT writes its tracks on its output.
   - the shift is the one the acquisition wrote in the session_*.json in force for each segment (fmdt_shift; the night
     runner gives 2 for Mono12 and Mono12p since 12 December 2026); -1: the table of the acquisition (AUTO_SHIFT:
@@ -61,7 +61,7 @@ from meteorlink.recording import replay
 from meteorlink.recording.fmdtparams import FMDT_MORE, FMDT_PARAMS, check_fmdt_extra, check_fmdt_more, check_fmdt_params, field_options, parse_fmdt_help
 from meteorlink.recording.frames import frame_to_hi_lo
 
-AUTO_SHIFT = {"Mono8": 0, "Mono12": 4, "Mono12p": 4}   # basler_meteor_night.cpp auto_shift, for the formats read here
+AUTO_SHIFT = {"Mono8": 0, "Mono12": 4, "Mono12p": 4}   # basler_acquire.cpp auto_shift, for the formats read here
 DEFAULT_OPTS = "--mtn-no-reg --trk-all --trk-angle 10 --mrp-s-min 6"   # FMDT_OPTS of the night runner, without the videos
 RAW_MAGIC = b"FMDTRAW1"
 OPEN_WAIT = 30.0          # seconds for FMDT to open the pipe
@@ -564,7 +564,7 @@ def run(catalog, r, fmdt, opts, max_s, say=lambda m: None, data_roots=None, know
             max_s = 2 * night.total / fps + 3600
         info.update(frames=night.total, width=w, height=h, pixel_format=fmt,
                     shift=sorted({p["shift"] for p in per_seg}), shift_from="the session files of the acquisition (-1: its own table)" if not assumed
-                    else "ASSUMED for %d of %d segments (the acquisition did not write it): the table of basler_meteor_night" % (assumed, len(per_seg)),
+                    else "ASSUMED for %d of %d segments (the acquisition did not write it): the table of basler_acquire" % (assumed, len(per_seg)),
                     black="fmdt_index.csv of the night (FMDT_Black, by the time of each frame, within its run of the acquisition)" if levels[0]
                     else "the fixed level of the session files" if all(p["black"] is not None for p in per_seg)
                     else "median of each frame: the night left no black levels, so this run is NOT the input FMDT had during the night",

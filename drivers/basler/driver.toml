@@ -1,21 +1,21 @@
-# MeteorLink camera driver: Basler cameras through pylon, recorded by basler_meteor_night (contract 1:
-# docs/dev/camera-drivers.md). Build the program first: make basler_meteor_night (pylon SDK installed).
+# MeteorLink camera driver: Basler cameras through pylon, recorded by basler_acquire (contract 1:
+# docs/dev/camera-drivers.md). Build the program first: make basler_acquire (pylon SDK installed).
 
 contract = 1
 name = "basler"
 label = "Basler camera (pylon)"
-description = "Basler monochrome cameras (ace USB 3), recorded by basler_meteor_night: every frame as the camera gives it, its hardware counter and time stamp."
-binary = "meteorlink-basler"        # relative to this file; it runs basler_meteor_night of this folder
+description = "Basler monochrome cameras (ace USB 3), recorded by basler_acquire: every frame as the camera gives it, its hardware counter and time stamp."
+binary = "meteorlink-basler"        # relative to this file; it runs basler_acquire of this folder
 platforms = ["linux", "darwin"]     # darwin: pylon exists and the program builds; not tried with a camera
 kind = "frames"
 simulated = false
 pixel_formats = ["Mono12p", "Mono8", "Mono12", "Mono16"]
-fmdt = true                         # basler_meteor_night feeds FMDT in real time (--fmdt-fifo)
-codecs = ["none", "zstd", "lz4"]    # those built into basler_meteor_night (libzstd-dev, liblz4 when make ran): check says
-needs = []                          # basler_meteor_night and the pylon SDK: see the check "program"
+fmdt = true                         # basler_acquire feeds FMDT in real time (--fmdt-fifo)
+codecs = ["none", "zstd", "lz4"]    # those built into basler_acquire (libzstd-dev, liblz4 when make ran): check says
+needs = []                          # basler_acquire and the pylon SDK: see the check "program"
 save_file = "pfs"                   # configure --save FILE.pfs: the configuration the camera took, as a .pfs
 dedicated_core = true               # its thread that takes the frames goes to METEORLINK_DEDICATED_CPUS, the others stay out
-ram_mb = 4096                       # the frame pool of a night without --ram-mb: basler_meteor_night's own (about 50 s at 311 GB/h)
+ram_mb = 4096                       # the frame pool of a night without --ram-mb: basler_acquire's own (about 50 s at 311 GB/h)
 
 [frame]
 size = "camera"                     # from the .pfs and the camera (Width, Height)
@@ -118,7 +118,7 @@ help = "The black level of the sensor, in its grey levels; -1: the one of the .p
 [[checks]]
 name = "program"
 level = "error"
-what = "basler_meteor_night is built in drivers/basler/ (make basler_meteor_night, the pylon SDK installed)"
+what = "basler_acquire is built in drivers/basler/ (make basler_acquire, the pylon SDK installed)"
 
 [[checks]]
 name = "camera"

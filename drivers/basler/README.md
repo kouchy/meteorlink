@@ -5,8 +5,8 @@ the repository *basleracq*; it moved here with its history (`git subtree`). The 
 [docs/dev/camera-drivers.md](../../docs/dev/camera-drivers.md).
 
 ```bash
-make basler_meteor_night            # needs the pylon SDK (PYLON_ROOT, default /opt/pylon)
-./basler_meteor_night --list        # the cameras pylon sees (none is opened)
+make basler_acquire                 # needs the pylon SDK (PYLON_ROOT, default /opt/pylon)
+./basler_acquire --list             # the cameras pylon sees (none is opened)
 ./meteorlink-basler probe           # the same, with their USB port and speed, and the pylon camera emulator
 ./meteorlink-basler check --camera 40123456
 ./meteorlink-basler acquire --camera 40123456 --settings basler.toml --out NIGHT --duration-min 5
@@ -15,8 +15,8 @@ make basler_meteor_night            # needs the pylon SDK (PYLON_ROOT, default /
 | File | What |
 |---|---|
 | `driver.toml` | the manifest: settings, checks, data rates |
-| `meteorlink-basler` | the driver: turns the commands of the contract into the options of `basler_meteor_night` |
-| `basler_meteor_night.cpp`, `segz.hpp` | the acquisition: grab loop, raw segments (`.bin`, `.binz`), status lines, FMDT feed; `--night-dir` writes layout 2 of a night |
+| `meteorlink-basler` | the driver: turns the commands of the contract into the options of `basler_acquire` |
+| `basler_acquire.cpp`, `segz.hpp` | the acquisition: grab loop, raw segments (`.bin`, `.binz`), status lines, FMDT feed; `--night-dir` writes layout 2 of a night |
 | `configs/acA1920-40um_meteor.pfs`, `configs/acA2040-55um_meteor.pfs` | the pylon settings of the two meteor cameras (each its exposure, to keep 25 frames/s) |
 | `bin2binz.cpp` | test tool: a raw segment through the writer of `segz.hpp`, to check it against the reader of MeteorLink |
 
@@ -28,7 +28,7 @@ them.
 
 ## Authors
 
-Jérémie Vaubaillon wrote the first version of the acquisition program (`basler_meteor_night`), in
+Jérémie Vaubaillon wrote the first version of the acquisition program (`basler_acquire`, then called `basler_meteor_night`), in
 [basleracq](https://gitlab.com/vaubaill/basleracq). It has since been extended there, then in MeteorLink.
 
 ## Licence

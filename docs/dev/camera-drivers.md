@@ -289,7 +289,7 @@ the shortest real driver to read next.
   the night runner starts `acquire` in the folder of the driver, but `probe`, `check` and `configure` run wherever
   Campaign runs.
 - **In another language**, follow this page to the letter: the commands, the exit statuses, the files of
-  [acquire](#what-acquire-writes), the status lines, the signals. `basler_meteor_night --night-dir` is the example.
+  [acquire](#what-acquire-writes), the status lines, the signals. `basler_acquire --night-dir` is the example.
 
 ### Tests and documentation
 
@@ -387,7 +387,7 @@ that must be told where to look (the demo driver: the folders of its playlists);
 | Exit status | Means |
 |---:|---|
 | 0 | done: for `acquire` and `preview`, the end time came, the input ended (a demo playlist without loop), or SIGTERM / SIGINT |
-| 1 | refused: usage error, a setting refused, no such camera, a program missing, a failed check. **No frame is written** in `--out` (empty folders may be: `basler_meteor_night` creates `recording/` before it opens the camera) |
+| 1 | refused: usage error, a setting refused, no such camera, a program missing, a failed check. **No frame is written** in `--out` (empty folders may be: `basler_acquire` creates `recording/` before it opens the camera) |
 | 2 | failed while recording: the frames written so far are good, the night did not go to its end (the frame size changed after the camera came back, for instance). The Basler driver also gives 2 when its program ends with any other status (a crash) |
 
 The picture below follows one driver through time. Read the upper band first (the short commands before a night),
@@ -469,9 +469,9 @@ of contract 1, as before.
 | `segment_lines` | writes a line of the log for each segment it opens ([the log](#the-log)) |
 
 **The program says them itself**, and so does the session file (`driver_features`): `mldriver.py` for the drivers
-it records for; `basler_meteor_night` in its `--help`, where `meteorlink-basler` reads them. A list written in the
+it records for; `basler_acquire` in its `--help`, where `meteorlink-basler` reads them. A list written in the
 manifest would say what the files of the repository do, not what the program built on this machine does: a
-`basler_meteor_night` built before a feature existed must not be given it. For the same reason a driver of
+`basler_acquire` built before a feature existed must not be given it. For the same reason a driver of
 `mldriver.py` that gives its own `acquire` (its own program records) says none until it gives its own `features`.
 Nothing in Campaign asks for a feature yet; they are there for what it may only do with a driver that says more
 than its files.
@@ -485,7 +485,7 @@ on the camera.
 ### configure
 
 Applies the settings of `applies = "camera"` to the camera and **changes nothing else**: no frame is read, no file is
-written. Prints what the camera took (read back from it), in JSON. This is `--configure-only` of `basler_meteor_night`.
+written. Prints what the camera took (read back from it), in JSON. This is `--configure-only` of `basler_acquire`.
 
 ```json
 {"contract": 1, "driver": "v4l2", "camera": "/dev/video0",
@@ -590,7 +590,7 @@ first second, even when everything stops in the middle:
 | `config/camera_config.<ext>` | the settings as given, when `--settings` was (`.toml`, and the camera's own format: `.pfs`) |
 | `config/camera_config_applied.<ext>` | the settings as the camera took them |
 | `fmdt/live/fmdt_index.csv` | with `--fmdt-fifo`: one row per frame sent to FMDT; a header line at every start of `acquire` |
-| `time/clock_sync.csv` | optional: pairs of the camera clock and the host clock (`basler_meteor_night` writes it) |
+| `time/clock_sync.csv` | optional: pairs of the camera clock and the host clock (`basler_acquire` writes it) |
 
 The driver creates the folders it writes in; the rest (`night.json` above `--out`, `time/` of the GPS and of
 chrony, `config/fmdt_preset.json`, `config/camera.json`, `fmdt/live/<run>/` of FMDT, `ground_truth/`) is Campaign's.
@@ -606,7 +606,7 @@ Three rules keep the files readable while they are written:
   blocks, frames that compress well reached the file 30 at a time: one image per second). `mldriver.py` writes a
   `.bin` without a buffer, and flushes a `.binz` after each frame and the `.csv` after each row. The rows of
   `fmdt_index.csv` are written the same way: the files of a program that was killed say every frame that was
-  written and every frame that was sent to FMDT. Both programs do it (`basler_meteor_night` left the rows of the
+  written and every frame that was sent to FMDT. Both programs do it (`basler_acquire` left the rows of the
   `.csv` and of the index in the buffer of the C library until the end of 2026). Nothing is synced row by row:
   after a power cut the last rows may be missing, as the last frames may be.
 - **A state file is whole or absent.** `mldriver.py` writes the session file, the summary and
@@ -646,7 +646,7 @@ contract adds, for every driver:
 | `ram_pool_frames` | the frames the pool holds |
 
 The drivers of `mldriver.py` also write `settings` (the settings in use, as `camera_config_applied.toml`) and
-`preview` (`true` for the session of a preview). A driver may add keys of its own (`basler_meteor_night` writes
+`preview` (`true` for the session of a preview). A driver may add keys of its own (`basler_acquire` writes
 exposure, gain, gamma).
 
 ### The log
@@ -687,7 +687,7 @@ Campaign parses two kinds of lines (`meteorlink/campaign/acqlog.py`):
   in which order: a file of the folder that no line names holds no frame of this launch of the driver (a pair
   whose creation failed, which stops the recording, is left without a line), and a segment that a line names may
   hold none (the write of its first frame failed). A preview, which keeps its newest segments only, writes none
-  (`basler_meteor_night --no-segment-lines`), and its session file does not list the feature. Monitor leaves these
+  (`basler_acquire --no-segment-lines`), and its session file does not list the feature. Monitor leaves these
   lines out of its messages; the Logs tab shows them.
 - Anything else (the summary block, messages of a library) is shown as it is.
 
@@ -719,7 +719,7 @@ The night runner creates the FIFO, starts FMDT, and starts it again when it ends
 costs nothing more than the frames already in memory and never slows the recording:
 
 - **A driver feeds FMDT** (`fmdt = true`): detection during the night is what MeteorLink is for. The shared library of
-  the Python drivers does it, and so does `basler_meteor_night`. A driver being written may say `fmdt = false`, so that
+  the Python drivers does it, and so does `basler_acquire`. A driver being written may say `fmdt = false`, so that
   its capture can be tried before its FMDT feed exists: it refuses `--fmdt-fifo`, and Campaign records with it without
   detection during the night (FMDT can still run on the recorded segments afterwards). It is a step, not a kind of
   driver to keep.
@@ -733,7 +733,7 @@ costs nothing more than the frames already in memory and never slows the recordi
 - **Never waits for a reader that stopped reading.** An FMDT that is stuck still holds the FIFO: it is neither slow
   nor gone. The FIFO stays non-blocking for the whole night, and a full FIFO is waited for in slices of 0.2 s,
   between which the driver goes on dropping the frames beyond `--fmdt-backlog` and sees SIGUSR1 and the end of the
-  acquisition. In `basler_meteor_night` the frames that wait for FMDT hold places of the RAM pool of the disk: a
+  acquisition. In `basler_acquire` the frames that wait for FMDT hold places of the RAM pool of the disk: a
   write that blocked there emptied the pool (in under a minute with the 4 GB of a night), the recording stopped for
   a detection that was not running, and the program never ended (until the end of 2026). After 30 s without a byte
   taken the driver says it once, `(WW) FMDT has taken no frame for 30 s (stuck?): its frames are dropped, the
@@ -767,7 +767,7 @@ costs nothing more than the frames already in memory and never slows the recordi
 
 Only the conversion to 8 bits depends on the format; the black level `auto` (median of the frame, smoothed) and the
 noise margin (`--fmdt-black-offset`, `--fmdt-black-sigma`, `--fmdt-black-noise-free`) depend on nothing else. Both
-`basler_meteor_night` and the Python library implement them; the values come from the FMDT preset of the night.
+`basler_acquire` and the Python library implement them; the values come from the FMDT preset of the night.
 The library of the Python drivers takes `Mono8` frames only, and for them a fixed black level of 0 to 255.
 
 ## A core for the camera
@@ -806,7 +806,7 @@ not read the variable.
 |---|---|---|---|
 | `demo` | Python (ffmpeg decodes the videos) | nothing to build | ffmpeg and ffprobe; a playlist |
 | `v4l2` | Python (ffmpeg, or the kernel through `ioctl` and `mmap`) | nothing to build | Linux; ffmpeg 5.1 or newer and ffprobe for the reader `ffmpeg`; `v4l2-ctl` to set a control |
-| `basler` | Python (`meteorlink-basler`) around a C++ program (`basler_meteor_night`: pylon is a C++ SDK, and 25 frames/s of 1920 x 1200 in 12 bits is 86 MB/s to write without a loss) | on the machine, by the installer (step `basler-build`: `make -C drivers/basler basler_meteor_night`), again after a change of its sources; never copied from another machine | the pylon SDK (step `pylon`: looked for, never downloaded) |
+| `basler` | Python (`meteorlink-basler`) around a C++ program (`basler_acquire`: pylon is a C++ SDK, and 25 frames/s of 1920 x 1200 in 12 bits is 86 MB/s to write without a loss) | on the machine, by the installer (step `basler-build`: `make -C drivers/basler basler_acquire`), again after a change of its sources; never copied from another machine | the pylon SDK (step `pylon`: looked for, never downloaded) |
 
 A driver is one executable, the `binary` of its manifest: Campaign starts each one the same way
 (`<binary> acquire --out NIGHT ...`), whatever its language. The three write `none`, `zstd` and `lz4` segments
@@ -966,11 +966,12 @@ of the structures are those of `linux/videodev2.h` on 64 bits, but no real webca
 ### The Basler driver
 
 `drivers/basler/`: **Basler monochrome cameras** (ace USB 3) through the pylon SDK. It was a repository of its
-own, *basleracq*, and moved here with its history (`git subtree`). `basler_meteor_night` does the acquisition;
+own, *basleracq*, and moved here with its history (`git subtree`). `basler_acquire` (called `basler_meteor_night` until
+December 2026) does the acquisition;
 `meteorlink-basler` turns the commands of the contract into its options and stays its parent (it passes on SIGTERM,
 SIGINT, SIGUSR1, prunes the segments of a preview, and writes `config/camera_config.toml` once the camera is open).
 
-| Contract | `basler_meteor_night` |
+| Contract | `basler_acquire` |
 |---|---|
 | `probe` | `--list`: the cameras pylon sees, none opened ([below](#how-the-basler-cameras-are-found)) |
 | `limits` (probe) | `--limits --serial SN`: opens the camera to read its ranges ([below](#how-the-basler-cameras-are-found)) |
@@ -1010,13 +1011,13 @@ macOS, where it has not been tried with a camera.
 
 `probe` must not disturb a camera that records: the answers of pylon are kept, and asked again only when it is safe.
 
-- **The list** comes from `basler_meteor_night --list` (with `PYLON_CAMEMU=1`), which opens no camera. The id of a
+- **The list** comes from `basler_acquire --list` (with `PYLON_CAMEMU=1`), which opens no camera. The id of a
   camera is its serial number in pylon, the one `--serial` opens. The emulator is last in the list.
 - **The USB port and its speed** come from the USB devices of vendor `2676` in `/sys/bus/usb/devices`, matched by
   serial, or one on each side. Below 5000 Mb/s (USB 2) the camera has a `problem` and `alert = "error"`.
 - **The list is kept** in `basler_cameras.json`, in `~/.cache/meteorlink/`. It is made again only when the Basler USB
   devices change, or after 10 min (30 s after a failure, or a list with fewer cameras than on USB).
-- **Never while `basler_meteor_night` runs with a camera** (Campaign probes during a night): then the answer is the
+- **Never while `basler_acquire` runs with a camera** (Campaign probes during a night): then the answer is the
   cameras of the cache still on USB.
 - **Without the program**, or when pylon fails: the USB devices, by their USB serial.
 - **The limits** are read once per camera, when the list is made, and kept with it: the camera is opened to read the
@@ -1204,7 +1205,7 @@ format and its own detection. It will be a contract 2 when samples or a specific
 ## Where the contract comes from
 
 MeteorLink Campaign was first written around one camera: a Basler acquired by
-`basler_meteor_night` and started by a shell script, `run_night.sh`. The contract was written from what Campaign
+`basler_meteor_night` (now `basler_acquire`) and started by a shell script, `run_night.sh`. The contract was written from what Campaign
 expected of that program, so that the Basler acquisition became a driver without changing a byte of what a night
 holds.
 

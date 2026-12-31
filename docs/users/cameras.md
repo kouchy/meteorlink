@@ -86,14 +86,14 @@ machine. See also [Without a camera](campaign/start.md#without-a-camera).
 ## Basler cameras
 
 The driver `basler` records **Basler monochrome cameras** through the Basler **pylon** SDK, with the acquisition program
-`basler_meteor_night` (`drivers/basler/`). Each frame is written as it came from the camera, without any loss,
+`basler_acquire` (`drivers/basler/`). Each frame is written as it came from the camera, without any loss,
 in [raw segments](../segment-format.md), with its hardware time stamp.
 
 To use one:
 
 1. Install the pylon SDK ([how](install-campaign.md#2-install-the-sdk-of-the-camera-if-it-needs-one)): the package
    for x86 64 bit or for ARM 64 bit, as the machine is.
-2. Run the installer steps `basler-build` (it builds `basler_meteor_night`) and `usbfs` (more USB memory, which a
+2. Run the installer steps `basler-build` (it builds `basler_acquire`) and `usbfs` (more USB memory, which a
    USB 3 camera needs): `install/install.sh --profile campaign --only pylon,basler-build,usbfs`.
 3. Plug the camera into a **USB 3** port, with a USB 3 cable: on USB 2 it cannot carry its frames.
 
@@ -135,7 +135,7 @@ Processor**, *Cores of the cameras*; off by default). After an update that bring
 |---|---|---|
 | Python 3.11 or newer | both | the servers and every tool (3.14 or newer, as on Ubuntu 26.04: zstd built in) |
 | Basler pylon SDK | driver `basler` | Basler cameras only (under the Basler licence: never downloaded by the scripts) |
-| `basler_meteor_night` (`drivers/basler/` of this repository, built by the installer) | driver `basler` | the acquisition of a Basler camera |
+| `basler_acquire` (`drivers/basler/` of this repository, built by the installer) | driver `basler` | the acquisition of a Basler camera |
 | ffmpeg (5.1+), v4l-utils | drivers `demo`, `v4l2` | decode the videos, read the webcam; set its controls (`v4l2-ctl`) |
 | FMDT | Campaign, Catalog (runner) | meteor detection in real time, and again later on request |
 | `fastpix.so` (`meteorlink/recording/`, built by the installer step `decoder`) | optional, both | the slow steps of the decoding of a frame for the viewer, in C. Without it Python does the same work, more slowly |

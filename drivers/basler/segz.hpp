@@ -1,6 +1,6 @@
 // Writer of compressed raw segments, the `.binz` format version 1 of MeteorLink (lossless, one record per frame).
 // The reference of the format is docs/segment-format.md of the dashboard; tools/segz.py there reads, checks and converts
-// these files. Header only, no dependency on Pylon: basler_meteor_night.cpp and bin2binz.cpp include it.
+// these files. Header only, no dependency on Pylon: basler_acquire.cpp and bin2binz.cpp include it.
 //
 // A file is: header (64 bytes) | one record per frame (16 bytes + payload) | index + footer, written by close().
 // A file that was not closed (crash, power cut) stays readable: its records are walked from the start.

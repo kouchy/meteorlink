@@ -606,7 +606,7 @@ def night_running(proc="/proc"):
         except OSError:
             continue
         names = [os.path.basename(a) for a in argv[:3]]
-        if names and names[0] == "basler_meteor_night" and "--configure-only" not in argv \
+        if names and names[0] in ("basler_acquire", "basler_meteor_night") and "--configure-only" not in argv \
                 and not any(a.startswith("/dev/shm/meteor_preview") for a in argv):
             return True
         if "nightrun.py" in names or "run_night.sh" in names:   # the night runner (run_night.sh: the nights before it)

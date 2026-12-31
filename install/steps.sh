@@ -19,7 +19,7 @@ more-packages|Packages Campaign uses when they are there (numpy, zstandard, lz4,
 build-tools|Compiler, cmake and OpenCV headers|rec|opt|root|
 decoder|Fast decoding of the recorded images (a small C module: meteorlink/recording/fastpix.c)|opt|opt||
 pylon|Basler Pylon SDK (Basler cameras only; checked, never downloaded)|opt|-||
-basler-build|Basler camera driver: build basler_meteor_night (Basler cameras only; drivers/basler)|opt|-||
+basler-build|Basler camera driver: build basler_acquire (Basler cameras only; drivers/basler)|opt|-||
 fmdt-src|Detection software FMDT: sources (git clone)|rec|opt||
 fmdt-build|Detection software FMDT: build (cmake)|rec|opt||
 usbfs|usbfs memory for the USB3 camera (1000 MB, at every boot)|opt|-|root|
@@ -477,23 +477,31 @@ EOF
 # ================================================================================================================ #
 # The Basler driver: its sources are in this folder (drivers/basler), only its acquisition program is built here.
 # ================================================================================================================ #
+BASLER_WAS=basler_meteor_night                          # the name of basler_acquire before December 2026
 check_basler_build() {
-    local b="$ACQ_DIR/basler_meteor_night"
-    if [ ! -x "$b" ]; then st missing "no $b"
-    elif [ "$b" -ot "$ACQ_DIR/basler_meteor_night.cpp" ] || [ "$b" -ot "$ACQ_DIR/segz.hpp" ]; then
+    local b="$ACQ_DIR/basler_acquire"
+    if [ ! -x "$b" ] && [ -x "$ACQ_DIR/$BASLER_WAS" ]; then st missing "no $b; $ACQ_DIR/$BASLER_WAS, its former name, is used meanwhile"
+    elif [ ! -x "$b" ]; then st missing "no $b"
+    elif [ "$b" -ot "$ACQ_DIR/basler_acquire.cpp" ] || [ "$b" -ot "$ACQ_DIR/segz.hpp" ]; then
         st differs "$b is older than its sources: rebuild"
     else st installed "$b"; fi
 }
 apply_basler_build() {
-    local pc had=0; pc="$(pylon_config)"
+    local pc l had=0; pc="$(pylon_config)"
     if [ "$DRY" = 0 ]; then
         [ -f "$ACQ_DIR/Makefile" ] || { info "no $ACQ_DIR/Makefile: this copy of MeteorLink has no Basler driver"; return 1; }
-        [ -n "$pc" ] || { info "the Pylon SDK is missing (step pylon): basler_meteor_night cannot be built without it"; return 11; }
+        [ -n "$pc" ] || { info "the Pylon SDK is missing (step pylon): basler_acquire cannot be built without it"; return 11; }
     fi
     pc="${pc:-$PYLON_DIR/bin/pylon-config}"
-    [ ! -e "$ACQ_DIR/basler_meteor_night" ] || had=1     # a binary that was there before is not ours to remove later
-    run make -C "$ACQ_DIR" PYLON_ROOT="$(dirname "$(dirname "$pc")")" basler_meteor_night || return 1
-    [ "$had" = 1 ] || mf_add basler-build build "$ACQ_DIR/basler_meteor_night"
+    [ ! -e "$ACQ_DIR/basler_acquire" ] || had=1     # a binary that was there before is not ours to remove later
+    run make -C "$ACQ_DIR" PYLON_ROOT="$(dirname "$(dirname "$pc")")" basler_acquire || return 1
+    [ "$had" = 1 ] || mf_add basler-build build "$ACQ_DIR/basler_acquire"
+    # the one of the former name, when the installer built it: the new one takes its place
+    if [ -e "$ACQ_DIR/$BASLER_WAS" ]; then
+        l="$(mf_lines basler-build build | grep -F -- "|$ACQ_DIR/$BASLER_WAS" | head -1 || true)"
+        if [ -n "$l" ]; then run rm -f "$ACQ_DIR/$BASLER_WAS" && mf_del "$l"
+        else info "$ACQ_DIR/$BASLER_WAS, not built by this installer, is no longer used: remove it when you like"; fi
+    fi
 }
 remove_basler_build() { rm_builds basler-build; }
 wanted_basler_build() { [ -n "$(pylon_config)" ]; }     # whoever installed the SDK has such a camera
@@ -2420,7 +2428,7 @@ rm_builds() {                                           # rm_builds STEP : a bin
     while IFS= read -r l <&3; do
         [ -n "$l" ] || continue
         p="${l##*|}"
-        case "$p" in */build|*/basler_meteor_night|*/fastpix.so) ;; *) warn "unexpected build path in the manifest, left alone: $p"; continue ;; esac
+        case "$p" in */build|*/basler_acquire|*/basler_meteor_night|*/fastpix.so) ;; *) warn "unexpected build path in the manifest, left alone: $p"; continue ;; esac
         if [ ! -e "$p" ]; then mf_del "$l"; continue; fi
         if confirm "    Delete the build $p (the sources stay)?" n; then run rm -rf "$p" && mf_del "$l" && did "removed $p"; else kept "$p"; fi
     done 3<< EOF

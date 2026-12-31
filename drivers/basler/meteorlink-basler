@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
-"""meteorlink-basler: the MeteorLink camera driver of Basler cameras (pylon), around basler_meteor_night (contract 1,
+"""meteorlink-basler: the MeteorLink camera driver of Basler cameras (pylon), around basler_acquire (contract 1,
 docs/dev/camera-drivers.md).
 
-basler_meteor_night (this folder, 'make basler_meteor_night') does the acquisition: the grab loop, the segments, the
+basler_acquire (this folder, 'make basler_acquire') does the acquisition: the grab loop, the segments, the
 status lines, the FMDT feed, the files of layout 2 (--night-dir). This program only turns the commands of the
 contract into its options:
 
-    meteorlink-basler probe                         the cameras pylon sees (basler_meteor_night --list), with their
+    meteorlink-basler probe                         the cameras pylon sees (basler_acquire --list), with their
                                                     USB port and speed (/sys/bus/usb/devices, vendor 2676)
     meteorlink-basler configure --camera SN --settings basler.toml
     meteorlink-basler acquire --camera SN --settings basler.toml --out NIGHT --until 2026-12-14T05:45:00 --fmdt-fifo F
 
-It stays the parent of basler_meteor_night: it passes on SIGTERM, SIGINT and SIGUSR1, keeps only the newest segments
+It stays the parent of basler_acquire: it passes on SIGTERM, SIGINT and SIGUSR1, keeps only the newest segments
 of a preview, writes config/camera_config.toml once the camera is opened, and exits with the status of the program.
 The settings exposure_us, gain, gamma, fps and pixel_format are applied on top of the .pfs file of the setting pfs;
 black_level is written in a temporary copy of that .pfs (the program has no option for it).
 
 The id of a camera is the serial number pylon gives it, the one --serial opens. The list of pylon is kept in a cache
 (~/.cache/meteorlink/basler_cameras.json) and made again only when the Basler devices on USB change, or after 10 min:
-never while basler_meteor_night runs (a night, a preview), so that a probe never touches pylon during a night; then
+never while basler_acquire runs (a night, a preview), so that a probe never touches pylon during a night; then
 the cameras of the cache still on USB are listed. Without the program, or when pylon fails, the cameras on USB are
 listed by their USB serial number (the same as pylon's on the Basler ace USB 3 cameras).
 
@@ -47,14 +47,24 @@ sys.path.insert(0, os.path.join(HERE, "..", "common"))
 import mldriver  # noqa: E402  (found through the line above)
 from mldriver import DriverError  # noqa: E402
 
-BIN = os.environ.get("METEORLINK_BASLER_BIN") or os.path.join(HERE, "basler_meteor_night")
+NAMES = ("basler_acquire", "basler_meteor_night")   # the acquisition program, and its name before December 2026
+
+
+def built():
+    """The acquisition program of this folder. One built under its former name does the same: it is used until the new one
+    is built, so that a machine updated before a night still has its camera."""
+    paths = [os.path.join(HERE, n) for n in NAMES]
+    return next((p for p in paths if os.access(p, os.X_OK)), paths[0])
+
+
+BIN = os.environ.get("METEORLINK_BASLER_BIN") or built()
 USB = os.environ.get("METEORLINK_USB_SYSFS", "/sys/bus/usb/devices")
 CACHE = os.environ.get("METEORLINK_BASLER_CACHE") or os.path.join(
     os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "meteorlink", "basler_cameras.json")
 LIST_TTL_S = 600      # the list of pylon is made again at least this often (when the program does not run)
 LIST_RETRY_S = 30     # ...and after this when it failed, or saw fewer cameras than there are on USB
-LIST_TIMEOUT_S = 15   # basler_meteor_night --list: the initialisation of pylon included
-LIMITS_TIMEOUT_S = 20  # basler_meteor_night --limits: pylon, the camera opened, each pixel format tried
+LIST_TIMEOUT_S = 15   # basler_acquire --list: the initialisation of pylon included
+LIMITS_TIMEOUT_S = 20  # basler_acquire --limits: pylon, the camera opened, each pixel format tried
 BASLER_VENDOR = "2676"
 EMULATOR, EMULATOR_SERIAL = "emulator", "0815-0000"
 AUTO_PFS = "auto"   # setting pfs: configs/<model>_meteor.pfs of the model of the camera when it is shipped, else none
@@ -97,12 +107,12 @@ def usb_problem(mbps):
 
 
 def program_running():
-    """basler_meteor_night runs now on this machine with a camera (a night, a preview, a configuration); its --list
+    """basler_acquire runs now on this machine with a camera (a night, a preview, a configuration); its --list
     (another probe) does not count."""
-    name = os.path.basename(BIN)
+    names = {os.path.basename(BIN), *NAMES}   # (a night started before an update runs under the former one)
     if os.path.isdir("/proc"):
         for pid in os.listdir("/proc"):
-            if pid.isdigit() and read_text("/proc/%s/comm" % pid) == name[:15]:
+            if pid.isdigit() and read_text("/proc/%s/comm" % pid) in {n[:15] for n in names}:
                 try:
                     with open("/proc/%s/cmdline" % pid, "rb") as f:
                         argv = f.read().split(b"\0")
@@ -117,7 +127,7 @@ def program_running():
         return False
     for line in r.stdout.splitlines():
         argv = line.split()
-        if argv and os.path.basename(argv[0]) == name and "--list" not in argv:
+        if argv and os.path.basename(argv[0]) in names and "--list" not in argv:
             return True
     return False
 
@@ -152,18 +162,18 @@ def read_cache():
 
 def pylon_list(usb):
     """(the cameras pylon sees [{serial, model, device_class, user_name, ...}], or None, why not). From the cache when
-    the Basler devices on USB are the same and it is recent, or when basler_meteor_night runs (pylon is not called
-    during a night); else basler_meteor_night --list, with the camera emulator."""
+    the Basler devices on USB are the same and it is recent, or when basler_acquire runs (pylon is not called
+    during a night); else basler_acquire --list, with the camera emulator."""
     sig = sorted([c["port"], c["serial"]] for c in usb)
     cache = read_cache()
     fresh = (cache.get("usb") == sig and cache.get("bin") == BIN
              and 0 <= time.time() - cache.get("t", 0) < cache.get("ttl", LIST_TTL_S))
-    if cache.get("bin") == BIN and (fresh or program_running()):
+    if cache.get("bin") in {BIN, *(os.path.join(HERE, n) for n in NAMES)} and (fresh or program_running()):
         return cache.get("cameras"), cache.get("error")
     if not os.access(BIN, os.X_OK):
         return None, "%s is not built" % os.path.basename(BIN)
     if program_running():
-        return None, "basler_meteor_night runs (pylon is not called meanwhile)"
+        return None, "basler_acquire runs (pylon is not called meanwhile)"
     try:
         r = subprocess.run([BIN, "--list"], capture_output=True, text=True, timeout=LIST_TIMEOUT_S, errors="replace",
                            env=dict(os.environ, PYLON_CAMEMU="1"), stdin=subprocess.DEVNULL)
@@ -171,11 +181,11 @@ def pylon_list(usb):
             if r.returncode == 0 and "{" in r.stdout else None
         cams = [c for c in js["cameras"] if isinstance(c, dict) and isinstance(c.get("serial"), str) and c["serial"]] \
             if js else None
-        err = None if cams is not None else ("basler_meteor_night --list failed: %s" % last_error(r.stdout + r.stderr))
+        err = None if cams is not None else ("basler_acquire --list failed: %s" % last_error(r.stdout + r.stderr))
     except subprocess.TimeoutExpired:
-        cams, err = None, "basler_meteor_night --list did not answer in %d s" % LIST_TIMEOUT_S
+        cams, err = None, "basler_acquire --list did not answer in %d s" % LIST_TIMEOUT_S
     except (OSError, ValueError, KeyError, TypeError) as e:
-        cams, err = None, "basler_meteor_night --list: %s" % e
+        cams, err = None, "basler_acquire --list: %s" % e
     real = [c for c in cams or [] if c.get("device_class") != "BaslerCamEmu"]
     limits = dict(cache.get("limits") or {}) if cache.get("bin") == BIN else {}
     for c in cams or []:   # each camera once: its ranges do not change (kept by serial in the cache)
@@ -189,7 +199,7 @@ def pylon_list(usb):
 
 
 def read_limits(serial, emulator=False):
-    """The ranges of one camera (basler_meteor_night --limits: it opens the camera; called only when the program does
+    """The ranges of one camera (basler_acquire --limits: it opens the camera; called only when the program does
     not run, with no camera then), or None when it cannot be opened (another program holds it, pylon Viewer...)."""
     try:
         r = subprocess.run([BIN, "--limits", "--serial", serial], capture_output=True, text=True, errors="replace",
@@ -343,7 +353,7 @@ def with_black_level(pfs, black, folder):
 
 
 def camera_args(cam_id, s, folder):
-    """(options of basler_meteor_night for the camera and its settings, environment)."""
+    """(options of basler_acquire for the camera and its settings, environment)."""
     env = dict(os.environ)
     if cam_id == EMULATOR:
         if s["pixel_format"] != "Mono8":
@@ -367,7 +377,7 @@ def camera_args(cam_id, s, folder):
 
 def program():
     if not os.access(BIN, os.X_OK):
-        raise DriverError("%s not found: build it (make basler_meteor_night in %s)" % (BIN, HERE))
+        raise DriverError("%s not found: build it (make basler_acquire in %s)" % (BIN, HERE))
     return BIN
 
 
@@ -379,13 +389,13 @@ def last_error(text):
 class BaslerDriver(mldriver.Driver):
     def probe(self, args):
         """The cameras pylon sees, with their USB port and speed, then the pylon camera emulator when
-        basler_meteor_night is built (a test pattern, simulated: for trying a night without a camera)."""
+        basler_acquire is built (a test pattern, simulated: for trying a night without a camera)."""
         return cameras()
 
     help_text = None
 
     def program_help(self):
-        """The --help of basler_meteor_night, asked once: what it was built with and what it does are read there.
+        """The --help of basler_acquire, asked once: what it was built with and what it does are read there.
         Empty when the program is not there or does not answer."""
         if self.help_text is None:
             try:
@@ -396,13 +406,13 @@ class BaslerDriver(mldriver.Driver):
         return self.help_text
 
     def codecs(self, manifest):
-        """The codecs basler_meteor_night was built with: its --help says them."""
+        """The codecs basler_acquire was built with: its --help says them."""
         m = re.search(r"Codecs built in:[ \t]*(.*)", self.program_help())
         built = m.group(1).split() if m else ["none"]
         return [c for c in manifest["codecs"] if c in built or c == "none"]
 
     def features(self, manifest):
-        """What basler_meteor_night itself says it does (the line "Contract features:" of its --help): the program
+        """What basler_acquire itself says it does (the line "Contract features:" of its --help): the program
         records, so one built before a feature existed does not get it from this file."""
         m = re.search(r"Contract features:[ \t]*(.*)", self.program_help())
         said = m.group(1).split() if m else []
@@ -410,7 +420,7 @@ class BaslerDriver(mldriver.Driver):
 
     def check(self, args, settings):
         r = {"program": (os.access(BIN, os.X_OK), BIN if os.access(BIN, os.X_OK) else
-                         "%s not found: make basler_meteor_night in %s" % (BIN, HERE))}
+                         "%s not found: make basler_acquire in %s" % (BIN, HERE))}
         cams = [c for c in cameras() if c["id"] != EMULATOR]
         if args.camera == EMULATOR:
             r["camera"] = (True, "the pylon camera emulator (test pattern)")
@@ -443,7 +453,7 @@ class BaslerDriver(mldriver.Driver):
             try:
                 r = subprocess.run(cmd, capture_output=True, text=True, timeout=90, env=env)
             except subprocess.TimeoutExpired:
-                raise DriverError("basler_meteor_night --configure-only did not answer in 90 s") from None
+                raise DriverError("basler_acquire --configure-only did not answer in 90 s") from None
         out = r.stdout + r.stderr
         if r.returncode:
             raise DriverError("camera configuration failed: %s" % last_error(out))
@@ -451,7 +461,7 @@ class BaslerDriver(mldriver.Driver):
         return {"camera_settings": m.group(1).strip() if m else None}
 
     def save(self, cam_id, settings, path):
-        """configure, then the configuration of the camera saved as a .pfs (--save-pfs of basler_meteor_night)."""
+        """configure, then the configuration of the camera saved as a .pfs (--save-pfs of basler_acquire)."""
         if not path.endswith(".pfs"):
             raise DriverError("--save: a .pfs file is needed (%s)" % path)
         return self.configure(cam_id, settings, save=path)
@@ -463,7 +473,7 @@ class BaslerDriver(mldriver.Driver):
             raise DriverError("--until is in the past")
         settings = mldriver.read_settings(args.settings, manifest)
         if args.compress not in self.codecs(manifest):
-            raise DriverError("--compress %s: basler_meteor_night was built with %s (rebuild it with libzstd-dev / "
+            raise DriverError("--compress %s: basler_acquire was built with %s (rebuild it with libzstd-dev / "
                               "liblz4 installed)" % (args.compress, ", ".join(self.codecs(manifest))))
         fifo = getattr(args, "fmdt_fifo", None)
         tmp = tempfile.mkdtemp(prefix="meteorlink-basler-")
@@ -498,7 +508,7 @@ class BaslerDriver(mldriver.Driver):
             shutil.rmtree(tmp, ignore_errors=True)
 
     def _run(self, cmd, env, args, preview):
-        """Runs basler_meteor_night to its end: signals passed on, preview segments pruned, settings file copied."""
+        """Runs basler_acquire to its end: signals passed on, preview segments pruned, settings file copied."""
         mldriver.log("(II) running %s" % " ".join(cmd))
         sys.stderr.flush()
         proc = subprocess.Popen(cmd, env=env)

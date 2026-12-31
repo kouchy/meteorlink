@@ -254,6 +254,10 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- **The acquisition program of the Basler driver is called `basler_acquire`** (it was `basler_meteor_night`). After an
+  update, build it with `install/install.sh --profile campaign --only basler-build`, and run the step `timesource` again
+  so that the program that changes the time source knows it. Until it is built, the former one is used: a camera is never
+  left without its program.
 - **Viewer on a phone: the block of the image says Preview** at its top left, as the other blocks say their name,
   folded or not. The button that hides the drawings says *Hide* there, without its key.
 - **Viewer under a finger: a tap on the image plays or pauses outside the full screen too**, and the tab has an

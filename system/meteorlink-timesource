@@ -56,7 +56,7 @@ HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9
 IP_CHARS = re.compile(r"[0-9A-Fa-f:.]+")
 MAX_SERVERS = 8
 LOCK = "/run/meteorlink-timesource.lock"
-NIGHT_PROGRAMS = ("basler_meteor_night", "nightrun.py", "run_night.sh")   # a night is running while one of them runs
+NIGHT_PROGRAMS = ("basler_acquire", "basler_meteor_night", "nightrun.py", "run_night.sh")   # a night is running while one of them runs
 SYSTEMCTL_TIMEOUT = 30
 LEVEL = 2                                                         # what MeteorLink may ask of the program installed
                                                                   # (timesource.helper_level): 2 = manual, settime, keeprtc
@@ -321,7 +321,7 @@ def forget(run):
 
 def night_running(proc="/proc"):
     """An acquisition (or the script of a night) is running. The command line is read, not the process name, which
-    the kernel cuts to 15 characters (basler_meteor_night would be basler_meteor_n)."""
+    the kernel cuts to 15 characters. basler_meteor_night: the name of basler_acquire before December 2026."""
     for pid in os.listdir(proc):
         if not pid.isdigit():
             continue
@@ -331,7 +331,7 @@ def night_running(proc="/proc"):
         except OSError:
             continue
         names = [os.path.basename(a) for a in argv[:3]]
-        if names and names[0] == "basler_meteor_night" and "--configure-only" not in argv \
+        if names and names[0] in ("basler_acquire", "basler_meteor_night") and "--configure-only" not in argv \
                 and not any(a.startswith("/dev/shm/meteor_preview") for a in argv):   # the camera preview is not a night
             return True
         if "nightrun.py" in names or "run_night.sh" in names:   # the night runner (run_night.sh: the nights before it)

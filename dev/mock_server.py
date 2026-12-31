@@ -2063,7 +2063,7 @@ def preflight(w, now, q):
         add("Camera", "warn" if sim else "ok", "%s SN %s (driver %s)%s" % (cam["model"], cam["serial"], cam["driver"],
                                                                          ": SIMULATED, not an observation" if sim else ""))
         if cam["driver"] == "basler":
-            add("Camera: program", "ok", ACQ_DIR + "/basler_meteor_night")
+            add("Camera: program", "ok", ACQ_DIR + "/basler_acquire")
             if not sim:
                 add("Camera: camera", "ok", "Bus 002 Device 003: ID 2676:ba02 Basler AG ace")
                 add("Camera: usb3", "ok", "5000 Mb/s")

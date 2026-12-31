@@ -48,7 +48,7 @@ static/                   the browser side, served as it is (no build step)
   catalog/                the Catalog's own pages
 drivers/                  camera drivers, separate programs (docs/dev/camera-drivers.md)
   common/mldriver.py      the shared part of the drivers written in Python
-  basler/                 Basler cameras: basler_meteor_night (C++, pylon), its driver
+  basler/                 Basler cameras: basler_acquire (C++, pylon), its driver
   demo/  v4l2/            videos played as a camera; USB webcams on Linux
 presets/fmdt/             the FMDT presets shipped, one JSON file each
 dev/                      tests, checks, demo servers (docs/dev/testing.md)
@@ -67,7 +67,7 @@ requirements-docs.txt     what builds the documentation site
 ```
 
 Three things are made on a machine and are not in the repository: `meteorlink/recording/fastpix.so`, the C module
-built by the installer; `basler_meteor_night` and `bin2binz` in `drivers/basler/`, built by its `Makefile`; and
+built by the installer; `basler_acquire` and `bin2binz` in `drivers/basler/`, built by its `Makefile`; and
 `site/`, the documentation site once built.
 
 ## Layers

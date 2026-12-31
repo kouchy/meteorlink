@@ -131,9 +131,9 @@ stub make << 'EOF'
 #!/bin/bash
 echo "make $*" >> "$STUB_LOG"
 dir="$2"; for a in "$@"; do last="$a"; done
-if [ "$last" = basler_meteor_night ]; then
+if [ "$last" = basler_acquire ]; then
     [ -x "${3#PYLON_ROOT=}/bin/pylon-config" ] || { echo "make: no pylon" >&2; exit 2; }
-    printf '#!/bin/sh\n' > "$dir/basler_meteor_night"; chmod +x "$dir/basler_meteor_night"
+    printf '#!/bin/sh\n' > "$dir/basler_acquire"; chmod +x "$dir/basler_acquire"
 else mkdir -p "$dir/bin"; printf '#!/bin/sh\n' > "$dir/bin/fmdt-detect-opt-no-fail"; chmod +x "$dir/bin/fmdt-detect-opt-no-fail"; fi
 EOF
 stub cmake << 'EOF'
@@ -246,7 +246,7 @@ printf '#!/bin/bash\nexit 1\n' | stub python3          # "import numpy" fails: t
 new_scn() {
     S="$T/$1"; mkdir -p "$S/root/etc" "$S/home" "$S/ws" "$S/stub" "$S/basler" "$S/decoder"
     echo source > "$S/decoder/fastpix.c"                  # meteorlink/recording
-    touch "$S/basler/Makefile" "$S/basler/basler_meteor_night.cpp" "$S/basler/segz.hpp"   # drivers/basler
+    touch "$S/basler/Makefile" "$S/basler/basler_acquire.cpp" "$S/basler/segz.hpp"   # drivers/basler
     printf 'PRETTY_NAME="Ubuntu 26.04 LTS"\n' > "$S/root/etc/os-release"
     echo testhost > "$S/root/etc/hostname"
     printf '127.0.0.1\tlocalhost\n127.0.1.1\ttesthost\n\n# The following lines are desirable for IPv6 capable hosts\n::1     ip6-localhost ip6-loopback\n' > "$S/root/etc/hosts"
@@ -358,7 +358,7 @@ no_f "campaign: no access point made by --yes (dangerous)" "$S/stub/nm/meteorlin
 has "campaign: the dangerous steps say why they were not run" 'a dangerous step is never run with --yes'
 yes_f "campaign: FMDT cloned" "$S/ws/fmdt/.git"
 yes_f "campaign: FMDT built" "$S/ws/fmdt/build/bin/fmdt-detect-opt-no-fail"
-no_f "campaign: basler_meteor_night not built without Pylon" "$S/basler/basler_meteor_night"
+no_f "campaign: basler_acquire not built without Pylon" "$S/basler/basler_acquire"
 is "campaign: nothing cloned but FMDT" "$(ls "$S/ws")" fmdt
 is "campaign: polkit rule for the user, any external disk, never an internal one" "$(grep -cE 'subject.user == "'"$(id -un)"'"|filesystem-mount"|filesystem-mount-other-seat"' "$S/root/etc/polkit-1/rules.d/50-meteor-disks.rules")" 3
 is "campaign: the rule does not allow the internal disks" "$(grep -v '^//' "$S/root/etc/polkit-1/rules.d/50-meteor-disks.rules" | grep -c 'filesystem-mount-system\|indexOf')" 0
@@ -534,7 +534,20 @@ hasnt "rdp: the password is not in the output" 'rdp-pass'
 is "rdp: the password is not an argument of any command" "$(grep -c 'rdp-pass' "$LOG")" 0
 go "" -- install/install.sh --yes --profile campaign
 is "campaign --yes with Pylon and the interactive steps done: exit code 0" "$RC" 0
-yes_f "campaign: basler_meteor_night built in drivers/basler" "$S/basler/basler_meteor_night"
+yes_f "campaign: basler_acquire built in drivers/basler" "$S/basler/basler_acquire"
+# a machine whose program was built under its former name: built again under the new one, the former one gone when it is ours
+MF="$(find "$S" -name install-manifest | head -1)"
+mv "$S/basler/basler_acquire" "$S/basler/basler_meteor_night"; sed -i.bak 's#/basler_acquire$#/basler_meteor_night#' "$MF"; rm -f "$MF.bak"
+go "" -- install/install.sh --check --profile campaign
+has "former name: --check says it is used meanwhile" 'its former name, is used meanwhile'
+go "" -- install/install.sh --yes --profile campaign --only basler-build
+yes_f "former name: built under the new one" "$S/basler/basler_acquire"
+no_f "former name: the one the installer had built is gone" "$S/basler/basler_meteor_night"
+is "former name: the manifest names the new one only" "$(grep -c 'basler_meteor_night' "$MF")/$(grep -c '/basler_acquire$' "$MF")" 0/1
+printf '#!/bin/sh\n' > "$S/basler/basler_meteor_night"; chmod +x "$S/basler/basler_meteor_night"; rm "$S/basler/basler_acquire"
+go "" -- install/install.sh --yes --profile campaign --only basler-build
+yes_f "former name: a program built by hand is left alone" "$S/basler/basler_meteor_night"
+rm "$S/basler/basler_meteor_night"
 go "" -- install/install.sh --check --profile campaign
 is "campaign: --check is clean" "$RC" 0
 is "campaign: no required step missing" "$(grep -cE ' required +(missing|differs|unknown)' "$OUT")" 0
@@ -864,7 +877,7 @@ go "" -- install/install.sh --yes --profile campaign
 is "least: --yes ends well" "$RC" 0
 is "least: no GPS receiver in sight: gpsd is not installed, the time sources are left alone" "$(grep -cE 'apt-get install .*gpsd' "$LOG") $(ls "$S/root/etc/chrony/conf.d" 2> /dev/null | wc -l | tr -d ' ')" "0 0"
 no_f "least: no Basler camera nor Pylon: no usbfs unit" "$S/root/etc/systemd/system/usbfs-memory.service"
-no_f "least: ... and no Basler program" "$S/basler/basler_meteor_night"
+no_f "least: ... and no Basler program" "$S/basler/basler_acquire"
 yes_f "least: FMDT is recommended: built by --yes" "$S/ws/fmdt/build/bin/fmdt-detect-opt-no-fail"
 go "" -- install/install.sh --check --profile campaign
 is "least: --check is clean without GPS nor Basler" "$RC $(grep -cE '^(gps|chrony-gps|usbfs|pylon|basler-build) +optional +missing' "$OUT")" "0 5"

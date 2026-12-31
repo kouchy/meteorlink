@@ -1,4 +1,4 @@
-// basler_meteor_night: whole-night acquisition for meteor observation.
+// basler_acquire: whole-night acquisition for meteor observation.
 //
 // One process, three threads:
 //   - grab thread (main):  Pylon grab loop, copies each frame into a pre-allocated RAM pool (never blocks on disk

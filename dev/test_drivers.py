@@ -11,7 +11,7 @@ touches a camera:
     that writes gray frames, a fake ffprobe and a fake v4l2-ctl (Python scripts written here, named by the variables
     FFMPEG, FFPROBE, V4L2_CTL), so that it is tested on macOS too. A real webcam is not tested here.
 
-  - the Basler driver runs a fake basler_meteor_night (a Python script that records its arguments and writes the
+  - the Basler driver runs a fake basler_acquire (a Python script that records its arguments and writes the
     files of a night) and reads a fake /sys/bus/usb/devices: what is checked is the translation of the contract into
     the options of the program, the signals passed on, the pruning of a preview, not the program itself;
   - the direct reader of the V4L2 driver (ioctl, mmap) runs in this process against a fake kernel (KERNEL of the
@@ -1675,7 +1675,7 @@ def test_v4l2_direct_refused(tmp):
 
 
 # ------------------------------------------------------------------------------------------------------------------ #
-# Basler driver, around a fake basler_meteor_night
+# Basler driver, around a fake basler_acquire
 # ------------------------------------------------------------------------------------------------------------------ #
 
 FAKE_BASLER = r"""
@@ -1689,7 +1689,7 @@ with open(log, "a") as f:
 def say(m):
     sys.stderr.write("[%s] %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), m)); sys.stderr.flush()
 if "--help" in a:
-    print("Usage: basler_meteor_night ...\n                         Codecs built in: none zstd")
+    print("Usage: basler_acquire ...\n                         Codecs built in: none zstd")
     if os.environ.get("FAKE_FEATURES"):   # (a program of before this line existed says nothing)
         print("  --no-segment-lines     No log line per segment\nContract features: " + os.environ["FAKE_FEATURES"])
     sys.exit(1)
@@ -1744,8 +1744,8 @@ sys.exit(0)
 
 
 def fake_basler(tmp):
-    """A fake basler_meteor_night and a fake /sys/bus/usb/devices (a Basler camera on USB 3, a mouse)."""
-    usb, prog = os.path.join(tmp, "usb"), os.path.join(tmp, "basler_meteor_night")
+    """A fake basler_acquire and a fake /sys/bus/usb/devices (a Basler camera on USB 3, a mouse)."""
+    usb, prog = os.path.join(tmp, "usb"), os.path.join(tmp, "basler_acquire")
     for n, vendor, product, serial, speed in (("2-1", "2676", "acA1920-40um", "40123456", "5000"),
                                               ("1-3", "046d", "USB Mouse", "", "12")):
         os.makedirs(os.path.join(usb, n))
@@ -2000,7 +2000,7 @@ def test_basler_acquire(tmp):
                  ("--exposure-us", "39800"), ("--pixel-format", "Mono8"), ("--serial", "40123456")):
         assert opt(a, k) == v, (k, opt(a, k), a)
     assert "--fmdt-shift" not in a and "--duration-min" not in a
-    assert "--ram-mb" not in a   # a night: the pool of basler_meteor_night itself (4096 MB, as the nights of 2026)
+    assert "--ram-mb" not in a   # a night: the pool of basler_acquire itself (4096 MB, as the nights of 2026)
     assert "--no-segment-lines" not in a   # a night: each segment opened is a line of the log
     assert os.path.exists(os.path.join(out, "config", "camera_config.toml"))
     assert glob.glob(os.path.join(out, "acquisition", "summary_*.txt"))   # the program ended cleanly
@@ -2016,6 +2016,30 @@ def test_basler_acquire(tmp):
     assert rc == 1 and "built with none, zstd" in err, err
     rc, _, err = run([BASLER, "acquire", "--camera", "emulator", "--out", out2], env=env)
     assert rc == 1 and "Mono8 only" in err and len(basler_calls(env)) == n, err
+
+
+def test_basler_former_name(tmp):
+    """The acquisition program was called basler_meteor_night: one built under that name is used until the new one is there,
+    and a night that runs under it is still seen."""
+    env, here = fake_basler(tmp), os.path.join(tmp, "drivers", "basler")
+    prog = env.pop("METEORLINK_BASLER_BIN")
+    for d in ("basler", "common"):
+        shutil.copytree(os.path.join(ROOT, "drivers", d), os.path.join(tmp, "drivers", d),
+                        ignore=shutil.ignore_patterns("basler_acquire", "basler_meteor_night", "__pycache__"))
+
+    def said():
+        rc, out, err = run([os.path.join(here, "meteorlink-basler"), "check", "--camera", "40123456"], env=env)
+        c = next(c for c in json.loads(out)["checks"] if c["name"] == "program")
+        return c["level"], c["detail"]
+    level, detail = said()
+    assert level == "error" and "basler_acquire not found" in detail, (level, detail)
+    shutil.copy(prog, os.path.join(here, "basler_meteor_night"))
+    level, detail = said()
+    assert level == "ok" and detail.endswith("/basler_meteor_night"), (level, detail)
+    shutil.copy(prog, os.path.join(here, "basler_acquire"))
+    level, detail = said()
+    assert level == "ok" and detail.endswith("/basler_acquire"), (level, detail)
+    return "none, the former one, the new one"
 
 
 def test_basler_preview_emulator(tmp):

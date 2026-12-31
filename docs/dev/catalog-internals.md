@@ -492,7 +492,7 @@ takes the waiting requests one at a time, the oldest first (by their id, which c
 [FMDT](https://github.com/alsoc/fmdt) on the whole session:
 
 - the frames are sent to FMDT as the acquisition sent them during the night: through a named pipe in its RAW-STREAM
-  format, each frame converted to 8 bits as `basler_meteor_night` converts it (value minus the black level, shifted
+  format, each frame converted to 8 bits as `basler_acquire` converts it (value minus the black level, shifted
   right, within 0..255). The shift is the one the acquisition wrote in the `session_*.json` in force for each segment
   (`fmdt_shift`: 2 for Mono12 and Mono12p with the FMDT presets of Campaign); when it wrote none (older nights), the table
   of the acquisition (Mono8 0, Mono12 and Mono12p 4), and `run.json` says it was assumed. The black level of each

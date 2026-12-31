@@ -1,5 +1,5 @@
-# The Basler driver of MeteorLink: basler_meteor_night needs the pylon SDK (PYLON_ROOT, default /opt/pylon).
-#   make                         basler_meteor_night
+# The Basler driver of MeteorLink: basler_acquire needs the pylon SDK (PYLON_ROOT, default /opt/pylon).
+#   make                         basler_acquire
 #   make bin2binz                the test tool of the compressed segments (no pylon)
 ifeq ($(shell uname -s),Darwin)
 # macOS: the pylon framework (PYLON_FRAMEWORK); built for its architecture (pylon 6: x86_64 only, run by Rosetta)
@@ -28,7 +28,7 @@ SEGZ_FLAGS += -DHAVE_LZ4
 SEGZ_LIBS  += -l:liblz4.so.1
 endif
 
-basler_meteor_night: basler_meteor_night.cpp segz.hpp
+basler_acquire: basler_acquire.cpp segz.hpp
 	$(CXX) -std=c++17 -O2 -Wall $(PYLON_CXXFLAGS) $(CPPFLAGS) $(SEGZ_FLAGS) -o $@ $< $(LDFLAGS) $(LDLIBS) $(SEGZ_LIBS) -pthread
 
 # test tool: a raw segment through the writer of the acquisition program (no camera, no pylon)
@@ -36,6 +36,6 @@ bin2binz: bin2binz.cpp segz.hpp
 	$(CXX) -std=c++17 -O2 -Wall $(SEGZ_FLAGS) -o $@ $< $(SEGZ_LIBS)
 
 clean:
-	rm -f basler_meteor_night bin2binz
+	rm -f basler_acquire basler_meteor_night bin2binz   # (basler_meteor_night: its name before December 2026)
 
 .PHONY: clean

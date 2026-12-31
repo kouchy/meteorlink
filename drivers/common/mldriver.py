@@ -378,7 +378,7 @@ class Driver:
 
     def acquire(self, args, manifest, preview):
         """acquire and preview. Default: the frames of camera(), written by this library. A driver whose own program
-        records (basler_meteor_night) runs it here instead."""
+        records (basler_acquire) runs it here instead."""
         return acquire(args, manifest, self, preview)
 
 
@@ -782,14 +782,14 @@ class FmdtFeed(threading.Thread):
 
     def _measure(self, data, smooth):
         """The sky background (median of a sample of the frame), plus --fmdt-black-offset, plus an adaptive margin
-        above the noise: max(0, sigma * noise - noise_free) gray8 levels, noise = 1.4826 MAD (as basler_meteor_night)."""
+        above the noise: max(0, sigma * noise - noise_free) gray8 levels, noise = 1.4826 MAD (as basler_acquire)."""
         sample = sorted(data[::97])
         m = sample[len(sample) // 2] if sample else 0
         dev = sorted(abs(v - m) for v in sample)
         noise = 1.4826 * dev[len(dev) // 2] if dev else 0.0
         unit = float(1 << self.shift)
         margin = max(0.0, self.sigma * noise / unit - self.noise_free) * unit
-        self.stats.fmdt_noise = noise   # raw units, as basler_meteor_night prints it
+        self.stats.fmdt_noise = noise   # raw units, as basler_acquire prints it
         target = m + self.offset + margin
         smooth = target if smooth < 0 else 0.5 * smooth + 0.5 * target
         self.black = max(0, round(smooth))
