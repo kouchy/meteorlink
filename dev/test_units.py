@@ -6,6 +6,7 @@ on pseudo terminals). Nothing of the machine is used.
     python3 -B dev/test_units.py
 """
 
+import contextlib
 import importlib.util
 import io
 import os
@@ -283,11 +284,13 @@ class GpsDetect(unittest.TestCase):
     def listen(self, message):
         """detect() on a pseudo terminal where message is written several times."""
         master, slave = os.openpty()
+        os.set_blocking(master, False)   # (nobody reads any more once detect() is done: a write would wait for ever)
         stop = threading.Event()
 
         def talk():
             while not stop.wait(0.05):
-                os.write(master, message)
+                with contextlib.suppress(BlockingIOError):
+                    os.write(master, message)
         t = threading.Thread(target=talk)
         t.start()
         try:
@@ -322,7 +325,6 @@ class Sounds(unittest.TestCase):
 
     def test_no_audio_output(self):
         """Without pw-cat a sound is lost: said once, not tried again and again."""
-        import contextlib
         import io
         import time
         import numpy as np
