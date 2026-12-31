@@ -298,9 +298,11 @@ compares it at each speed as during a night. It is refused while a camera record
 state folder, by camera, with the size, the pixel format and the rate of the frames: a camera whose settings say something
 else is said to be not measured. (A camera that does not say its size is taken for the one measured: the texts name that size.)
 
-`say()` makes the checks of the pre-flight: too slow (less than the rate of the camera), just enough (less than `MARGIN`, 1.3
-times it), and the free space to keep when it is less than what the encoder and the driver need on a disk that fills. A
-warning in every case.
+`say()` makes the checks of the pre-flight: too slow (less than the rate of the camera), fast enough alone only (less than
+`MARGIN` times it), and the free space to keep when it is less than what the encoder and the driver need on a disk that
+fills. A warning in every case. `MARGIN` is 2: with the camera and the detection beside it, the encoder does about half of
+what was measured alone (Raspberry Pi 5). How late it ends, the raw files that wait and `rate_left()`, what stays on the
+disk for each hour of night, are counted at that speed.
 
 **In Monitor.** `info()` reads what the night runner wrote of the encoder (`encoder` of `run.json`: its pid, its launch, why there is
 none) and the state file the encoder writes (`events/encoder_state.json`), and says in one word (`phase`) what it does. `alerts()`

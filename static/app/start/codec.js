@@ -28,14 +28,16 @@ function speedsOf(key, values, quality) {
   return (k.speeds || {})[quality] || {};
 }
 const fpsOf = (key, values) => (shapeOf(key, values) || {}).fps || ((((DEF || {}).codec || {}).known || {})[key] || {}).fps || null;
-const pace = (m, fps) => m.fps < fps ? 'slow' : m.fps < ((DEF.codec || {}).margin || 1.3) * fps ? 'tight' : 'ok';
-// GB/h that stay on the disk of a full recording: the videos of what is encoded, the raw files of what is not yet. null: not measured
-export function codecRate(t) {
+const margin = () => (DEF.codec || {}).margin || 2;   // beside the camera and the detection, the encoder does 1/margin of what was measured alone
+const pace = (m, fps) => m.fps < fps ? 'slow' : m.fps < margin() * fps ? 'tight' : 'ok';
+// GB/h that stay on the disk of a full recording: the videos of what is encoded, the raw files of what is not yet, made
+// smaller by their compression when it was measured (ratio). null: not measured
+export function codecRate(t, ratio) {
   if (!codecOn(t) || keepMeteors()) return null;
   const m = speedsOf(t.camera, t.settings || {}, t.codec)[t.codec_speed], fps = fpsOf(t.camera, t.settings || {}), raw = rateOf(t.camera, t.settings || {});
   if (!m || !fps || !raw) return null;
-  const done = Math.min(1, m.fps / fps);
-  return raw * (1 - done) + done * m.kb * 1e3 * fps * 3600 / 1e9;
+  const done = Math.min(1, m.fps / (margin() * fps));
+  return raw * (1 - done) / (ratio || 1) + done * m.kb * 1e3 * fps * 3600 / 1e9;
 }
 export function fillCodec(t) {   // the two lists, from what the tab holds
   $('#f_codec').innerHTML = Object.entries(NAMES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
@@ -64,12 +66,12 @@ export function updCodec() {
   const list = done.length ? `<br>Measured on ${esc(k.w)}×${esc(k.h)} images: ${done.map(([s, x]) => `<span class="nw">${esc(s)}: ${num(x.fps)} frames/s, ${num(x.kb)} kB a frame</span>`).join(' · ')}` : '';
   const err = RUN.last === key + q ? `<span class="lvl error">${esc(RUN.error)}</span> ` : '';
   if (meteors) info.innerHTML = err + 'The events are encoded one after the other, once written: any speed will do. A slower one makes smaller files.' + list;
-  else if (!m || !fps) info.innerHTML = err + `<span class="lvl warn">Not measured for this camera as it is set.</span> A machine that is too slow loses nothing: the raw files wait on the disk and are encoded after the night.` + list;
+  else if (!m || !fps) info.innerHTML = err + `<span class="lvl warn">Not measured for this camera as it is set.</span> A machine that is too slow loses nothing while the disk has room: the raw files wait there and are encoded after the night.` + list;
   else {
-    const p = pace(m, fps), good = done.filter(([, x]) => pace(x, fps) !== 'slow').map(([s]) => s);
-    info.innerHTML = err + (p === 'slow' ? `<span class="lvl warn">Too slow here: ${num(m.fps)} frames/s, the camera gives ${num(fps)}.</span> Nothing is lost: the raw files wait on the disk, and each hour of night needs ${num(60 * (fps / m.fps - 1))} min more after it.` +
-        (good.length ? ` Fast enough: ${esc(good.join(', '))}.` : '')
-      : p === 'tight' ? `<span class="lvl warn">Just fast enough: ${num(m.fps)} frames/s, the camera gives ${num(fps)}.</span> The detection takes its part of the processor during a night: the encoder may fall behind, and nothing is lost then.`
+    const p = pace(m, fps), holds = done.filter(([, x]) => pace(x, fps) === 'ok').map(([s]) => s), quick = done.filter(([, x]) => x.fps > 1.1 * m.fps).map(([s]) => s);
+    info.innerHTML = err + (p !== 'ok' ? `<span class="lvl warn">${p === 'slow' ? 'Too slow here' : 'It will fall behind'}: ${num(m.fps)} frames/s, the camera gives ${num(fps)}.</span> ` +
+        `During a night, with the camera and the detection beside it, the encoder does about half of that. Nothing is lost while the disk has room: the raw files wait there, and each hour of night needs about ${num(60 * (fps / m.fps - 1 / margin()))} min more after it.` +
+        (holds.length ? ` Fast enough: ${esc(holds.join(', '))}.` : quick.length ? ` Less late: ${esc(quick.join(', '))}.` : '')
       : `<span class="lvl ok">Fast enough: ${num(m.fps)} frames/s, the camera gives ${num(fps)}.</span>`) + list;
   }
 }

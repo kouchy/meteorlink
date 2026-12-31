@@ -31,7 +31,7 @@ def check(what, ok, detail=""):
 HIGH = {"quality": "high", "speed": "superfast"}
 MAN = {"pixel_formats": ["Mono12p", "Mono8"], "rates": [{"pixel_format": "Mono12p", "width": 1920, "height": 1200, "fps": 25.0, "gb_per_hour": 311.0}]}
 KNOWN = {"w": 1920, "h": 1200, "fmt": "Mono12p", "fps": 25.0, "speeds": {"high": {"superfast": {"fps": 20.0, "kb": 17.0}, "ultrafast": {"fps": 30.0, "kb": 24.0}},
-                                                                       "lossless": {"ultrafast": {"fps": 47.0, "kb": 84.0}}}}
+                                                                       "lossless": {"ultrafast": {"fps": 55.0, "kb": 84.0}}}}
 WANT = ("Mono12p", 1920.0, 1200.0, 25.0)
 SET = {"width": 1920, "height": "1200", "fps": 25}
 
@@ -67,16 +67,16 @@ def test_say():
           and codec.measured(KNOWN, HIGH, ("Mono12p", 1280.0, 1200.0, 25.0)) is None and codec.measured({}, HIGH, WANT) is None
           and codec.measured(KNOWN, HIGH, ("Mono12p", None, None, None)) and codec.measured({"speeds": {"high": {"superfast": {"fps": "x"}}}}, HIGH, (None,) * 4) is None)
     p = lambda f: codec.pace({"fps": f}, 25.0)
-    check("too slow, just fast enough, fast enough", [p(24.9), p(25), p(32), p(33)] == ["slow", "tight", "tight", "ok"])
+    check("too slow, fast enough alone, fast enough during a night", [p(24.9), p(25), p(49), p(50)] == ["slow", "tight", "tight", "ok"])
     left = codec.rate_left(311.0, m(), 25.0)
-    check("what stays on the disk: the videos, and the raw files that wait", abs(left - (311.0 * 0.2 + 0.8 * 17e3 * 25 * 3600 / 1e9)) < 0.01
-          and abs(codec.rate_left(311.0, m(speed="ultrafast"), 25.0) - 2.16) < 0.01, left)
+    check("what stays on the disk: the videos, and the raw files that wait", abs(left - (311.0 * 0.6 + 0.4 * 17e3 * 25 * 3600 / 1e9)) < 0.01
+          and abs(codec.rate_left(311.0, m(speed="ultrafast"), 25.0) - (311.0 * 0.4 + 0.6 * 24e3 * 25 * 3600 / 1e9)) < 0.01, left)
     say = lambda c=HIGH, full=True, k=KNOWN, **x: codec.say(c, full, k, WANT, **dict({"rate_gb_h": 311.0, "hours": 10.0, "keep_gb": 20.0}, **x))
     r = {n: (lv, t) for n, lv, t in say()}
-    check("too slow: a warning with how late, how much waits, and which speed holds; never an error", r["Codec: speed"][0] == "warn" and "TOO SLOW" in r["Codec: speed"][1]
-          and "2.5 h more" in r["Codec: speed"][1] and "622 GB" in r["Codec: speed"][1] and "ultrafast" in r["Codec: speed"][1], r)
+    check("too slow: a warning with how late, how much waits, and which speed is quicker; never an error", r["Codec: speed"][0] == "warn" and "TOO SLOW" in r["Codec: speed"][1]
+          and "7.5 h more" in r["Codec: speed"][1] and "1866 GB" in r["Codec: speed"][1] and "Less late with ultrafast" in r["Codec: speed"][1], r)
     check("... the low bits are said to be gone, and the room kept is enough", "cannot be brought back" in r["Codec: 8-bit high quality, superfast"][1] and "Codec: room" not in r, r)
-    check("just fast enough: a warning; with room to spare: none", [x[1] for x in say(dict(HIGH, speed="ultrafast"))] == ["ok", "warn"]
+    check("fast enough alone only: a warning; with room to spare: none", [x[1] for x in say(dict(HIGH, speed="ultrafast"))] == ["ok", "warn"]
           and [x[1] for x in say({"quality": "lossless", "speed": "ultrafast"})] == ["ok", "ok"])
     check("the camera says no rate: the one that was measured of it counts", "gives 25" in codec.say(HIGH, True, KNOWN, ("Mono12p", None, None, None))[1][2]
           and "1920 x 1200" in codec.say(HIGH, True, KNOWN, ("Mono12p", None, None, None))[1][2])
@@ -97,12 +97,14 @@ def test_preflight(tmp):
                                                                                             "free_gb": 1000.0, "total_gb": 2000.0, "default": True}]),
                         (checks, "default_folder", lambda: {"key": "k", "path": tmp}), (checks, "check_gps", lambda: {"mode": 0}), (checks, "gps_set_up", lambda: False)):
             st.enter_context(mock.patch.object(o, n, v))
-        for name, k in (("raw", {}), ("ultra", {"codec": "high", "codec_speed": "ultrafast"}), ("bad", {"codec": "x"}), ("colour", {"codec": "high"})):
+        for name, k in (("raw", {}), ("ultra", {"codec": "high", "codec_speed": "ultrafast"}), ("sure", {"codec": "lossless", "codec_speed": "ultrafast"}), ("bad", {"codec": "x"}), ("colour", {"codec": "high"})):
             out[name] = {c["name"]: c for c in checks.preflight("cam:0", {"pixel_format": "BayerRG8"} if name == "colour" else {}, 10.0, keep_mode=dict({"keep": "full"}, **k))}
     f = {n: out[n]["Folder D (chosen)"] for n in out}
     check("the checks before a night: raw, the disk holds 3 h for the 10 h asked", f["raw"]["level"] == "warn" and not [n for n in out["raw"] if n.startswith("Codec")], f["raw"])
-    check("... in videos at a speed that was measured, it holds the night, and says it is an estimate", f["ultra"]["level"] == "ok" and "an estimate" in f["ultra"]["detail"]
-          and out["ultra"]["Codec: speed"]["level"] == "warn", (f["ultra"], out["ultra"].get("Codec: speed")))
+    check("... in videos at a speed that was measured, it holds the night, and says it is an estimate", f["sure"]["level"] == "ok" and "an estimate" in f["sure"]["detail"]
+          and out["sure"]["Codec: speed"]["level"] == "ok", (f["sure"], out["sure"].get("Codec: speed")))
+    check("... at one that falls behind during the night, the raw files that wait are counted: 7.8 h of the 10", f["ultra"]["level"] == "warn"
+          and out["ultra"]["Codec: speed"]["level"] == "warn" and "126 GB/h" in f["ultra"]["detail"], (f["ultra"], out["ultra"].get("Codec: speed")))
     check("... a codec that cannot be read, a format that cannot be encoded: an error", out["bad"]["Codec"]["level"] == out["colour"]["Codec"]["level"] == "error", out["bad"])
 
 

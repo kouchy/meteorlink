@@ -186,7 +186,7 @@ def preflight(camera=None, settings=None, hours=None, folder=None, night=None, k
     m = codec.measured(speed, co, shape) if co and not mo else None
     stays = codec.rate_left(rate, m, shape[3] or speed["fps"]) if m else rate
     if m:
-        mo_note = " (encoded: about %.0f GB/h stay, an estimate from the frames measured)" % stays
+        mo_note = " (encoded: about %.0f GB/h stay, fewer when the raw files are compressed: an estimate from the frames measured)" % stays
 
     def room(free_gb):   # (level, hours of recording) of a disk
         if mo:   # the buffer must fit; past it only the events stay

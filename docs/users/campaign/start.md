@@ -148,7 +148,7 @@ recording** the encoder has to follow the camera. **Measure the encoder** says w
 images from the preview of the camera, encodes them at the four speeds in about half a minute, and shows how many images
 per second this machine does. It does nothing while a camera records.
 
-A machine that is **too slow loses nothing**: the raw files wait on the disk, take their room, and are encoded after the
+A machine that is **too slow loses nothing** while the disk has room: the raw files wait on the disk, take their room, and are encoded after the
 night. Start warns you, with how long that takes and how much room it needs, and lets you go on. Measured on a Raspberry Pi 5 with
 nothing else running, for a camera that gives 25 images per second:
 
@@ -157,7 +157,9 @@ nothing else running, for a camera that gives 25 images per second:
 | *8-bit lossless* | 50 | 30 | 25 | 16 |
 | *8-bit high quality* | 32 | 24 | 24 | 20 |
 
-The detection and the camera take their part of the processor during a night: choose a speed with some margin. In the
+The detection and the camera take their part of the processor during a night, and the encoder then does about half of these
+numbers: only a speed that does twice the rate of the camera follows it. Any other falls behind, and the raw files that wait
+take room until the encoder is done after the night: Start counts them in what the disk holds. In the
 Viewer nothing changes, but the line of the image says *8 bits (H.264)*. With **Multiple nights**, an evening that cannot be
 encoded is recorded raw, and so is one asked for the meteors only that has to be recorded in full. ffmpeg is needed; without it only *Raw* can be chosen.
 

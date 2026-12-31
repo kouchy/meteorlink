@@ -72,7 +72,7 @@ CHECKS = ("count", "read", "compare")                      # each one does what 
 BITS = {"Mono8": 8, "Mono10": 10, "Mono12": 12, "Mono12p": 12, "Mono16": 16}   # pixel formats that can be encoded
 KEYINT = 25            # a key frame every 25 frames: any frame is found in a fraction of a second (measured)
 THREADS = 2            # of libx264: more brings nothing next to the detection (measured)
-MAX_DIFF = 16          # "high": gray levels (of 255) between a pixel and its source, at most (2 measured on a night sky)
+MAX_DIFF = 16          # "high": gray levels (of 255) between a pixel and its source, at most (2 measured on a night sky, 8 on the demo videos)
 MEAN_DIFF = 1.0        # ... and between the mean of the absolute differences of a frame
 TIMEOUT_S = 120        # ffmpeg is stopped beyond this, plus TIMEOUT_FRAME_S per frame
 TIMEOUT_FRAME_S = 2.0
@@ -342,7 +342,7 @@ def command(ff, w, h, fps, quality, speed, threads, out):
     # "+gray": ffmpeg ends with an error rather than choosing another pixel format, and converts nothing by itself;
     # full range said on both sides: no value is scaled; passthrough: no frame is repeated nor dropped to hold a rate
     # mbtree=0: veryfast and fast give fewer bits to what does not last, a meteor for one (on the
-    # demo videos a pixel was 64 gray levels away from its source, 7 without it); ultrafast and superfast never do
+    # demo videos a pixel was 64 gray levels away from its source with fast, 8 without it); ultrafast and superfast never do
     return [ff, "-hide_banner", "-nostdin", "-loglevel", "error", "-xerror", "-y",
             "-f", "rawvideo", "-pix_fmt", "gray", "-color_range", "pc", "-s", "%dx%d" % (w, h), "-r", "%g" % fps, "-i", "pipe:0", "-an",
             "-c:v", "libx264", "-preset", speed, "-crf", str(QUALITIES[quality]), "-g", str(KEYINT), "-keyint_min", str(KEYINT),

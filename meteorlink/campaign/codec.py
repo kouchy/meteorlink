@@ -34,7 +34,8 @@ from meteorlink.recording import encode, encoder, events, launches, layout, segz
 RAW = "raw"
 SPEED = "superfast"        # when Start gives none
 NAMES = {"lossless": "8-bit lossless", "high": "8-bit high quality"}
-MARGIN = 1.3               # a machine that encodes less than this many times the rate of the camera holds it with nothing to spare
+MARGIN = 2.0               # with the camera and the detection beside it the encoder does about half of what was measured alone
+                           # (Raspberry Pi 5, 2048 x 1536, high, superfast: 12 frames/s before the night, 6.6 during it)
 SEGMENT_S = 120            # the length of a segment when Start gives none (the driver's)
 FRAMES = 150               # encoded at each speed ...
 FRAMES_LEAST = 25          # ... made of this many different ones at least, or of 2 s of them (a preview keeps the last seconds only)
@@ -120,14 +121,14 @@ def measured(k, codec, want):
 
 
 def pace(m, fps):
-    """"ok", "tight" (it holds the rate with nothing to spare), "slow"."""
+    """"ok", "tight" (alone it holds the rate, during a night it may not), "slow"."""
     return "slow" if m["fps"] < fps else "tight" if m["fps"] < MARGIN * fps else "ok"
 
 
 def rate_left(rate_gb_h, m, fps):
     """GB per hour that stay on the disk while the night records in full: the videos of what is encoded, the raw files of
-    what is not yet."""
-    done = min(1.0, m["fps"] / fps)
+    what is not yet (rate_gb_h as the camera gives them: a compression makes them smaller)."""
+    done = min(1.0, m["fps"] / (MARGIN * fps))
     return rate_gb_h * (1.0 - done) + done * m["kb"] * 1e3 * fps * 3600 / 1e9
 
 
@@ -141,21 +142,21 @@ def say(codec, full, k, want, rate_gb_h=None, hours=None, segment_s=None, keep_g
     fps, m = want[3] or k.get("fps"), measured(k, codec, want)
     if not m or not fps:
         out.append(("Codec: speed", "warn", "not measured for this camera as it is set (Start, Measure the encoder). A machine that is too slow "
-                    "loses nothing: the raw files wait on the disk, take their room, and are encoded after the night"))
+                    "loses nothing while the disk has room: the raw files wait there and are encoded after the night"))
     else:
         p = pace(m, fps)
         txt = "%.0f frames/s measured here with nothing else running, on frames of %s x %s; the camera gives %.0f" % (m["fps"], k.get("w"), k.get("h"), fps)
-        if p == "slow":
-            txt += ": TOO SLOW. Nothing is lost, the raw files wait on the disk"
-            if hours:
-                late = hours * (fps / m["fps"] - 1.0)
-                txt += "; after %.1f h the encoder needs %.1f h more" % (hours, late)
+        if p != "ok":
+            txt += (": TOO SLOW" if p == "slow" else "") + (". With the camera and the detection beside it, the encoder does about half of that during a night: "
+                                                            "it falls behind. Nothing is lost while the disk has room, the raw files wait there")
+            if hours:   # half of its speed during the night, all of it after
+                txt += "; after %.1f h the encoder needs about %.1f h more" % (hours, hours * (fps / m["fps"] - 1.0 / MARGIN))
                 if rate_gb_h:
-                    txt += ", and about %.0f GB of raw files wait" % (hours * rate_gb_h * (1.0 - m["fps"] / fps))
-            quick = [s for s in encode.SPEEDS if (x := measured(k, dict(codec, speed=s), want)) and pace(x, fps) != "slow"]
-            txt += ". %s" % ("It holds with %s" % " or ".join(quick) if quick else "A faster speed takes less time" if codec["speed"] != encode.SPEEDS[0] else "The other codec may hold")
-        elif p == "tight":
-            txt += ": it just holds. The detection and the driver take their part of the processor: it may fall behind, and nothing is lost then"
+                    txt += ", and about %.0f GB of raw files wait (fewer when they are compressed)" % (hours * rate_gb_h * (1.0 - m["fps"] / (MARGIN * fps)))
+            other = {s: x for s in encode.SPEEDS if (x := measured(k, dict(codec, speed=s), want))}
+            holds, quick = [s for s, x in other.items() if pace(x, fps) == "ok"], [s for s, x in other.items() if x["fps"] > 1.1 * m["fps"]]
+            if holds or quick:
+                txt += ". %s" % ("It holds with %s" % " or ".join(holds) if holds else "Less late with %s" % " or ".join(quick))
         out.append(("Codec: speed", "ok" if p == "ok" else "warn", txt))
     if rate_gb_h and keep_gb is not None:
         seg = rate_gb_h * (segment_s or SEGMENT_S) / 3600.0

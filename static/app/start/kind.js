@@ -39,7 +39,7 @@ export function updPix() {
   const cr = fd.compress && fd.compress !== 'none' ? cmpRatio(key, fd.compress) : null;
   if (rate && fd.compress && fd.compress !== 'none') txt += cr && d && d.free_gb != null ? ` · with ${fd.compress} ÷${num(cr, 2)} (measured): ≈ ${num(Math.max(0, d.free_gb - keep) / (rate / cr), 1)} h`
     : ` · with ${fd.compress}: fewer GB/h, Measure the compression says how many`;
-  const kept = codecRate(readDom());
+  const kept = codecRate(readDom(), cr);
   if (kept) txt += ` · with the codec: ≈ ${num(kept)} GB/h stay` + (d && d.free_gb != null ? `, ${num(Math.max(0, d.free_gb - keep) / kept, 1)} h` : '');
   $('#pixInfo').textContent = txt;
 }
