@@ -63,19 +63,7 @@ viewer ([below](#the-viewer-its-modules-and-the-state-r)).
 
 ## The layers of `static/app`
 
-```mermaid
-flowchart BT
-  ui["static/ui<br/>tokens, styles, icons, settings"]
-  base["app/base<br/>core, hooks, theme, refresh, datetime"]
-  replay["app/replay<br/>viewer of a recorded night, labels"]
-  campaign["app/* (the rest)<br/>tabs of Campaign"]
-  catalog["static/catalog<br/>pages of the Catalog"]
-  base --> replay --> campaign
-  base --> catalog
-  replay --> catalog
-  campaign -. "fills up.* (main.js)" .-> base
-  catalog -. "fills up.* (viewer.js)" .-> base
-```
+![The layers of the browser side: static/app/base, imported by app/replay and by the Catalog, app/replay, imported by the tabs of Campaign and by the Catalog, and the hooks these two give back to base](../../assets/diagrams/dev-front-layers.svg){ width="100%" }
 
 | Layer | What it holds | May import |
 |---|---|---|

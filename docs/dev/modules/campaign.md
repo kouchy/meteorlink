@@ -73,31 +73,7 @@ the night: [Night layout](../../users/night-layout.md); the routes: [the HTTP AP
 
 The last picture shows which module calls which.
 
-```mermaid
-flowchart LR
-  web["web.py routes"] --> launch["launch: start, stop, end time"]
-  web --> status["status: build_status"]
-  web --> checks["checks: preflight, clock, GPS"]
-  web --> camera["camera: configure, preview"]
-  web --> fmdt["fmdt: apply live, pause, retry"]
-  web --> presets["presets: FMDT presets"]
-  web --> live["live: latest frame, black level"]
-  web --> logs["logs: Logs tab"]
-  launch --> camnames["camnames: the name of a camera, its folder"]
-  launch --> drivers["drivers: manifests, probe, check"]
-  camera --> drivers
-  checks --> drivers
-  launch -- "plan.json" --> nightctl["nightctl: unit, start, stop, signals"]
-  nightctl -- "systemd --user" --> runner[["nightrun.py: driver, FMDT, GPS, clock"]]
-  runner -- "run.json" --> night["night: current_night"]
-  night --> procs["procs: pids of run.json"]
-  status --> night
-  status --> acqlog["acqlog: acquisition.log"]
-  status --> checks
-  checks --> disks["disks: mounted disks, night folders"]
-  recordinghost["recordinghost"] -- "Host of recording" --> disks
-  recordinghost --> night
-```
+![The modules of meteorlink.campaign: what the routes of web.py call, and what launch, camera, checks and status call in turn, down to the night runner and its run.json](../../assets/diagrams/dev-campaign-modules.svg){ width="100%" }
 
 **What the package must never do.** Hold the night in the dashboard process: the runner is the only parent of the
 driver and of FMDT, in a unit of its own, so a restart of the service cannot touch it. Keep state that the files of

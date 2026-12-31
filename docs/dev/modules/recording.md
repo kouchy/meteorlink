@@ -44,30 +44,7 @@ frames numbered `g` with its detections and labels. The
 **readers** (`formats`) open a folder as a *session* with a small fixed interface: the Catalog indexes and
 fingerprints through them, and users read their data with them ([The Python package](../../users/python.md)).
 
-```mermaid
-flowchart TB
-  app["Campaign or Catalog"] -- "set_host" --> host[host]
-  app -- "set_traj_dir, set_follow" --> replay
-  app -- "routes of the viewer" --> rv[review]
-  rv -- "night_of" --> rmsnight[rmsnight]
-  rmsnight -- "ours" --> replay["replay: Night, detections"]
-  rmsnight -- "RMS, videos" --> fr["formats.rms, formats.video"]
-  replay --> segz[segz]
-  replay -- "which night is running" --> host
-  rv --> gt["groundtruth: Store"]
-  rv --> proposal[proposal]
-  proposal --> gt
-  rv --> video[video] --> overlay[overlay]
-  rv --> frames[frames] --> segz
-  frames -- "the slow steps, in C" --> native["native: fastpix.c"]
-  segz --> native
-  formats["formats: open_session"] --> seg["formats.segments"] --> replay
-  formats --> fr
-  logz[logz] -- "codecs" --> segz
-  replay --> layout["layout: paths in the folder of a camera"]
-  seg --> layout
-  rv --> layout
-```
+![The two ways into a recording: review, the routes of the viewer, and formats, the readers in Python; both end in replay, segz and the C module](../../assets/diagrams/dev-recording-modules.svg){ width="100%" }
 
 `fmdtparams` and `formats.rms_write` stand apart: the first is the one copy of the bounds of the FMDT settings
 (used by `campaign.presets`, `options`, `fmdt`, `nightrun` and `status`, and by `catalog.admin`, `runner` and

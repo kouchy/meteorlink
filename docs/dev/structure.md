@@ -74,18 +74,7 @@ built by the installer; `basler_meteor_night` and `bin2binz` in `drivers/basler/
 
 The package is in layers, and **an import never goes up**:
 
-```mermaid
-flowchart BT
-  core[meteorlink.core] --> recording[meteorlink.recording]
-  core --> machine[meteorlink.machine]
-  recording --> machine
-  recording --> campaign[meteorlink.campaign]
-  machine --> campaign
-  recording --> catalog[meteorlink.catalog]
-  campaign --> web[meteorlink.web, meteorlink.roles]
-  machine --> web
-  recording --> web
-```
+![The layers of the package, from meteorlink.core at the bottom to meteorlink.web at the top; the Catalog, on the side, imports recording and core](../assets/diagrams/dev-layers.svg){ width="100%" }
 
 An arrow goes from a module to one that may import it.
 

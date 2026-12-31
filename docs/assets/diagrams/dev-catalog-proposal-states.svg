@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 400" role="img" aria-labelledby="t d">
+  <title id="t">The states of a proposal</title>
+  <desc id="d">A proposal starts as waiting. It becomes accepted once every object is decided and one at least is accepted, or with Accept all, and refused once every object is refused, or with Refuse all; it stays waiting while some objects are left to decide. Accepted becomes refused with Refuse all or when every object is refused; refused becomes accepted with Accept all or when one object is accepted; a decision taken back brings either of them back to waiting. Remove takes the proposal out of the queue, from any state.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="399" rx="12"/>
+  <rect class="box" x="20" y="170" width="110" height="60" rx="6"/>
+  <text class="h" x="75" y="196.5" text-anchor="middle">Propose…</text>
+  <text class="s" x="75" y="213.5" text-anchor="middle">a visitor</text>
+  <path class="ln" d="M130 200H208" marker-end="url(#a)"/>
+  <rect class="wait" x="210" y="150" width="190" height="100" rx="6"/>
+  <text class="h" x="305" y="188" text-anchor="middle">waiting</text>
+  <text class="s" x="305" y="205" text-anchor="middle">some objects decided,</text>
+  <text class="s" x="305" y="222" text-anchor="middle">others left</text>
+  <rect class="ok" x="740" y="30" width="220" height="80" rx="6"/>
+  <text class="h" x="850" y="66.5" text-anchor="middle">accepted</text>
+  <text class="s" x="850" y="83.5" text-anchor="middle">one object at least</text>
+  <rect class="bad" x="740" y="290" width="220" height="80" rx="6"/>
+  <text class="h" x="850" y="326.5" text-anchor="middle">refused</text>
+  <text class="s" x="850" y="343.5" text-anchor="middle">every object</text>
+  <path class="ln" d="M280 150V56H738" marker-end="url(#a)"/>
+  <text class="s" x="300" y="46">every object decided, one at least accepted, or Accept all</text>
+  <path class="ln dash" d="M740 90H350V148" marker-end="url(#a)"/>
+  <text class="s" x="365" y="108">a decision taken back</text>
+  <path class="ln" d="M280 250V344H738" marker-end="url(#a)"/>
+  <text class="s" x="300" y="362">every object refused, or Refuse all</text>
+  <path class="ln dash" d="M740 310H350V252" marker-end="url(#a)"/>
+  <text class="s" x="365" y="302">a decision taken back</text>
+  <path class="ln" d="M800 110V288" marker-end="url(#a)"/>
+  <path class="ln" d="M900 290V112" marker-end="url(#a)"/>
+  <text class="s" x="790" y="190" text-anchor="end">Refuse all, or</text>
+  <text class="s" x="790" y="207" text-anchor="end">every object refused</text>
+  <text class="s" x="890" y="240" text-anchor="end">Accept all, or</text>
+  <text class="s" x="890" y="257" text-anchor="end">one accepted</text>
+  <text class="s" x="210" y="392">Remove takes the proposal out of the queue, from any of the three states.</text>
+</svg>

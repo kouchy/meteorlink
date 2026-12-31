@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 680" role="img" aria-labelledby="t d">
+  <title id="t">The modules of meteorlink.recording</title>
+  <desc id="d">Two ways in. The application, Campaign or Catalog, gives the host and calls review, the routes of the viewer. review uses groundtruth, proposal (which uses groundtruth), video (which uses overlay), frames and rmsnight. rmsnight opens a night of ours with replay, and RMS nights or videos with formats.rms and formats.video. The readers in Python go through formats, which uses the same formats.rms and formats.video, or formats.segments, which uses replay. replay and frames read the segments with segz, as logz does for its codecs; segz and frames use native, the C module fastpix.c. replay asks host which night is running. layout, the paths in the folder of a camera, is used by review, replay and formats.segments.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="679" rx="12"/>
+  <rect class="group" x="20" y="20" width="660" height="54" rx="6"/>
+  <text class="h" x="350" y="43.5" text-anchor="middle">Campaign or Catalog</text>
+  <text class="s" x="350" y="60.5" text-anchor="middle">set_host; set_traj_dir and set_follow of replay; the routes of the viewer</text>
+  <rect class="box" x="810" y="20" width="145" height="54" rx="6"/>
+  <text class="c" x="882.5" y="43.5" text-anchor="middle">host</text>
+  <text class="s" x="882.5" y="60.5" text-anchor="middle">what is running?</text>
+  <path class="ln" d="M680 47H808" marker-end="url(#a)"/>
+  <text class="s" x="744" y="39" text-anchor="middle">set_host</text>
+  <rect class="app" x="20" y="124" width="660" height="56" rx="6"/>
+  <text class="c" x="350" y="148.5" text-anchor="middle">review</text>
+  <text class="s" x="350" y="165.5" text-anchor="middle">the routes of the viewer: one night, its detections, its labels</text>
+  <path class="ln" d="M350 74V122" marker-end="url(#a)"/>
+  <rect class="app" x="700" y="124" width="255" height="56" rx="6"/>
+  <text class="c" x="827.5" y="148.5" text-anchor="middle">formats</text>
+  <text class="s" x="827.5" y="165.5" text-anchor="middle">open_session: the readers in Python</text>
+  <rect class="box" x="20" y="230" width="125" height="56" rx="6"/>
+  <text class="c" x="82.5" y="254.5" text-anchor="middle">groundtruth</text>
+  <text class="s" x="82.5" y="271.5" text-anchor="middle">Store</text>
+  <path class="ln" d="M82.5 180V228" marker-end="url(#a)"/>
+  <rect class="box" x="165" y="230" width="115" height="56" rx="6"/>
+  <text class="c" x="222.5" y="254.5" text-anchor="middle">proposal</text>
+  <text class="s" x="222.5" y="271.5" text-anchor="middle">of labels</text>
+  <path class="ln" d="M222.5 180V228" marker-end="url(#a)"/>
+  <rect class="box" x="300" y="230" width="115" height="56" rx="6"/>
+  <text class="c" x="357.5" y="254.5" text-anchor="middle">video</text>
+  <text class="s" x="357.5" y="271.5" text-anchor="middle">extracts</text>
+  <path class="ln" d="M357.5 180V228" marker-end="url(#a)"/>
+  <rect class="box" x="435" y="230" width="110" height="56" rx="6"/>
+  <text class="c" x="490" y="254.5" text-anchor="middle">frames</text>
+  <text class="s" x="490" y="271.5" text-anchor="middle">one image</text>
+  <path class="ln" d="M490 180V228" marker-end="url(#a)"/>
+  <rect class="box" x="565" y="230" width="115" height="56" rx="6"/>
+  <text class="c" x="622.5" y="254.5" text-anchor="middle">rmsnight</text>
+  <text class="s" x="622.5" y="271.5" text-anchor="middle">night_of</text>
+  <path class="ln" d="M622.5 180V228" marker-end="url(#a)"/>
+  <path class="ln" d="M165 258H147" marker-end="url(#a)"/>
+  <rect class="box" x="710" y="230" width="115" height="56" rx="6"/>
+  <text class="c" x="767.5" y="254.5" text-anchor="middle">formats</text>
+  <text class="s" x="767.5" y="271.5" text-anchor="middle">.rms, .video</text>
+  <rect class="box" x="840" y="230" width="115" height="56" rx="6"/>
+  <text class="c" x="897.5" y="254.5" text-anchor="middle">formats</text>
+  <text class="s" x="897.5" y="271.5" text-anchor="middle">.segments</text>
+  <path class="ln" d="M767 180V228" marker-end="url(#a)"/>
+  <path class="ln" d="M897 180V228" marker-end="url(#a)"/>
+  <path class="ln" d="M680 258H708" marker-end="url(#a)"/>
+  <rect class="box" x="300" y="336" width="115" height="56" rx="6"/>
+  <text class="c" x="357.5" y="360.5" text-anchor="middle">overlay</text>
+  <text class="s" x="357.5" y="377.5" text-anchor="middle">labels, tracks</text>
+  <path class="ln" d="M357 286V334" marker-end="url(#a)"/>
+  <rect class="app" x="565" y="336" width="390" height="56" rx="6"/>
+  <text class="c" x="760" y="360.5" text-anchor="middle">replay</text>
+  <text class="s" x="760" y="377.5" text-anchor="middle">Night, detections</text>
+  <path class="ln" d="M622 286V334" marker-end="url(#a)"/>
+  <text class="s" x="632" y="316">a night of ours</text>
+  <path class="ln" d="M897 286V334" marker-end="url(#a)"/>
+  <path class="ln" d="M955 364H978V47H957" marker-end="url(#a)"/>
+  <rect class="box" x="475" y="442" width="325" height="54" rx="6"/>
+  <text class="c" x="637.5" y="465.5" text-anchor="middle">segz</text>
+  <text class="s" x="637.5" y="482.5" text-anchor="middle">the compressed segments</text>
+  <path class="ln" d="M700 392V440" marker-end="url(#a)"/>
+  <path class="ln" d="M510 286V440" marker-end="url(#a)"/>
+  <rect class="box" x="840" y="442" width="115" height="54" rx="6"/>
+  <text class="c" x="897.5" y="465.5" text-anchor="middle">logz</text>
+  <text class="s" x="897.5" y="482.5" text-anchor="middle">the logs</text>
+  <path class="ln" d="M840 469H802" marker-end="url(#a)"/>
+  <text class="s" x="822" y="432" text-anchor="middle">codecs</text>
+  <rect class="box" x="435" y="546" width="365" height="50" rx="6"/>
+  <text class="c" x="617.5" y="567.5" text-anchor="middle">native</text>
+  <text class="s" x="617.5" y="584.5" text-anchor="middle">fastpix.c: the slow steps, in C</text>
+  <path class="ln" d="M637 496V544" marker-end="url(#a)"/>
+  <path class="ln" d="M455 286V544" marker-end="url(#a)"/>
+  <rect class="group" x="20" y="620" width="935" height="44" rx="6"/>
+  <text class="c" x="487.5" y="638.5" text-anchor="middle">layout</text>
+  <text class="s" x="487.5" y="655.5" text-anchor="middle">the paths in the folder of a camera: used by review, replay and formats.segments</text>
+</svg>

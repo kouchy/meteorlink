@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 420" role="img" aria-labelledby="t d">
+  <title id="t">How a person signs in to the Catalog</title>
+  <desc id="d">Seven messages in time. 1: the person gives a login and a password to the front server, in HTTPS. 2: the front server asks the directory, LDAP, whether they are right. 3: the directory says yes. 4: the front server gives the Catalog the login and a secret they share, never the password. 5: the Catalog asks the directory for the groups of this login. 6 and 7: the Catalog sends the page, with the role of these groups, to the front server, which gives it to the person.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="419" rx="12"/>
+  <rect class="box" x="25" y="20" width="190" height="56" rx="6"/>
+  <text class="h" x="120" y="44.5" text-anchor="middle">Person</text>
+  <text class="s" x="120" y="61.5" text-anchor="middle">a browser</text>
+  <path class="ln dash" d="M120 76V400"/>
+  <rect class="box" x="285" y="20" width="190" height="56" rx="6"/>
+  <text class="h" x="380" y="44.5" text-anchor="middle">Front server</text>
+  <text class="s" x="380" y="61.5" text-anchor="middle">HTTPS</text>
+  <path class="ln dash" d="M380 76V400"/>
+  <rect class="box" x="545" y="20" width="190" height="56" rx="6"/>
+  <text class="h" x="640" y="44.5" text-anchor="middle">Directory</text>
+  <text class="s" x="640" y="61.5" text-anchor="middle">LDAP</text>
+  <path class="ln dash" d="M640 76V400"/>
+  <rect class="app" x="785" y="20" width="190" height="56" rx="6"/>
+  <text class="h" x="880" y="44.5" text-anchor="middle">Catalog</text>
+  <text class="s" x="880" y="61.5" text-anchor="middle">never sees a password</text>
+  <path class="ln dash" d="M880 76V400"/>
+  <path class="ln" d="M120 120H378" marker-end="url(#a)"/>
+  <text class="s" x="138" y="110">1. login and password</text>
+  <path class="ln" d="M380 170H638" marker-end="url(#a)"/>
+  <text class="s" x="398" y="160">2. are they right?</text>
+  <path class="ln dash" d="M640 220H382" marker-end="url(#a)"/>
+  <text class="s" x="398" y="210">3. yes</text>
+  <path class="ln" d="M380 270H878" marker-end="url(#a)"/>
+  <text class="s" x="398" y="260">4. the login, and a secret they share</text>
+  <path class="ln" d="M880 320H642" marker-end="url(#a)"/>
+  <text class="s" x="658" y="310">5. which groups is it in?</text>
+  <path class="ln dash" d="M880 370H382" marker-end="url(#a)"/>
+  <text class="s" x="398" y="360">6. the page, with their role</text>
+  <path class="ln dash" d="M380 370H122" marker-end="url(#a)"/>
+  <text class="s" x="138" y="360">7. the page</text>
+</svg>

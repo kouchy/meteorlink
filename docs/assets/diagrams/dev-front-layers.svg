@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 440" role="img" aria-labelledby="t d">
+  <title id="t">The layers of static/app</title>
+  <desc id="d">At the bottom static/ui, the styles, icons and settings of every page. Above it app/base, which app/replay and the pages of the Catalog import; app/replay, the viewer, which the tabs of Campaign and the Catalog import. Dashed: what is above gives base the functions it needs, the hooks up.*, filled by main.js for Campaign and by viewer.js for the Catalog.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="439" rx="12"/>
+  <rect class="box" x="20" y="20" width="460" height="64" rx="6"/>
+  <text class="h" x="250" y="48.5" text-anchor="middle">the rest of static/app</text>
+  <text class="s" x="250" y="65.5" text-anchor="middle">the tabs of Campaign</text>
+  <rect class="box" x="520" y="20" width="460" height="64" rx="6"/>
+  <text class="h" x="750" y="48.5" text-anchor="middle">static/catalog</text>
+  <text class="s" x="750" y="65.5" text-anchor="middle">the pages of the Catalog</text>
+  <rect class="app" x="210" y="150" width="580" height="64" rx="6"/>
+  <text class="h" x="500" y="178.5" text-anchor="middle">static/app/replay</text>
+  <text class="s" x="500" y="195.5" text-anchor="middle">the viewer of a recorded night, the labels</text>
+  <rect class="box" x="20" y="280" width="960" height="64" rx="6"/>
+  <text class="h" x="500" y="308.5" text-anchor="middle">static/app/base</text>
+  <text class="s" x="500" y="325.5" text-anchor="middle">core, hooks, theme, refresh, datetime</text>
+  <rect class="group" x="20" y="372" width="960" height="50" rx="6"/>
+  <text class="h" x="500" y="393.5" text-anchor="middle">static/ui</text>
+  <text class="s" x="500" y="410.5" text-anchor="middle">tokens, styles, icons, settings: for every page</text>
+  <path class="ln" d="M345 150V86" marker-end="url(#a)"/>
+  <path class="ln" d="M655 150V86" marker-end="url(#a)"/>
+  <path class="ln" d="M500 280V216" marker-end="url(#a)"/>
+  <path class="ln" d="M840 280V86" marker-end="url(#a)"/>
+  <path class="ln dash" d="M100 84V278" marker-end="url(#a)"/>
+  <path class="ln dash" d="M940 84V278" marker-end="url(#a)"/>
+  <text class="s" x="110" y="240">fills up.*</text>
+  <text class="s" x="110" y="257">(main.js)</text>
+  <text class="s" x="930" y="240" text-anchor="end">fills up.*</text>
+  <text class="s" x="930" y="257" text-anchor="end">(viewer.js)</text>
+</svg>

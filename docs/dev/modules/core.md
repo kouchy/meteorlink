@@ -19,19 +19,7 @@ runs on.
 
 ## How it fits together
 
-```mermaid
-flowchart LR
-  cli["campaign.py serve"] -- "fills CFG, installs the recording host" --> core[meteorlink.core]
-  cli -- "ThreadingHTTPServer, one thread per connection" --> web[meteorlink.web Handler]
-  web -- "identify, may, post, author" --> roles[meteorlink.roles]
-  web -- "GET: read, POST: fn of p" --> campaign[meteorlink.campaign]
-  web --> machine[meteorlink.machine]
-  web -- "replay, frames, ground truth" --> recording[meteorlink.recording]
-  campaign --> core
-  recording --> core
-  roles -.->|"password file, 0600"| state[("STATE_DIR")]
-  core -.->|"write_json, read_json"| state
-```
+![campaign.py serve fills core and starts the HTTP server; web gives each request to campaign, machine or recording, once roles said who asks and what they may do](../../assets/diagrams/dev-core-modules.svg){ width="100%" }
 
 A request goes: `web.Handler` (who asks, is it allowed, is the body valid) → a function of `campaign`, `machine`
 or `recording` that does the work and returns `(code, answer)` → `send_json`. The handler holds no logic of the

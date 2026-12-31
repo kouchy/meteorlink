@@ -14,13 +14,7 @@ or another Linux has not been tried: the installer is made for Ubuntu 26.04.
 
 ## What you are building
 
-```mermaid
-flowchart LR
-    CAM["Camera(s)<br/>(Basler, webcam...)"] -->|frames| PC
-    GPS["GPS receiver<br/>(USB)"] -->|time| PC
-    PC["Field machine<br/>Ubuntu 26.04<br/>MeteorLink Campaign"] -->|raw segments| SSD[("Disk<br/>(internal or external)")]
-    PC -.->|its own Wi-Fi AP| PHONE["Phone, laptop<br/>http://NAME.local"]
-```
+![The field machine takes the frames of the cameras and the time of a GPS receiver, writes raw segments on a disk, and serves its page to a phone or a laptop on its own Wi-Fi access point](../assets/diagrams/install-campaign-overview.svg){ width="100%" }
 
 The machine records one or several cameras all night onto a disk, internal or external, and detects the meteors as
 they come ([FMDT](https://github.com/alsoc/fmdt)). It keeps its clock on the GPS if there is no Internet in the field, on Internet servers (NTP)

@@ -145,12 +145,6 @@ body { background: var(--ml-page-bg); background-attachment: fixed; }
   .glightbox-container .gslide-image img[src$=".svg"] { background: #0f1626; }
 }
 
-/* a Mermaid diagram, a click shows it as large as the window (assets/page.js) */
-.md-typeset div.mermaid { cursor: zoom-in; }
-.ml-zoom { border: 0; padding: 0; margin: auto; max-width: none; max-height: none; overflow: hidden; background: transparent; cursor: zoom-out; }
-.ml-zoom::backdrop { background: var(--md-default-bg-color); opacity: .96; }
-.ml-zoom div.mermaid { cursor: zoom-out; outline: none; }
-
 /* ---- a phone: a diagram or a screenshot of a whole page keeps a size at which its text reads, and slides sideways in
    its own frame, rather than being shrunk to the width of the screen (12 px of a 1000 px diagram would be 4 px).
    A tap still shows it whole (GLightbox). The page itself never scrolls sideways. ---- */

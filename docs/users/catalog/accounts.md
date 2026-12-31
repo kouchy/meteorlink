@@ -3,19 +3,7 @@
 Your people sign in with the account they already have in the directory (LDAP) of your organisation. The Catalog never
 sees a password: a front server checks it, and tells the Catalog who it is.
 
-```mermaid
-sequenceDiagram
-  participant P as Person
-  participant F as Front server (HTTPS)
-  participant L as Directory (LDAP)
-  participant C as Catalog
-  P->>F: login and password
-  F->>L: are they right?
-  L-->>F: yes
-  F->>C: the login, and a secret they share
-  C->>L: which groups is this login in?
-  C-->>P: the page, with the role of these groups
-```
+![Seven messages: the person gives a login and a password to the front server, which asks the directory; when they are right it gives the Catalog the login and a shared secret; the Catalog asks the directory for the groups and sends the page back through the front server](../../assets/diagrams/catalog-sign-in.svg){ width="100%" }
 
 You need a front server with HTTPS (Apache in the example below), a directory, and the package `python3-ldap3`, set up by
 the installer. Four steps:

@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 620" role="img" aria-labelledby="t d">
+  <title id="t">Which module of meteorlink.campaign calls which</title>
+  <desc id="d">The routes of web.py call launch, camera, checks, status, fmdt, presets, live and logs. launch uses camnames, drivers and nightctl, to which it gives plan.json; nightctl starts nightrun.py through systemd; nightrun.py writes run.json, which night reads, with procs for the pids. camera and checks use drivers; checks also uses disks. status uses checks, acqlog and night. recordinghost, the host of the recordings, uses disks and night.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="619" rx="12"/>
+  <rect class="box" x="20" y="20" width="100" height="580" rx="6"/>
+  <text class="c" x="70" y="306.5" text-anchor="middle">web.py</text>
+  <text class="s" x="70" y="323.5" text-anchor="middle">the routes</text>
+  <rect class="app" x="190" y="20" width="220" height="150" rx="6"/>
+  <text class="c" x="300" y="91.5" text-anchor="middle">launch</text>
+  <text class="s" x="300" y="108.5" text-anchor="middle">start, stop, end time</text>
+  <rect class="box" x="190" y="190" width="220" height="56" rx="6"/>
+  <text class="c" x="300" y="214.5" text-anchor="middle">camera</text>
+  <text class="s" x="300" y="231.5" text-anchor="middle">configure, preview</text>
+  <rect class="box" x="190" y="266" width="220" height="116" rx="6"/>
+  <text class="c" x="300" y="320.5" text-anchor="middle">checks</text>
+  <text class="s" x="300" y="337.5" text-anchor="middle">preflight, clock, GPS</text>
+  <rect class="app" x="190" y="412" width="220" height="96" rx="6"/>
+  <text class="c" x="300" y="456.5" text-anchor="middle">status</text>
+  <text class="s" x="300" y="473.5" text-anchor="middle">build_status</text>
+  <path class="ln" d="M120 95H188" marker-end="url(#a)"/>
+  <path class="ln" d="M120 218H188" marker-end="url(#a)"/>
+  <path class="ln" d="M120 324H188" marker-end="url(#a)"/>
+  <path class="ln" d="M120 460H188" marker-end="url(#a)"/>
+  <rect class="box" x="490" y="20" width="200" height="42" rx="6"/>
+  <text class="c" x="590" y="37.5" text-anchor="middle">camnames</text>
+  <text class="s" x="590" y="54.5" text-anchor="middle">name of a camera, its folder</text>
+  <rect class="box" x="490" y="76" width="200" height="42" rx="6"/>
+  <text class="c" x="590" y="93.5" text-anchor="middle">nightctl</text>
+  <text class="s" x="590" y="110.5" text-anchor="middle">unit, start, stop, signals</text>
+  <rect class="box" x="490" y="132" width="200" height="170" rx="6"/>
+  <text class="c" x="590" y="213.5" text-anchor="middle">drivers</text>
+  <text class="s" x="590" y="230.5" text-anchor="middle">manifests, probe, check</text>
+  <rect class="box" x="490" y="326" width="200" height="50" rx="6"/>
+  <text class="c" x="590" y="347.5" text-anchor="middle">disks</text>
+  <text class="s" x="590" y="364.5" text-anchor="middle">mounted disks, folders</text>
+  <rect class="box" x="490" y="466" width="200" height="42" rx="6"/>
+  <text class="c" x="590" y="483.5" text-anchor="middle">acqlog</text>
+  <text class="s" x="590" y="500.5" text-anchor="middle">acquisition.log</text>
+  <path class="ln" d="M410 41H488" marker-end="url(#a)"/>
+  <path class="ln" d="M410 97H488" marker-end="url(#a)"/>
+  <text class="s" x="449" y="89" text-anchor="middle">plan.json</text>
+  <path class="ln" d="M410 150H488" marker-end="url(#a)"/>
+  <path class="ln" d="M410 218H488" marker-end="url(#a)"/>
+  <path class="ln" d="M410 284H488" marker-end="url(#a)"/>
+  <path class="ln" d="M410 351H488" marker-end="url(#a)"/>
+  <path class="ln" d="M410 487H488" marker-end="url(#a)"/>
+  <path class="ln" d="M300 412V384" marker-end="url(#a)"/>
+  <rect class="wait" x="780" y="64" width="200" height="66" rx="6"/>
+  <text class="c" x="880" y="93.5" text-anchor="middle">nightrun.py</text>
+  <text class="s" x="880" y="110.5" text-anchor="middle">driver, FMDT, GPS, clock</text>
+  <path class="ln" d="M690 97H778" marker-end="url(#a)"/>
+  <text class="s" x="734" y="89" text-anchor="middle">systemd</text>
+  <rect class="box" x="780" y="320" width="130" height="62" rx="6"/>
+  <text class="c" x="845" y="339" text-anchor="middle">recordinghost</text>
+  <text class="s" x="845" y="356" text-anchor="middle">host of</text>
+  <text class="s" x="845" y="373" text-anchor="middle">recording</text>
+  <rect class="box" x="780" y="412" width="200" height="44" rx="6"/>
+  <text class="c" x="880" y="430.5" text-anchor="middle">night</text>
+  <text class="s" x="880" y="447.5" text-anchor="middle">current_night</text>
+  <rect class="box" x="780" y="476" width="200" height="40" rx="6"/>
+  <text class="c" x="880" y="492.5" text-anchor="middle">procs</text>
+  <text class="s" x="880" y="509.5" text-anchor="middle">pids of run.json</text>
+  <path class="ln" d="M950 130V410" marker-end="url(#a)"/>
+  <text class="s" x="940" y="230" text-anchor="end">run.json</text>
+  <path class="ln" d="M780 351H692" marker-end="url(#a)"/>
+  <path class="ln" d="M845 382V410" marker-end="url(#a)"/>
+  <path class="ln" d="M410 434H778" marker-end="url(#a)"/>
+  <path class="ln" d="M880 456V474" marker-end="url(#a)"/>
+  <rect class="zone" x="190" y="532" width="790" height="68" rx="8"/>
+  <path class="ln" d="M120 566H188" marker-end="url(#a)"/>
+  <rect class="box" x="204" y="543" width="180" height="46" rx="6"/>
+  <text class="c" x="294" y="562.5" text-anchor="middle">fmdt</text>
+  <text class="s" x="294" y="579.5" text-anchor="middle">apply live, pause, retry</text>
+  <rect class="box" x="398" y="543" width="180" height="46" rx="6"/>
+  <text class="c" x="488" y="562.5" text-anchor="middle">presets</text>
+  <text class="s" x="488" y="579.5" text-anchor="middle">FMDT presets</text>
+  <rect class="box" x="592" y="543" width="180" height="46" rx="6"/>
+  <text class="c" x="682" y="562.5" text-anchor="middle">live</text>
+  <text class="s" x="682" y="579.5" text-anchor="middle">latest frame, black level</text>
+  <rect class="box" x="786" y="543" width="180" height="46" rx="6"/>
+  <text class="c" x="876" y="562.5" text-anchor="middle">logs</text>
+  <text class="s" x="876" y="579.5" text-anchor="middle">the Logs tab</text>
+</svg>

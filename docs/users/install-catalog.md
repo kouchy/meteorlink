@@ -9,13 +9,7 @@ versions. It needs no camera and no GPS: any server that can read the recordings
 installer is made for **Ubuntu 26.04** (Server or Desktop) and was tried on no other system;
 elsewhere, the Catalog needs Python 3.11 or newer and [its packages](cameras.md#python-packages). This page goes from an empty server to a site you can open; the [Catalog reference](catalog/index.md) has the rest.
 
-```mermaid
-flowchart LR
-    D[("Recordings<br/>(read only)")] --> C["catalog.py serve<br/>127.0.0.1:8080"]
-    F["Catalog folder<br/>catalog.toml, datasets/"] --> C
-    C --> N["Front server<br/>nginx or Apache: HTTPS, limits, sign-in"]
-    N --> V["Visitors, signed-in users"]
-```
+![The Catalog server: catalog.py serve reads the recordings, never writing in them, and the catalog folder; a front server gives it HTTPS, the limits and the sign-in, and is the only one the visitors talk to](../assets/diagrams/install-catalog-overview.svg){ width="100%" }
 
 The Python server reads the recordings, never writes in them, and listens on the machine only. A front server in
 front of it gives the site its HTTPS address, limits the connections and signs in the people who have an

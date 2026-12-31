@@ -35,28 +35,7 @@ The power the machine uses is only read: a root service measures it and writes a
 
 ## How it fits together
 
-```mermaid
-flowchart LR
-  cli["campaign.py"] -- "hooks: night_running, keep_awake_state" --> machine["machine: Machine tab"]
-  cli -- "hooks: status_fn, keep_awake_period, keep_awake_wanted" --> sounds["sounds: bank, player, events"]
-  web["web.py routes"] --> machine
-  web --> sounds
-  web --> netconf["netconf: roles of the interfaces, Internet order"]
-  netconf --> machine
-  netconf -- "nmcli, busctl (checkpoints)" --> system
-  web --> ts["timesource: state, change"]
-  web --> cpu["cpu: mode, frequency"]
-  web -- "GATE, the cores of the cameras" --> cores["cores: Gate, claims"]
-  machine --> ts
-  cpu -- "night_running" --> ts
-  checks["campaign.checks"] -- "config" --> ts
-  ts -- "pkexec" --> helper[["system/meteorlink-timesource, as root"]]
-  cpu -- "pkexec" --> cpuhelper[["system/meteorlink-cpu, as root"]]
-  helper --> chrony[("/etc/chrony")]
-  cpuhelper --> cpufreq[("cpufreq")]
-  machine -- "systemctl, wpctl, bluetoothctl, nmcli, iw, grdctl" --> system[("the system")]
-  sounds -- "pw-cat" --> speaker[("audio output")]
-```
+![Six modules of meteorlink.machine, called by the routes of web.py, with the hooks campaign.py gives and the commands and root programs they use](../../assets/diagrams/dev-machine-modules.svg){ width="100%" }
 
 `power` is read by the monitor of the machine (`campaign/status.py`); `cores` is also used by the night runner,
 which claims the core of its camera.

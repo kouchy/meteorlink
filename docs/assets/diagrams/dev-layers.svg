@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 490" role="img" aria-labelledby="t d">
+  <title id="t">The layers of the package</title>
+  <desc id="d">From the bottom: meteorlink.core, which every other package may import; meteorlink.recording, imported by machine, campaign, catalog and web; meteorlink.machine, imported by campaign and web; meteorlink.campaign, imported by web; at the top meteorlink.web and meteorlink.roles. meteorlink.catalog, on the side, imports recording and core, never campaign nor machine. An import never goes up.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #dde3ec; }
+    .zone { fill: none; stroke: #8e99ab; stroke-dasharray: 5 4; }
+    .group { fill: #f2f5f9; stroke: #c3ccd9; }
+    .box { fill: #ffffff; stroke: #5b687e; }
+    .app { fill: #e4eefb; stroke: #1f6fd1; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0e1626; }
+    .h { font-weight: 600; }
+    .s { font-size: 12px; fill: #4a566b; }
+    .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+    .ln { fill: none; stroke: #4a566b; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #4a566b; }
+    .ok { fill: #e3f4ea; stroke: #2e8b57; }
+    .bad { fill: #fdeceb; stroke: #c0392b; }
+    .wait { fill: #fdf3df; stroke: #b9770e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1626; stroke: #2a3550; }
+      .zone { stroke: #66728b; }
+      .group { fill: #172036; stroke: #33405e; }
+      .box { fill: #0f1626; stroke: #94a1ba; }
+      .app { fill: #16335c; stroke: #4da3ff; }
+      text { fill: #f4f7fd; }
+      .s { fill: #aab5ca; }
+      .ln { stroke: #aab5ca; }
+      .ah { fill: #aab5ca; }
+      .ok { fill: #12382a; stroke: #4cc38a; }
+      .bad { fill: #45191a; stroke: #f0776c; }
+      .wait { fill: #40300f; stroke: #e5b454; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0 0 10 5 0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="489" rx="12"/>
+  <rect class="box" x="20" y="410" width="960" height="56" rx="6"/>
+  <text class="c" x="500" y="434.5" text-anchor="middle">meteorlink.core</text>
+  <text class="s" x="500" y="451.5" text-anchor="middle">every package may import it: CFG, folders, JSON files</text>
+  <rect class="app" x="20" y="310" width="740" height="60" rx="6"/>
+  <text class="c" x="390" y="336.5" text-anchor="middle">meteorlink.recording</text>
+  <text class="s" x="390" y="353.5" text-anchor="middle">reads the recorded nights, works without the rest</text>
+  <rect class="box" x="440" y="210" width="440" height="60" rx="6"/>
+  <text class="c" x="660" y="236.5" text-anchor="middle">meteorlink.machine</text>
+  <text class="s" x="660" y="253.5" text-anchor="middle">the Machine tab: network, time, sounds, processor</text>
+  <rect class="box" x="330" y="110" width="390" height="60" rx="6"/>
+  <text class="c" x="525" y="136.5" text-anchor="middle">meteorlink.campaign</text>
+  <text class="s" x="525" y="153.5" text-anchor="middle">the night: start, status, checks, disks</text>
+  <rect class="box" x="20" y="110" width="250" height="60" rx="6"/>
+  <text class="c" x="145" y="136.5" text-anchor="middle">meteorlink.catalog</text>
+  <text class="s" x="145" y="153.5" text-anchor="middle">the Catalog, with routes of its own</text>
+  <rect class="box" x="290" y="16" width="690" height="54" rx="6"/>
+  <text class="c" x="635" y="39.5" text-anchor="middle">meteorlink.web, meteorlink.roles</text>
+  <text class="s" x="635" y="56.5" text-anchor="middle">the HTTP side of Campaign, who may do what</text>
+  <path class="ln" d="M390 410V372" marker-end="url(#a)"/>
+  <path class="ln" d="M820 410V272" marker-end="url(#a)"/>
+  <path class="ln" d="M600 310V272" marker-end="url(#a)"/>
+  <path class="ln" d="M385 310V172" marker-end="url(#a)"/>
+  <path class="ln" d="M145 310V172" marker-end="url(#a)"/>
+  <path class="ln" d="M310 310V72" marker-end="url(#a)"/>
+  <path class="ln" d="M580 210V172" marker-end="url(#a)"/>
+  <path class="ln" d="M800 210V72" marker-end="url(#a)"/>
+  <path class="ln" d="M525 110V72" marker-end="url(#a)"/>
+</svg>

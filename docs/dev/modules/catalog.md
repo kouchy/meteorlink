@@ -32,26 +32,7 @@ what people write: the descriptions (`catalog.toml`, `datasets/`, `events/`, `ca
 (`roles.toml`, `settings.toml`, `people.json`, `proposals/`, `requests/`, `runs/`, `logs/`, the thumbnails). The
 **cache** holds what is computed: `index.json`, the fingerprints of the pieces, the videos being made.
 
-```mermaid
-flowchart LR
-  desc[("catalog folder: descriptions")] --> model["model: load, check"]
-  data[("data_roots, read only")] --> formats["recording.formats"]
-  model --> index["index: build, write, read"]
-  formats --> index
-  fp["fingerprint: compute"] -- "cache" --> index
-  index -- "cache/index.json" --> web["web: Catalog, Handler"]
-  web --> accounts["accounts: login, roles, CAN"]
-  web --> download["download: extracts, files, manifest"]
-  web --> proposals["proposals: queue of labels"]
-  web --> videojobs["videojobs"] --> rvideo["recording.video"]
-  web --> thumbnail["thumbnail"] --> composite["composite"]
-  web --> admin["admin: descriptions, versions, requests, audit"]
-  web --> manage["manage: datasets added, removed"]
-  web --> others["settings, quota, people"]
-  admin -- "requests/" --> runner["runner"]
-  runner -- "runs/" --> web
-  web -- "CatalogHost" --> recording["recording: the viewer"]
-```
+![From the descriptions and the recordings to the index, then to web, which serves the site through nine groups of modules; the runner of FMDT takes the requests and gives back its runs](../../assets/diagrams/dev-catalog-modules.svg){ width="100%" }
 
 The commands of `catalog.py`: `check` builds the index without writing it and says where each dataset stands against
 its versions; `fingerprint` reads every frame once (`fingerprint.compute`, kept in the cache); `index` builds and

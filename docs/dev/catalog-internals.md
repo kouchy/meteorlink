@@ -321,20 +321,7 @@ Each step is in the audit log (`proposal.add`, `proposal.decide`, `proposal.stat
 
 ### The states of a proposal
 
-```mermaid
-stateDiagram-v2
-  [*] --> waiting: Propose…
-  waiting --> waiting: some objects decided, others left
-  waiting --> accepted: every object decided, one at least accepted (or Accept all)
-  waiting --> refused: every object refused (or Refuse all)
-  accepted --> refused: Refuse all, or every object refused
-  refused --> accepted: Accept all, or one object accepted
-  accepted --> waiting: a decision taken back
-  refused --> waiting: a decision taken back
-  waiting --> [*]: Remove
-  accepted --> [*]: Remove
-  refused --> [*]: Remove
-```
+![The three states of a proposal, waiting, accepted and refused, and what makes it go from one to another; Remove takes it out of the queue from any of them](../assets/diagrams/dev-catalog-proposal-states.svg){ width="100%" }
 
 ## The fingerprint
 
