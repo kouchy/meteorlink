@@ -190,7 +190,7 @@ form .row, .row { display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-4); 
 .tile.ok { border-left-color: var(--ok); } .tile.ok .v { color: var(--ok); }
 .tile.warn { border-left-color: var(--warn); background: var(--warn-bg); } .tile.warn .v { color: var(--warn); }
 .tile.error { border-left-color: var(--err); background: var(--err-bg); } .tile.error .v { color: var(--err); }
-.charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(22rem, 1fr)); gap: var(--sp-2); }
+.charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); gap: var(--sp-2); }
 .chart { padding: var(--sp-2) var(--sp-3); }
 .chart .k { display: flex; justify-content: space-between; color: var(--text-muted); font-size: var(--fs-sm); }
 .sumbox { padding: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-2); font-size: var(--fs-sm); line-height: 1.6; }
