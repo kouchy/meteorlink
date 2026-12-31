@@ -382,7 +382,7 @@ def test_folder(base):
     todo, later = e.todo()
     check("the events of the launch that asked, and no other: not one that asked nothing, a full recording, a record that cannot be read, none",
           [t[0] for t in todo] == names and later == 0, [t[0] for t in todo])
-    check("the size and the rate of the frames are those its driver said", e._form(todo[0][1], todo[0][2]) == ((W, H, FMT), 25.0), e._form(todo[0][1], todo[0][2]))
+    check("the size and the rate of the frames are those its driver said", e._form(todo[0][1], todo[0][2]) == ((W, H, FMT), 25.0, 25.0), e._form(todo[0][1], todo[0][2]))
     with mock.patch.object(encoder.shutil, "disk_usage", lambda p: mock.Mock(free=1000)):
         try:
             e.one(*todo[0], 2)
@@ -1022,6 +1022,48 @@ def test_segment_program(base):
         e.lateness(3)
     check("... said at 10 minutes and each time that doubles, then when it is over, and again if it comes back",
           [("LATE" in x, "no longer" in x) for x in told] == [(True, False)] * 3 + [(False, True), (True, False)], told)
+
+    e.span = 3600.0
+    e.since = time.time() - 700
+    del told[:]
+    e.late = None
+    e.lateness(1)
+    was = list(told)
+    e.since = time.time() - 7300
+    e.lateness(1)
+    check("... a segment of an hour takes about an hour: not late before twice that", was == [] and len(told) == 1 and "LATE" in told[0], (was, told))
+    cam = full(base, "p-state", lens=(12, 12, 12), closed=False, driver={"pid": os.getpid(), "sid": os.getsid(0)})
+    os.utime(cam.segs[0][0], (T0, T0 + 900))
+    os.makedirs(cam.p.events, exist_ok=True)
+    e = encoder.Encoder(cam.folder, boot="boot-1")
+    with mock.patch.object(launches, "session_alive", lambda sid: True):
+        jobs = e.todo()[0]
+        e.publish(len(jobs), force=True)
+    st = state_of(cam)
+    sizes = [os.path.getsize(x[0]) for x in cam.segs]
+    check("its state says how much waits, since when, and when that is late", (st["waiting"], st["waiting_bytes"], st["since"], st["late_after"], st["ended"]) == (2, sum(sizes[:2]), T0 + 900, 1800.0, False), st)
+    one = e.one(*jobs[0], 2)
+    e2 = encoder.Encoder(cam.folder, boot="boot-1")
+    e2.publish(1, force=True)
+    st = state_of(cam)
+    check("... and what was saved since the beginning of the night, whatever program did it", one and st["done"] == 0 and st["total"]["files"] == 1 and st["total"]["raw_bytes"] == sizes[0]
+          and 0 < st["total"]["bytes"] == os.path.getsize(encode.video_path(cam.segs[0][0])), st)
+
+    e = encoder.Encoder(cam.folder, told.append, launch=2, boot="boot-1")
+    del told[:]
+    e.since = time.time() - 9000
+    e.lateness(3)
+    was = list(told)
+    e.began -= 700
+    e.lateness(3)
+    check("a night resumed: what waited before is late only once this encoder had the time of it", was == [] and len(told) == 1, (was, told))
+    e.failed["seg_x"] = [1, 0.0, "no"]
+    e.ratio = ("high", 0.02)
+    e.publish(1, force=True)
+    failing = state_of(cam)["share"]
+    e.failed.clear()
+    e.publish(1, force=True)
+    check("while files fail, nothing is said of what the videos save on the disk", failing is None and state_of(cam)["share"] == 0.02)
 
     # a failure of one segment does not hold the others, nor is it tried again at once
     cam = full(base, "p-one", lens=(12, 12, 12))

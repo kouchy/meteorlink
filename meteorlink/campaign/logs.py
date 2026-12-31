@@ -1,13 +1,13 @@
-"""Log view of the Logs tab: acquisition, night runner, preview and FMDT runs."""
+"""Log view of the Logs tab: acquisition, night runner, encoder, preview and FMDT runs."""
 
 import os
 import re
 
-from meteorlink.recording import layout
+from meteorlink.recording import encoder, layout
 from meteorlink.campaign.camera import preview_folder
 from meteorlink.core import run, tail_lines
 from meteorlink.campaign.fmdt import TermFile, fmdt_runs, terminal_lines
-from meteorlink.campaign import nightctl, nightrun
+from meteorlink.campaign import codec, nightctl, nightrun
 from meteorlink.campaign.night import current_night
 
 
@@ -44,6 +44,11 @@ def log_view(which, n, run="", runner=None, camera=None, unit=None):
     out = night.get("out")
     if which == "acq" and out:
         res["path"] = os.path.join(layout.Paths(out).acquisition, "acquisition.log")
+    elif which == "encoder" and out:   # its journal, said in words
+        res["path"] = os.path.join(layout.Paths(out).events, encoder.JOURNAL)
+        if os.path.exists(res["path"]):
+            res["lines"] = codec.log_lines(tail_lines(res["path"], n, 4 * 1024 * 1024))
+        return res
     elif which == "console":
         res["path"] = night.get("console_log")
     elif which == "preview" and preview_folder(procs, camera):

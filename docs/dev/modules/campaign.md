@@ -302,6 +302,12 @@ else is said to be not measured. (A camera that does not say its size is taken f
 times it), and the free space to keep when it is less than what the encoder and the driver need on a disk that fills. A
 warning in every case.
 
+**In Monitor.** `info()` reads what the night runner wrote of the encoder (`encoder` of `run.json`: its pid, its launch, why there is
+none) and the state file the encoder writes (`events/encoder_state.json`), and says in one word (`phase`) what it does. `alerts()`
+makes the warnings, `log_lines()` the text of its journal for Logs (`which=encoder`), and `stays()` the gigabytes per hour that stay on
+the disk, which the hours left are counted with: the videos of what is encoded, the files of the driver for what is not. A segment is late
+when it waits more than 10 minutes and more than twice its own length.
+
 ### drivers, presets, fmdt, camera, live, logs
 
 - `drivers`: the manifests of `drivers/*/driver.toml` (read by `drivers/common/mldriver.py`, and read again only

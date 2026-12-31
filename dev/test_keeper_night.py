@@ -13,12 +13,14 @@ which a keeper that was killed is started again.
 
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
 import time
+import types
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -262,7 +264,7 @@ def test_end(tmp):
           and 0 <= st.get("age_s", -1) < 60 and info.get("events") == [] and info.get("n_events") == 0, info)
     js = open(os.path.join(ROOT, "static", "app", "monitor", "status.js")).read()
     check("... and the block of the camera carries it to the page (the two lists of what a block holds)",
-          "keeper" in status.BLOCK_KEYS and "'camera_usb', 'keeper']" in js)
+          {"keeper", "encoder"} < set(status.BLOCK_KEYS) and sorted(re.findall(r"'(\w+)'", js.split("const BLOCK = [", 1)[1].split("]", 1)[0])) == sorted(status.BLOCK_KEYS))
     check("... a night without keeper is still given the key as long as its file is there; no key, no keeper: nothing",
           none and none.get("key") and none.get("runner") is None and nothing is None, (none, nothing))
     t0 = time.time()
@@ -324,6 +326,13 @@ def test_encoder(tmp):
     """A plan that asks for videos: the record of the launch says so and an encoder is started, given to a process of its
     own at the end; for the events of a night that keeps its meteors only, for the segments of a full recording. Never for
     a codec that is none, nor for a night with a keeper that only looks."""
+    r, why = nightrun.Runner.__new__(nightrun.Runner), []   # (only what tells how it ended)
+    r.say, r.encoder_busy, r.encoder_tries, r.encoder_off, r.encoder_wait, r.encoder_next, r.launch_rec, r.driver = lambda m: None, 0, 0, None, None, None, None, None
+    for rc in (4, 3, 1, -9, 4):
+        r.encoder, r.encoder_tries = types.SimpleNamespace(poll=lambda rc=rc: rc), r.encoder_tries + 1
+        r._tend_encoder("x")
+        why.append(r.encoder_wait)
+    check("why the encoder is asked again: the reason of its last end, never the one of before", [bool(x) for x in why] == [True, True, False, False, True] and "another" in why[0] and "written" in why[1], why)
     trk = {"preset": dict(tr.setup(os.path.join(tmp, "z"))[2]["fmdt"]["preset"], options="--mtn-no-reg --trk-all")}
     good = {"quality": "high", "speed": "superfast"}
 
@@ -350,6 +359,7 @@ def test_encoder(tmp):
             rec = json.load(f)
         pid = next((int(x.rsplit("pid ", 1)[1]) for x in log_of(out).splitlines() if "encoder started" in x), None)
         cmd = nightrun.command_of(pid) if pid else ""
+        said = tr.run_of(state).get("encoder")
         t0 = time.time()
         tr.ask_stop(state, pr)
         rc, took, log = pr.wait(60), time.time() - t0, log_of(out)
@@ -357,6 +367,8 @@ def test_encoder(tmp):
             check("a plan that asks for the events in a video: the record of the launch says so, an encoder is started for it, and the log says what it replaces",
                   rec.get("codec") == good and rec["mode"] == ("meteors" if keep else "full") and ("--threads 2" in cmd) == (keep is None) and "tools/encoder.py" in cmd and "--launch 1" in cmd
                   and "--with-parent %d" % pr.pid in cmd and ("each event is" if keep else "each segment is") + " REPLACED by a checked 8-bit video" in log, (rec, cmd, log[-400:]))
+            check("... and run.json, for Monitor: its pid, its codec, the launch; then that the launch is over", said and (said["pid"], said["codec"], said["n"], said["mode"], said["off"], said["why"])
+                  == (pid, good, 1, rec["mode"], None, None) and tr.run_of(state)["encoder"]["pid"] is None and tr.run_of(state)["encoder"]["off"] == "the launch is over", (said, tr.run_of(state).get("encoder")))
             check("... the night ends as always, without waiting for it: what is left is done by a process of its own", rc == 0 and took < 20
                   and tr.run_of(state)["status"] == "finished" and gone_pid(pid) and "encoder: what is left is done by a process of its own" in log, (rc, took, log[-400:]))
             tr.wait_for(lambda: [x.get("encoder") for x in lines(out)].count("started") == 2, timeout=60, what="the last encoder")
@@ -366,7 +378,7 @@ def test_encoder(tmp):
             check("... which ends by itself once the keeper is done", lines(out)[-1].get("encoder") == "ended" and lines(out)[-1].get("why") is None, lines(out))
         else:
             check("%s: no encoder, no codec in the record of the launch%s" % (name, ", and the log says why" if codec else ""), rc == 0 and "codec" not in rec
-                  and pid is None and not lines(out) and ("what it records stays raw" in log) == bool(codec)
+                  and (said is None if not codec and name != "enc-why" else said["why"] and said["pid"] is None) and pid is None and not lines(out) and ("what it records stays raw" in log) == bool(codec)
                   and ("8-bit video: no ffmpeg: this night stays raw" in log) == (name == "enc-why") and ("does not announce its segments" in log) == (name == "enc-mute"), (rec, log[-300:]))
 
 

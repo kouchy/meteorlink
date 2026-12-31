@@ -3,6 +3,7 @@
 too slow for the camera, the checks before a night, and the measure itself: real frames (made here) encoded at each speed by a
 program of its own, nothing left in RAM, stopped by a night. python3 dev/test_codec.py"""
 import contextlib
+import json
 import os
 import shutil
 import subprocess
@@ -15,7 +16,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(1, os.path.dirname(os.path.abspath(__file__)))
 from meteorlink.campaign import checks, codec, drivers, live  # noqa: E402
-from meteorlink.recording import encode, segz  # noqa: E402
+from meteorlink.recording import encode, encoder, segz  # noqa: E402
 import test_vidseg as tv  # noqa: E402
 
 CHECKS = [0, 0]
@@ -214,6 +215,87 @@ def test_requests():
     check("several cameras: each its codec; one given by its key alone keeps its raw files", [codec.asked(q)[0] for q in seen] == [{"quality": "high", "speed": "fast"}, None, None], seen)
 
 
+def test_monitor(tmp):
+    """The encoder of a night as Monitor shows it: from what the runner wrote of it and its own state file."""
+    out = os.path.join(tmp, "night")
+    os.makedirs(os.path.join(out, "events"))
+    os.makedirs(os.path.join(out, "recording"))
+    now, C = 1e9, {"quality": "high", "speed": "superfast"}
+    base = {"launch": 2, "pid": 50, "waiting": 3, "busy": "seg_x", "done": 4, "failed": 0, "why": None, "since": now - 100, "rate": 20.0, "fps": 25.0, "share": 0.02, "late_after": 600.0,
+            "waiting_bytes": 8e9, "ended": False, "last_failure": None, "total": {"files": 9, "raw_bytes": 9e9, "bytes": 1e9}, "t": now - 5}
+    runner = {"pid": 50, "t": now - 1000, "starts": 1, "off": None, "why": None, "n": 2, "mode": "full", "codec": C}
+
+    def info(state=None, r=None, plan=None, status="running", **k):
+        p = os.path.join(out, "events", encoder.STATE)
+        if state is False:
+            if os.path.exists(p):
+                os.remove(p)
+        else:
+            with open(p, "w") as f:
+                f.write(state if isinstance(state, str) else json.dumps(dict(base, **(state or {}))))
+        return codec.info(out, {"codec": C} if plan is None else plan, {"status": status, "encoder": dict(runner, **(r or {}))} if r is not False else {"status": status}, now, status == "running")
+    ph = lambda *a, **k: info(*a, **k)["phase"]
+    check("Monitor: a night of raw files has no encoder", info(False, False, {}) is None)
+    i = info()
+    check("an encoder at work: what waits, how late, how fast, what it saved since the beginning of the night", (i["phase"], i["waiting"], i["late_s"], i["late"], i["rate"], i["files"], i["raw_bytes"], i["bytes"])
+          == ("encoding", 3, 100.0, False, 20.0, 9, 9e9, 1e9), i)
+    check("... nothing to do, no room, no news, just started, about to start again, given up", [ph({"busy": None}), ph({"why": "no room"}), ph({"t": now - 500}), ph(False, {"t": now - 10}), ph(False), ph(r={"pid": None}),
+                                                                                               ph(r={"pid": None, "off": "it ended 5 times"})] == ["idle", "blocked", "silent", "starting", "silent", "starting", "off"])
+    check("... a codec that could not be used: why", info(False, {"pid": None, "why": "no ffmpeg", "codec": None})["why"] == "no ffmpeg" and ph(False, False, {"codec_why": "x"}) == "off")
+    over = {"pid": None, "off": "the launch is over"}
+    check("the night is over: finishing, done, left with raw files, stopped before its end", [ph({"pid": 77}, over, status="finished"), ph({"pid": 77, "ended": True, "waiting": 0, "t": now - 9999}, over, status="finished"),
+          ph({"pid": 77, "ended": True, "waiting": None}, over, status="finished"), ph({"pid": 77, "ended": True, "waiting": 0, "failed": 2}, over, status="finished"), ph({"pid": 77, "t": now - 9999}, over, status="finished")]
+          == ["finishing", "done", "left", "left", "left"])
+    check("the runner died with the night: its encoder ended, raw files may stay; one that ends while the night records is started again", ph({"ended": True, "waiting": None, "busy": None}, status="failed") == "left"
+          and ph({"ended": True, "waiting": None, "busy": None}) == "starting" and ph({"t": now - 9999}, status="failed") == "left")
+    check("a night resumed, no encoder yet: about to start, whatever the one of before left", ph({"t": now - 7200}, False) == "starting")
+    i = info(r={"pid": None, "wait": "another encoder works in this folder"})
+    check("another encoder has the folder: said, not \"starting\"", i["phase"] == "blocked" and "another encoder" in i["lack"], i)
+    check("... nor when the runner has just tried it once more; once it works, or ends for another reason, that is over", ph(False, {"pid": 51, "t": now - 1, "wait": "another"}) == "blocked"
+          and ph({"pid": 51}, {"pid": 51, "wait": "another"}) == "encoding" and ph(r={"pid": None, "wait": None}) == "starting")
+    check("a night of a version that wrote nothing of its encoder: nothing is said once it is over", info(None, False, status="finished") is None)
+    check("an encoder that reads a video of an hour again is not silent", ph({"t": now - 500, "late_after": 7200.0}) == "encoding")
+    check("the state file of another launch says nothing of this one", info({"launch": 1, "pid": 9}, over, status="finished")["waiting"] is None)
+    odd = [info("{cut"), info("[]"), info({"t": "x", "since": [], "rate": "a", "total": 3, "last_failure": "x", "failed": None, "late_after": None})]
+    check("a state file that is cut or odd: no failure", all(x["phase"] != "error" for x in odd), odd)
+
+    def said(i, running=True):
+        L = []
+        codec.alerts(i, running, lambda level, text, key=None: L.append((level, key, text)))
+        return L
+    check("no alert while it follows the camera", said(info()) == [] and said(None) == [])
+    a = said(info({"since": now - 1300}))
+    check("late: a warning that says nothing is lost, with the speed; a new one each time that doubles", len(a) == 1 and a[0][:2] == ("warn", "encoder-late|1") and "3 segment(s) wait (8 GB)" in a[0][2]
+          and "22 min" in a[0][2] and "20 frames/s, the camera gives 25" in a[0][2] and said(info({"since": now - 1300, "began": now - 300})) == [] and [said(info({"since": now - x}))[0][1] for x in (600, 1199, 2400)] == ["encoder-late|0", "encoder-late|0", "encoder-late|2"], a)
+    check("... long segments are not late before twice their length", said(info({"since": now - 1300, "late_after": 7200.0})) == [])
+    check("a file whose check failed: its name and why", [(x[1], "seg_y: too far" in x[2]) for x in said(info({"failed": 1, "last_failure": {"name": "seg_y", "why": "too far"}}))] == [("encoder-failed|1", True)])
+    check("no ffmpeg, no news, given up: a warning each", [said(x)[0][1] for x in (info({"why": "ffmpeg is not installed"}), info({"t": now - 500}), info(r={"pid": None, "off": "it ended 5 times"}))]
+          == ["encoder-blocked", "encoder-silent", "encoder-off"])
+    check("a night that is over: no alert, but for a file that fails while it finishes", said(info({"pid": 77, "since": now - 9999}, over, status="finished"), False) == []
+          and len(said(info({"pid": 77, "failed": 1}, over, status="finished"), False)) == 1)
+    s = codec.stays(100.0, info())
+    check("what stays on the disk per hour: the videos, and the raw files of what it does not get to; not known before the first one", abs(s - 100 * (0.2 + 0.8 * 0.02)) < 1e-6
+          and codec.stays(100.0, info({"rate": None})) is None and codec.stays(100.0, info(r={"mode": "meteors"})) is None and codec.stays(100.0, info(r={"pid": None, "off": "x"})) is None, s)
+    from meteorlink.campaign import status
+    b = lambda rate, **k: dict({"disk": {"rate_gb_h": rate}, "night": {"elapsed_s": 0}}, **k)
+    r, room = status.disk_rate([b(100.0, encoder=info()), b(50.0, encoder=None), b(None)])
+    check("the hours left of a disk: each camera with what stays of it, the videos of one and the raw files of the other", abs(r - (s + 50.0)) < 1e-6 and room == 0
+          and status.disk_rate([b(100.0, encoder=info({"share": None}))])[0] == 100.0 and status.disk_rate([b(100.0, encoder=info({"rate": 30.0}), _removes=3600.0)]) == (100.0 * status.EVENTS_SHARE, 100.0), (r, room))
+    from meteorlink.campaign import logs
+    with open(os.path.join(out, "events", encoder.JOURNAL), "w") as f:
+        f.write('{"t": "T", "encoder": "started", "launch": 1}\n')
+    with mock.patch.object(logs, "current_night", lambda *a: ({"out": out}, {}, {})):
+        v = logs.log_view("encoder", 100)
+        os.remove(os.path.join(out, "events", encoder.JOURNAL))
+        gone = logs.log_view("encoder", 100)
+    check("Logs shows it, or nothing when there is none", v["lines"] == ["[T] (II) encoder started (launch 1)"] and v["path"].endswith("encoder.jsonl") and gone["lines"] == [], (v, gone))
+    lines = [{"t": "T", "encoder": "started", "launch": 1}, {"t": "T", "segment": "seg_a", "encoded": True, "raw_bytes": 2.6e9, "bytes": 5e7, "frames": 3000, "quality": "high", "speed": "fast", "max_diff": 5, "again": False, "seconds": 120.0},
+             {"t": "T", "event": "evt_b", "failed": "no", "tries": 3}, {"t": "T", "late_s": 900, "waiting": 4}, {"t": "T", "late_s": 0}, {"t": "T", "encoder": "ended", "why": None, "done": 1, "failed": 1}]
+    got = codec.log_lines([json.dumps(x) for x in lines] + ["{cut", "[1]"])
+    check("Logs: its journal in words, a line it cannot read as it is", got[0] == "[T] (II) encoder started (launch 1)" and "2600.0 MB -> 50.0 MB (high, fast), 3000 frames in 120 s, 25 frames/s" in got[1]
+          and got[2].startswith("[T] (EE) evt_b: not encoded") and "late: 4 segment(s) wait, the oldest for 15 min" in got[3] and "no longer late" in got[4] and "1 done, 1 given up" in got[5] and got[6:] == ["{cut", "[1]"], got)
+
+
 def _sleeper(tmp):
     """A copy of the program that only waits."""
     d = os.path.join(tmp, "sleeper", "meteorlink", "recording")
@@ -233,6 +315,7 @@ def main():
     tmp = os.path.realpath(tempfile.mkdtemp(prefix="ml-codec-"))
     try:
         test_preflight(tmp)
+        test_monitor(tmp)
         why = encode.available()
         if why:
             print("SKIPPED: the measure (%s)" % why)

@@ -1139,10 +1139,12 @@ def test_reboot_waits_for_disk_and_camera(tmp):
     """After a restart of the machine: the disk is mounted late (Campaign mounts it), the camera comes late on USB."""
     state, out, _ = setup(tmp, restart_after_reboot=True)
     rebooted(state)
+    path = nightrun.files(state)["run"]   # (what the launch before said of its keeper and of its encoder: they are gone)
+    nightrun.write_json(path, dict(nightrun.read_json(path, {}), keeper={"pid": 1}, encoder={"pid": 1}))
     gate = os.path.join(tmp, "camera_plugged")
     pr = start(state, env={"FAKE_CAMERA_GATE": gate})
     r = wait_for(lambda: "disk" in (run_of(state).get("waiting") or "") and run_of(state), what="waiting for the disk")
-    assert r["status"] == "starting", r
+    assert r["status"] == "starting" and "keeper" not in r and "encoder" not in r, r
     time.sleep(1)
     os.makedirs(out)   # the disk is mounted
     r = wait_for(lambda: "camera" in (run_of(state).get("waiting") or "") and run_of(state), timeout=20, what="waiting for the camera")

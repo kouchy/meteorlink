@@ -614,7 +614,7 @@ raw file is removed:
 
 One segment is encoded at a time: with `compare` one takes three of the four cores of a Raspberry Pi 5, and two at the same
 time each took twice as long. An encoder that does not hold the rate of the
-camera loses nothing: the raw files wait and take room. It says so (`LATE`) when the oldest has waited for `LATE_S` (10 minutes) and each time
+camera loses nothing: the raw files wait and take room. It says so (`LATE`) when the oldest has waited for `LATE_S` (10 minutes), or twice as long as it lasted when that is more, and each time
 that doubles; `since` and `rate` in the state file say it at any moment. The room asked on the disk is the size of the
 raw file, then twice the share the last video took, and the size of one more raw file for the segment being written. When none is
 written (a driver that waits for room, a night that is over) little is asked: only the encoder can then make room. The driver must announce its segments (`segment_lines`).
@@ -625,7 +625,8 @@ the keeper. At the end of the launch what is left goes to a unit `meteorlink-enc
 launch is over, no keeper holds its lock and nothing is left. A file that fails three times stays raw. Exit codes: 0
 done, 1 stopped or a file failed, 2 a later launch that asked for a codec has its own encoder, 3 nothing is written there, 4 another encoder works there.
 `events/encoder.jsonl` has a line for each event or segment (`encoded`, or `failed` and why), `events/encoder_state.json` says what
-waits and what was done.
+waits (`waiting`, `waiting_bytes`), when that is late (`late_after`), what was done by this program (`done`) and since the
+beginning of the night (`total`), and that it is over (`ended`).
 
 #### The keeper asks for the second looks
 

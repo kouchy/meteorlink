@@ -3,7 +3,7 @@ camera, the scheduler of the nights of each camera that has a schedule, the serv
 port 80, country of the Wi-Fi) and the ones that keep the clock and the network, with the processor and
 the memory each one takes (its control group: every process it started). Read-only (systemctl show, /sys/fs/cgroup).
 
-A night that runs also says its programs, one by one (`procs`: the runner, the camera driver, FMDT, the keeper, the GPS
+A night that runs also says its programs, one by one (`procs`: the runner, the camera driver, FMDT, the keeper, the encoder, the GPS
 log), and the works a night leaves behind when it ends are listed while they run (the last pass of the keeper, the
 packing of the logs of FMDT, a buffer removed from Monitor): units of their own, made by systemd-run."""
 
@@ -26,11 +26,11 @@ SYSTEM = (("meteorlink-power.service", "power meter"), ("meteorlink-cpu.service"
           ("gpsd.service", "GPS receiver"), ("chrony.service", "clock"), ("NetworkManager.service", "network"))
 # the works that outlive the night that started them (nightrun.py, keepleft.py): units made by systemd-run --collect,
 # which systemd forgets when they end
-AFTER = (("meteorlink-keep-", "keeper, last pass", True), ("meteorlink-encode-", "encoder of the events, last pass", True),
+AFTER = (("meteorlink-keep-", "keeper, last pass", True), ("meteorlink-encode-", "encoder, last pass", True),
          ("meteorlink-pack-", "logs of FMDT, packing", True),
          ("meteorlink-keepleft-", "buffer left, removal", False))   # True: named after the runner of its night
-MEMBERS = (("runner", "night runner"), ("driver", "camera driver"), ("fmdt", "FMDT"), ("gps", "GPS log"), ("keeper", "keeper"))
-SCRIPTS = {"nightrun.py": "night runner", "keeper.py": "keeper", "encoder.py": "encoder of the events", "logz.py": "logs of FMDT, packing", "gpspipe": "GPS log"}
+MEMBERS = (("runner", "night runner"), ("driver", "camera driver"), ("fmdt", "FMDT"), ("gps", "GPS log"), ("keeper", "keeper"), ("encoder", "encoder"))
+SCRIPTS = {"nightrun.py": "night runner", "keeper.py": "keeper", "encoder.py": "encoder", "logz.py": "logs of FMDT, packing", "gpspipe": "GPS log"}
 try:
     CLK_TCK = os.sysconf("SC_CLK_TCK")
 except (OSError, ValueError, AttributeError):
@@ -175,7 +175,7 @@ def members(d, state, now):
             pids = [int(x) for x in f.read().split()]
     except (OSError, ValueError):
         return []
-    known = dict((state or {}).get("pids") or {}, keeper=((state or {}).get("keeper") or {}).get("pid"))
+    known = dict((state or {}).get("pids") or {}, **{k: ((state or {}).get(k) or {}).get("pid") for k in ("keeper", "encoder")})
     by_pid = {known.get(k): what for k, what in MEMBERS if known.get(k)}
     out, boot = [], _btime()
     for pid in pids:

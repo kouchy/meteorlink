@@ -389,6 +389,8 @@ class Runner:
         self.keep_why = None           # why this launch, asked for the meteors only, removes nothing (said once)
         self.keeper_tries, self.keeper_next, self.keeper_off = 0, None, None   # its restarts; when the next; why none any more
         self.encoder, self.encoder_cmd = None, None   # the encoder, when the record of this launch asks for one
+        self.encoder_wait = None   # why it is asked again every minute
+        self.encoder_why, self.encoder_t = None, None   # why this launch has none although a codec was asked; when it was last started
         self.encoder_tries, self.encoder_busy, self.encoder_next, self.encoder_off = 0, 0, None, None   # as those of the keeper
         self.keeper_cmd, self.keeper_busy = None, 0   # its command, once it was started; how often the folder had another keeper
         self.packing = None
@@ -1023,6 +1025,7 @@ class Runner:
                    # what the driver said it does when Campaign checked it (segment_lines: it announces its segments)
                    "features": [f for f in (self.plan.get("driver") or {}).get("features") or [] if isinstance(f, str)]}
             from meteorlink.recording import encoder
+            self.encoder_why = None
             # (what it keeps is to be encoded, its events or its segments: recording/encoder.py. Not the segments of a night
             # that has a keeper which only looks: it reads them)
             looked = mode == launches.FULL and (self.plan.get("keep") or {}).get("mode") in KEEP_MODES
@@ -1030,10 +1033,12 @@ class Runner:
             if encoder.asked({"mode": mode, "codec": self.plan.get("codec")}) and told_of and not looked:
                 rec["codec"] = {k: self.plan["codec"][k] for k in ("quality", "speed")}
             elif self.plan.get("codec_why"):
-                self.say("(WW) encoder: %s: this night stays raw" % self.plan["codec_why"])
+                self.encoder_why = self.plan["codec_why"]
+                self.say("(WW) encoder: %s: this night stays raw" % self.encoder_why)
             elif self.plan.get("codec"):
-                self.say("(WW) encoder: %s: what it records stays raw" % (
-                    "the codec of the plan is not one for this launch" if told_of else "the driver of this launch does not announce its segments"))
+                self.encoder_why = "the driver of this launch does not announce its segments" if not told_of else \
+                    "a trial keeper reads the segments of this night" if looked else "the codec of the plan is not one for this launch"
+                self.say("(WW) encoder: %s: what it records stays raw" % self.encoder_why)
             if rec["log_size"] is None or rec["index_size"] is None:
                 raise OSError("the size of the log of the driver or of the index of FMDT cannot be told")
             if alive:
@@ -1553,6 +1558,21 @@ class Runner:
             if self.encoder_off is None:
                 self.encoder_off = "an error of the night runner (%s: %s)" % (type(e).__name__, e)
                 self.say("(WW) encoder: %s: what this launch records stays raw" % self.encoder_off)
+        try:   # Monitor reads it in run.json: written when it changed
+            now = self.encoder_state()
+            if now != self.run.get("encoder"):
+                self.save(encoder=now)
+        except Exception as e:   # noqa: BLE001
+            print("the state of the encoder was not written: %s" % e, flush=True)
+
+    def encoder_state(self):
+        """What run.json says of the encoder, None when this night asked for no codec."""
+        rec, k = self.launch_rec or {}, self.encoder
+        if not (self.plan.get("codec") or self.plan.get("codec_why")):
+            return None
+        why = self.encoder_why or (None if self.launch_rec else "the record of this launch could not be written")
+        return {"pid": k.pid if k is not None and k.poll() is None else None, "t": self.encoder_t, "starts": self.encoder_tries, "off": self.encoder_off,
+                "why": why, "n": rec.get("n"), "mode": rec.get("mode"), "codec": rec.get("codec"), "wait": self.encoder_wait}
 
     def _tend_encoder(self, out):
         if self.encoder is not None:
@@ -1560,6 +1580,7 @@ class Runner:
             if rc is None:
                 return
             self.encoder = None
+            self.encoder_wait = {3: "nothing may be written in this folder", 4: "another encoder works in this folder"}.get(rc)
             # 4: the one of the launch before still works in this folder: it goes, or takes these files too. 3: nothing is written
             # there, or the folders that are read only could not be told just now
             if rc in (3, 4) and self.encoder_busy < 60:
@@ -1567,8 +1588,9 @@ class Runner:
                 self.encoder_tries -= 1
                 self.encoder_next = time.monotonic() + 60
                 if self.encoder_busy == 1:
-                    self.say("(II) encoder: %s: asked again every minute" % ("another encoder works in this folder" if rc == 4 else "nothing may be written in this folder"))
+                    self.say("(II) encoder: %s: asked again every minute" % self.encoder_wait)
             elif rc in (0, 3) or self.encoder_tries > len(KEEPER_RETRY_S):
+                self.encoder_wait = None
                 self.encoder_off = "it ended (exit code %d)" % rc
                 self.say("(WW) encoder: %s: not started again; what is not encoded stays raw" % self.encoder_off)
             else:
@@ -1588,6 +1610,7 @@ class Runner:
             low = (["nice", "-n", "19"] if shutil.which("nice") else []) + (["ionice", "-c", "3"] if shutil.which("ionice") else [])
         self.encoder = subprocess.Popen(low + self.encoder_cmd + ["--with-parent", str(os.getpid())], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                         stderr=self.log_f or subprocess.DEVNULL, cwd=ROOT, env=dict(os.environ, **self.folders_env()))
+        self.encoder_t = time.time()
         self.say("(II) encoder started (%s, %s): the raw file of each %s is REPLACED by a checked 8-bit video, pid %d"
                  % (self.launch_rec["codec"]["quality"], self.launch_rec["codec"]["speed"], "segment" if full else "event", self.encoder.pid))
 
@@ -1610,6 +1633,7 @@ class Runner:
             if self.encoder_cmd is None:   # (one that was given up is tried once more, on its own)
                 return
             self.encoder_off = "the launch is over"
+            self.save(encoder=self.encoder_state())
             if quick:
                 self.say("(II) encoder: stopped with the machine: what is not encoded stays raw until the next launch in this folder")
                 return
@@ -1698,6 +1722,7 @@ class Runner:
         self.run["launches"] = self.run.get("launches", []) + [launch]
         self.run.pop("fmdt", None)
         self.run.pop("keeper", None)   # (of the launch before: this one has no keeper yet)
+        self.run.pop("encoder", None)   # (as the keeper: the one of before is gone)
         self.save(status="starting", runner_ends=True)   # the end is applied here, not by the driver: it may be moved
         for sig in (signal.SIGTERM, signal.SIGINT):
             signal.signal(sig, self._on_term)

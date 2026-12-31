@@ -92,6 +92,24 @@ export function drawCharts(s) {
 }
 // ---------------- the camera Monitor shows: one block of the status per camera (its night runner) ----------------
 export const MON = {rid: null, raw: null, phases: {}};   // rid: the runner shown ('' the runner of before)
+// The encoder of a night kept in 8-bit videos (campaign/codec.py, info): what it does, what waits, how late, the room it saved
+const size = b => b >= 1e12 ? num(b / 1e12, 2) + ' TB' : b >= 1e9 ? num(b / 1e9, b < 1e10 ? 1 : 0) + ' GB' : num(b / 1e6) + ' MB';
+function encTile(e) {
+  const c = e.codec || {}, full = e.mode === 'full', what = full ? 'segment' : 'event', p = e.phase, n = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
+  const word = {off: 'off', error: 'error', starting: 'starting…', encoding: 'encoding', idle: e.waiting ? 'trying again' : 'up to date', blocked: 'waiting', silent: 'no news', finishing: 'finishing', done: 'done', left: 'stopped'}[p] || p;
+  const slow = full && e.rate && e.fps && e.rate < e.fps, saved = e.raw_bytes != null && e.bytes != null ? e.raw_bytes - e.bytes : 0;
+  return tile('Encoder', p === 'encoding' && full && e.rate ? `${num(e.rate)} fps` : word, [
+    c.quality ? `<span title="Codec: each raw file is replaced by a video of its 8 high bits, compared with it image by image">${esc({lossless: 'lossless', high: 'high quality'}[c.quality] || c.quality)}, ${esc(c.speed)}</span>` : '',
+    slow ? `<span title="It is slower than the camera: nothing is lost, what waits is encoded after the night">the camera gives ${num(e.fps)}</span>` : '',
+    e.waiting ? `${n(e.waiting, what)} ${p === 'left' ? 'still raw' : e.waiting === 1 ? 'waits' : 'wait'}${e.waiting_bytes ? ` (${size(e.waiting_bytes)})` : ''}` : '',
+    e.waiting && e.late_s != null && p !== 'finishing' ? `<span title="Since when the oldest closed segment waits. Up to the length of a segment or two is as it should be">${fmtDur(e.late_s)} behind</span>` : '',
+    e.files ? `${num(e.files)} encoded` : '',
+    saved > 0 ? `<span title="Raw files: ${size(e.raw_bytes)}; their videos: ${size(e.bytes)}">${size(saved)} saved</span>` : '',
+    e.failed ? `<span title="${esc(e.failure || '')}">${n(e.failed, 'file')} not encoded</span>` : '',
+    p === 'silent' && e.age_s != null ? `no news for ${fmtDur(e.age_s)}` : '',
+    esc(e.why || e.lack || ''), e.starts > 1 ? `started ${e.starts} times` : ''].filter(Boolean).join(' · '),
+  ['off', 'error', 'blocked', 'silent', 'left'].includes(p) || (e.late && p !== 'finishing') || e.failed ? 'warn' : ['encoding', 'idle', 'starting', 'finishing'].includes(p) ? 'ok' : '');
+}
 // The nights that kept the meteors only and did not reach their end: what is left of their buffer, and the button
 // that has the keeper remove it (drawn again only when it changed: a button being pressed is not replaced).
 let KL = '';
@@ -113,7 +131,7 @@ function keepLeft(L) {
     KL = ''; setTimeout(poll, 2000);
   }); });
 }
-const BLOCK = ['night', 'acq', 'fmdt', 'meteors', 'summary', 'paths', 'console_tail', 'disk', 'black', 'phase', 'camera_usb', 'keeper'];
+const BLOCK = ['night', 'acq', 'fmdt', 'meteors', 'summary', 'paths', 'console_tail', 'disk', 'black', 'phase', 'camera_usb', 'keeper', 'encoder'];
 export const camRid = b => (b && b.runner) || '';
 export function pickCamera(raw) {   // the status with the block of the camera shown at the top (what every tab reads)
   const cams = raw.cameras || [];
@@ -210,7 +228,7 @@ export function render(s) {
     .concat(DL.slice(1).map(x => drow(x.name, x.mounted ? '' : x.state || 'not mounted', x,
       !x.mounted ? 'lvl error' : x.internal && intLow ? 'lvl warn' : '', `${x.mount}: another disk with a folder of the nights (Machine > Disks and folders)${alsoInt(x)}`)))
     .concat(main.internal || DL.some(x => x.internal) ? [] : drow('Internal', '', {free_gb: d.int_free_gb, total_gb: d.int_total_gb, speed: d.int_speed}, intLow ? 'lvl warn' : '', `Internal disk of the machine: ${INT_T}`));
-  const dnote = [d.enough_until_end === false ? 'full before the end of the night!' : '', intLow ? 'internal disk almost full!' : '', low ? 'less than 20 GB free!' : '', d.meteors_only ? 'meteors only: hours left are an estimate' : ''].filter(Boolean).join(' · ');
+  const dnote = [d.enough_until_end === false ? 'full before the end of the night!' : '', intLow ? 'internal disk almost full!' : '', low ? 'less than 20 GB free!' : '', d.meteors_only ? 'meteors only: hours left are an estimate' : '', d.encoded ? '8-bit videos: hours left are an estimate' : ''].filter(Boolean).join(' · ');
   tM.unshift(`<div class="tile wide ${dlvl}"><div class="k">Disk free${lvlIcon(dlvl)}</div><table class="dktab${hrs ? ' hrs' : ''}"><colgroup><col><col class="n"><col class="w"><col class="n"><col class="n">${hrs ? '<col class="h">' : ''}</colgroup>` +
     `<tr><th>disk</th><th title="Free space">free<br>GB</th><th title="Size of the disk">size<br>${sizeTB ? 'TB' : 'GB'}</th><th title="Reading a large file from its start to its end, as the Viewer reads a night">read<br>MB/s</th><th title="Writing a large file from its start to its end, as a night is recorded">write<br>MB/s</th>${hrs ? '<th title="Hours of recording left at the rate measured now">left<br>h</th>' : ''}</tr>${rows.join('')}</table>` +
     (dnote ? `<div class="s lvl warn">${dnote}</div>` : '') + '</div>');
@@ -220,6 +238,7 @@ export function render(s) {
   tA.push(tile('Pixels at 0', bk ? num(bk.zero_pct, bk.zero_pct < 10 ? 1 : 0) + ' %' : '—',
     !bk ? 'measured while the camera runs' : !bk.real ? 'a simulated camera, not a real one' : bk.clipped ? 'black level clipped: sky noise cut' : 'black level above zero',
     bk && bk.real ? (bk.clipped ? 'warn' : 'ok') : ''));
+  if (s.encoder) tA.push(encTile(s.encoder));
   tD.push(tile('FMDT', f.running && off ? 'running' : L && L.fmdt ? (off ? 'stopped' : L.fmdt) : (f.running ? 'running' : '—'),
     L && L.fmdt ? `${was}sent ${L.sent} · dropped ${L.dropped} · queue ${L.queue}` + (L.black != null ? ` · black ${L.black}${L.black_auto ? ' (auto)' : ''}` : '') + (L.noise != null ? ` · noise ${num(L.noise, 1)}` : '') + (f.runs ? ` · run ${f.runs}` : '') : (f.runs ? `runs ${f.runs}` : ''),
     L && L.fmdt && !off ? (L.fmdt === 'OFF' ? 'error' : (a.dropped_5min ? 'warn' : 'ok')) : ''));

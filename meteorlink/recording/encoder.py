@@ -71,6 +71,7 @@ STATE_S = 30.0
 IDLE_MOST_S = 6 * 3600.0    # nothing to do and no keeper at work for that long, and nobody can say that the launch is over: the program ends too
 FIRST_SHARE = 0.25          # of its raw file: what a video is taken for before one was made (0.02 to 0.1 measured on a night sky)
 WRITTEN_S = 30.0            # a segment that grew since then is being written
+SPAN_MOST_S = 4000.0        # no segment lasts longer (an hour, launch.recording_options)
 LATE_S = 600.0              # the oldest closed segment waits for that long: said, and again each time that doubles
 FPS_MOST = 200.0            # of the times written in a video (no time of the night: the .csv has them); beyond, a reader could not tell its frames apart
 
@@ -303,14 +304,34 @@ class Encoder:
         self.told_by = launches.Launches(self.paths.acquisition)
         self.say, self.stop = say or (lambda text: None), stop or (lambda: False)
         self.failed = {}   # event or segment -> [tries, when, why]
+        self.last_failure = None   # (its name, why) of the last one given up
         self.done, self.raw_bytes, self.bytes, self.busy, self.why = 0, 0, 0, None, None
         self.told, self.notes = [None, 0.0], set()
+        self.began = time.time() if launch is not None else 0.0   # what waited before (a night resumed) is not late yet
         self.open = None       # the segment a driver writes now
         self.since = None      # when the oldest segment that waits was closed (its date), None: none waits
-        self.late = LATE_S     # how long it may wait before it is said
+        self.span, self.wait_bytes = 0.0, 0   # how long that one was recorded; the size of the raw files of all those that wait
+        self.late = None       # how long it may wait before it is said again (None: it was not said)
+        self.ended = False     # the program is over: its state file is its last word
+        self.past = self._past()   # what the encoders of before did in this folder: [files, bytes of their raw files, bytes of the videos]
         # of the last segment: how many frames per second it took (the checks included), those of the camera, and (its
         # quality, the size of its video over the one of its raw file)
         self.rate, self.fps, self.ratio = None, None, None
+
+    def _past(self):
+        out = [0, 0, 0]
+        try:
+            with open(os.path.join(self.ev, JOURNAL), "rb") as f:
+                for line in f:
+                    try:
+                        x = json.loads(line)
+                        if x.get("encoded") is True:
+                            out = [out[0] + 1, out[1] + int(x["raw_bytes"]), out[2] + int(x["bytes"])]
+                    except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+                        continue
+        except OSError:
+            pass
+        return out
 
     def once(self, text):
         if text not in self.notes and len(self.notes) < 200:
@@ -337,7 +358,11 @@ class Encoder:
         """The state file: written when it changed, and every STATE_S. Never in the way."""
         now = {"launch": self.launch, "pid": os.getpid(), "waiting": waiting, "busy": self.busy, "done": self.done, "raw_bytes": self.raw_bytes,
                "bytes": self.bytes, "failed": sum(1 for f in self.failed.values() if f[0] >= TRIES), "why": self.why,
-               "since": self.since, "rate": self.rate, "fps": self.fps}
+               "since": self.since, "rate": self.rate, "fps": self.fps, "began": self.began,
+               # (what a video takes of its raw file: not said while files fail, their raw files stay)
+               "share": self.ratio[1] if self.ratio and not self.failed else None, "late_after": self.late_after(),
+               "waiting_bytes": self.wait_bytes, "ended": self.ended, "last_failure": self.last_failure,
+               "total": {"files": self.past[0] + self.done, "raw_bytes": self.past[1] + self.raw_bytes, "bytes": self.past[2] + self.bytes}}
         if not force and now == self.told[0] and time.monotonic() - self.told[1] < STATE_S:
             return
         try:
@@ -382,7 +407,7 @@ class Encoder:
     def _segments(self, recs):
         """[(segment, the record of its launch)]: the closed segments, still raw, of the launches recorded in full that
         asked for videos and are proven to have written them. The oldest first."""
-        self.since = self.open = None
+        self.since, self.open, self.span, self.wait_bytes = None, None, 0.0, 0
         if not any(r.get("mode") == launches.FULL and asked(r) for r in recs.values()):
             return []
         try:
@@ -407,40 +432,50 @@ class Encoder:
             if self.failed.get(stem, (0,))[0] >= TRIES:
                 continue
             try:
-                self.since = os.stat(raw_files(self.rec, stem)[0]).st_mtime
-                break
+                st = os.stat(raw_files(self.rec, stem)[0])
             except (OSError, IndexError):
                 continue
+            self.wait_bytes += st.st_size
+            if self.since is None:
+                self.since, began = st.st_mtime, keeper.keep._utc(stem[4:])
+                self.span = st.st_mtime - began if began is not None and 0 < st.st_mtime - began < SPAN_MOST_S else 0.0   # (else a file copied, a clock put back)
         return out
 
+    def late_after(self):
+        """How long the oldest segment may wait before it is late: a segment takes about as long to encode as it lasted, and
+        waits meanwhile."""
+        return max(LATE_S, 2.0 * self.span)
+
     def lateness(self, waiting):
-        """Says that the oldest segment has waited for long (LATE_S, then each time that doubled), and that it is over."""
-        wait = time.time() - self.since if self.since is not None else 0.0
-        if wait >= self.late:
+        """Says that the oldest segment has waited for long (late_after(), then each time that doubled), and that it is over."""
+        wait, after = time.time() - max(self.since, self.began) if self.since is not None else 0.0, self.late_after()
+        if wait >= (self.late or after):
             speed = " (%.0f frames/s, the camera gives %.0f)" % (self.rate, self.fps) if self.rate and self.fps else ""
             self.say("LATE: %d segment(s) wait to be encoded, the oldest for %.0f min%s; nothing is lost, the raw files take room on the disk meanwhile"
                      % (waiting, wait / 60, speed))
             self.journal(late_s=round(wait), waiting=waiting, rate=self.rate, fps=self.fps)
+            self.late = self.late or after
             while self.late <= wait:
                 self.late *= 2
-        elif self.late > LATE_S and (self.since is None or wait < LATE_S / 2):
-            self.late = LATE_S
+        elif self.late and (self.since is None or wait < after / 2):
+            self.late = None
             self.say("no longer late")
             self.journal(late_s=0, waiting=waiting)
 
     def _form(self, rec, after):
-        """((width, height, pixel format) or None, frames per second) the driver of a launch said."""
+        """((width, height, pixel format) or None, the frames per second to write in the video, those of the camera or None) the
+        driver of a launch said."""
         try:
             t0, t1 = keeper._epoch(rec.get("t")), keeper._epoch(after.get("t")) if after else None
             j = keeper.session_of(self.paths, t0, t1) if t0 is not None else None
             geometry = (j["width"], j["height"], j["pixel_format"])
         except (OSError, ValueError, TypeError, KeyError, RecursionError):
-            return None, 25.0
+            return None, 25.0, None
         try:
             fps = float(str(j.get("resulting_frame_rate") or 0).split()[0])
         except (ValueError, IndexError):
             fps = 0.0
-        return geometry, fps if 1.0 <= fps <= FPS_MOST else 25.0
+        return geometry, fps if 1.0 <= fps <= FPS_MOST else 25.0, fps if 0 < fps < 1e5 else None
 
     def _recorded(self):
         """Whether a segment is being written now. Not while the driver waits for room on the disk: the encoder is then
@@ -486,7 +521,7 @@ class Encoder:
         need = self._room(quality, size) if segment else size
         if free is not None and free < need + ROOM_LEFT:
             raise NoRoom("no room on the disk for the video of %s" % ("a segment" if segment else "an event"))
-        geometry, fps = self._form(rec, after)
+        geometry, fps, given = self._form(rec, after)
         self.busy = name
         self.publish(waiting)
         tell = lambda *_: self.publish(waiting)
@@ -504,6 +539,8 @@ class Encoder:
                 raise NotNow(str(e))
             bad = self.failed.setdefault(name, [0, 0.0, ""])
             bad[:] = [bad[0] + 1, time.monotonic(), str(e)[:300]]
+            if bad[0] >= TRIES:
+                self.last_failure = {"name": name, "why": bad[2]}
             self.journal(**{key: name}, failed=bad[2], tries=bad[0])
             self.say("%s: not encoded, its raw file stays%s: %s" % (name, "" if bad[0] < TRIES else " (not tried again by this program)", e))
             return False
@@ -514,7 +551,7 @@ class Encoder:
             return False
         self.done, self.raw_bytes, self.bytes = self.done + 1, self.raw_bytes + got["raw_bytes"], self.bytes + got["bytes"]
         if segment and not got["again"]:
-            self.rate, self.fps = round(got["frames"] / max(got["seconds"], 0.1), 1), fps
+            self.rate, self.fps = round(got["frames"] / max(got["seconds"], 0.1), 1), given
             self.ratio = (quality, got["bytes"] / max(1, got["raw_bytes"]))
         self.journal(**{key: name}, encoded=True, **got)
         return True
@@ -593,7 +630,7 @@ def main(argv=None):
     e.journal(encoder="started", launch=a.launch)
 
     def over(rc, why=None):
-        e.why = why
+        e.why, e.ended = why, True
         e.publish(0 if rc == 0 else None, force=True)
         e.journal(encoder="ended", why=why, done=e.done, failed=sum(1 for f in e.failed.values() if f[0] >= TRIES))
         return rc

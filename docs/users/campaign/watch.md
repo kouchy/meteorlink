@@ -190,6 +190,12 @@ home, to change before a night in the field. These ask you to act:
   is over, the tile says what the last turn of the keeper left: **done** when what was left of the buffer is
   removed, how many segments had their images removed, *the buffer is kept* for a night that did not reach its end,
   and a warning for images not written, segments not read, or segments that could not be removed.
+- **Encoder**, a tile for a night kept in [8-bit videos](start.md#codec-raw-files-or-8-bit-videos): how many images per second it
+  encodes, how many files wait and since when, how many are done and the room saved. *Up to date*: nothing waits.
+  An encoder slower than the camera falls behind: a warning says how many segments wait and for how long. **Nothing is lost**:
+  the raw files wait on the disk, and are encoded after the night (*finishing*, then *done*). Other warnings: a file that did
+  not pass its comparison (its raw file stays), no room or no ffmpeg, an encoder that stopped. The hours left on the disk count
+  what the videos save, once a first segment was encoded: an estimate.
 - **Buffer left**, when a night that keeps the meteors only did not reach its end (stopped by hand, a camera that
   failed, the machine shut down): such a night keeps what was left of its buffer. A night that reached its end may be
   listed too, when its last turn could not remove a segment (its labels changed meanwhile). Each night in that case is listed
@@ -269,11 +275,11 @@ percent of one core since the refresh before (100 %: a core kept busy), the memo
 the files the system keeps in memory. A memory that grows night after night is worth
 [reporting](https://github.com/kouchy/meteorlink/issues).
 
-FMDT, the camera driver and the keeper are not services of their own: the night starts them, so they live inside the
+FMDT, the camera driver, the keeper and the encoder are not services of their own: the night starts them, so they live inside the
 service of the night. The line of a night that runs has a **triangle** before its name: a click shows its programs, a
-line each (night runner, camera driver, FMDT with the number of its run, GPS log, keeper), with how long each has
+line each (night runner, camera driver, FMDT with the number of its run, GPS log, keeper, encoder), with how long each has
 run, its CPU and its memory. The choice is kept by the browser. The works a night leaves behind when it ends (the
-last pass of the keeper, the packing of the logs of FMDT, a buffer removed from Monitor) are services of a moment:
+last pass of the keeper, the end of the encoder, the packing of the logs of FMDT, a buffer removed from Monitor) are services of a moment:
 each has a line while it runs, and leaves the table when it is done. What they say is in the log of the night runner.
 
 In the top right corner of the section, **Show** opens a menu with a box per state (*active (running)*,
@@ -282,6 +288,8 @@ section says how many are not shown, and still counts
 the failed ones. **Click the head of a column** to sort by it: once one way, once more the other way, a third time
 the order of the list again. Sorted by CPU or memory, the lines stay where they are
 while the pointer is on them. The browser remembers both choices. On a phone the table and the log scroll sideways, each in its own frame.
+
+*encoder*, in the **Log** list, says file by file what was encoded, in how much time and how much smaller.
 
 **Click a service** to read its journal in place of the log (not that of the network, which names the Wi-Fi networks
 around); *scheduler

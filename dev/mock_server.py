@@ -1496,6 +1496,9 @@ def build_status(w, now):
             "int_total_gb": 467.9, "folders": stor_folders(w, now, a if running else None)}
     rate = last["disk_fps"] * n.frame_bytes() * 3600 / 1e9 if running and last and last["disk_fps"] > 0 else None
     disk["rate_gb_h"] = rate
+    r["encoder"] = enc = encoder_demo(run, now) if run else None
+    left = codec.stays(rate, enc) if rate else None
+    disk["encoded"], rate = bool(left), left or rate
     for d in dl:
         d["current"] = d["mount"] == dmount
         d["hours_left"] = max(0.0, d["free_gb"] - 20.0) / rate if rate and d["current"] and d["free_gb"] is not None else None
@@ -1524,6 +1527,7 @@ def build_status(w, now):
     if paused:
         alert("warn", "FMDT stopped from the dashboard since %s: no detection (the raw recording goes on); Start FMDT in Monitor"
               % (iso(w.fmdt_paused)[11:16] + " UTC"), key="fmdt-paused")
+    codec.alerts(enc, running, alert)
     if running:
         if last is None:
             if night["elapsed_s"] > 40:
@@ -1588,7 +1592,7 @@ def build_status(w, now):
     # as Campaign: a block per camera Monitor shows (the demo has one camera at a time)
     night.update(runner="demo", camera_key="%s:%s" % (night.get("driver"), (w.last[1] or {}).get("cam_id")) if w.last else None)
     r["cameras"] = [dict({k: r[k] for k in ("night", "acq", "fmdt", "meteors", "summary", "paths", "console_tail", "disk",
-                                            "black", "phase") if k in r}, runner="demo", name=night.get("camera_name"))]
+                                            "black", "phase", "encoder") if k in r}, runner="demo", name=night.get("camera_name"))]
     r["recording"] = 1 if running else 0
     return r
 
@@ -1759,6 +1763,13 @@ def log_view(w, now, which, n_lines, run_name=""):
         if a.end and now >= a.end:
             lines += ["[%s] (II) stopping, flushing queues..." % iso(a.end)] + (a.summary() or "").split("\n")
         res["lines"] = lines[-n_lines:]
+    elif which == "encoder" and out:
+        e = encoder_demo(run, now)
+        res["path"] = out + "/events/encoder.jsonl"
+        if e:
+            res["lines"] = codec.log_lines([json.dumps({"t": iso(run["t0"] + 1), "encoder": "started", "launch": 1})] + [json.dumps(
+                {"t": iso(run["t0"] + 120 * (k + 2)), "segment": "seg_" + ut(run["t0"] + 120 * k, "%Y%m%d_%H%M%S") + ".000000", "encoded": True, "raw_bytes": 2.65e9, "bytes": e["share"] * 2.65e9,
+                 "frames": 2974, "seconds": 2974 / e["rate"], "max_diff": 5 if e["codec"]["quality"] == "high" else 0, **e["codec"]}) for k in range(e["files"])])[-n_lines:]
     elif which == "console" and run:
         res["path"] = run["console_log"]
         res["lines"] = console_lines(w, n, run, now)[-n_lines:]
@@ -2131,7 +2142,7 @@ def start_night(w, now, p):
     n = w.start_run(now, until or None, dur, name=night, emulator=cam["id"] == "emulator", demo=demo, disk=disk, base=fold["path"],
                     free0=fold["free_gb"], pixfmt=pix if pix in FRAME_BYTES else "Mono8")
     w.run.update(driver=cam["driver"], cam_id=cam["id"], camera_label="%s SN %s" % (cam["model"], cam["serial"]), fmdt_off=fmdt_off,
-                 preset=pre["name"] if pre else None, restart_after_reboot=bool(p.get("restart_after_reboot")))
+                 codec=codec.asked(p)[0], t0=now, preset=pre["name"] if pre else None, restart_after_reboot=bool(p.get("restart_after_reboot")))
     return 200, {"ok": True, "out": n.folder, "status": "running", "waiting": None, "fmdt": not fmdt_off,
                  "fmdt_why_off": None if not fmdt_off else ("the %s driver cannot feed FMDT" % cam["driver"] if m["fmdt"] is False else "detection off at the start"),
                  "console_log": n.folder + "/acquisition/night_runner.log"}
@@ -2357,6 +2368,22 @@ def codec_measure(w, now, p):
         return 409, {"error": "this camera is not previewed", "idle": True}
     CODEC_RUN.update(camera=p.get("camera"), quality=p.get("quality"), t=now)
     return 200, {"ok": True, "frames": 50}
+
+
+def encoder_demo(run, now):
+    """The encoder of the night of this mock, as codec.info says it: a segment of 2 min every 2 min, encoded at the speed of CODEC_DEMO."""
+    c = run.get("codec")
+    if not c:
+        return None
+    live, t = not run.get("stop_at"), min(now, run.get("stop_at") or now) - run["t0"]
+    rate, kb = CODEC_DEMO[c["quality"]][c["speed"]]
+    raw, done = 2.65e9, int(max(0.0, min(t - 120, (t - 120) * rate / 24.78)) // 120) if live else int(t // 120)
+    closed = int(t // 120)
+    wait = closed - done
+    return {"codec": c, "mode": "full", "why": None, "phase": "starting" if t < 5 else "encoding" if wait else "idle" if live else "done", "lack": None, "age_s": 2.0, "starts": 1,
+            "waiting": wait, "waiting_bytes": wait * raw, "late_s": t - 120 * (done + 1) if wait else None, "late_for": t - 120 * (done + 1) if wait else None, "late": wait > 0 and t - 120 * (done + 1) > 600, "late_after": 600.0,
+            "rate": float(rate) if done else None, "fps": 24.78, "share": kb * 1e3 * 2974 / raw, "files": done, "raw_bytes": done * raw, "bytes": done * kb * 1e3 * 2974,
+            "failed": 0, "failure": None}
 
 
 def demo_black(w, now):

@@ -10,7 +10,7 @@ from meteorlink.recording import layout
 from meteorlink.recording import segz
 from meteorlink.recording import vidseg
 
-from meteorlink.campaign import camnames, campresets, diskspeed, drivers, keepmode, nightctl, presets
+from meteorlink.campaign import camnames, campresets, codec, diskspeed, drivers, keepmode, nightctl, presets
 from meteorlink.campaign.acqlog import LogParser
 from meteorlink.campaign.camera import preview_state
 from meteorlink.campaign.checks import CLOCK, EVENTS_SHARE, GPS, camera_seen, gps_set_up
@@ -465,7 +465,7 @@ def newest_segment(out):
 
 
 ACQ_LOGS = {}   # path of an acquisition.log -> its LogParser (one per camera that records)
-BLOCK_KEYS = ("night", "acq", "fmdt", "meteors", "summary", "paths", "console_tail", "disk", "black", "phase", "camera_usb", "keeper")
+BLOCK_KEYS = ("night", "acq", "fmdt", "meteors", "summary", "paths", "console_tail", "disk", "black", "phase", "camera_usb", "keeper", "encoder")
 
 
 def acq_parser(path):
@@ -602,18 +602,9 @@ def build_status():
     rec = [b for b in blocks if b["night"]["running"]]
     keep = max([b["_keep"] for b in rec] or [20.0])
 
-    def net(on):   # (GB/h that stay on the disk, GB still to come before anything goes): a night that keeps only
-        rate = room = 0.0   # its meteors fills its buffer, then only its events stay (counted as a share of the raw data)
-        for x in on:
-            r = x["disk"]["rate_gb_h"] or 0
-            if x.get("_removes"):
-                room += r * max(0.0, x["_removes"] - (x["night"].get("elapsed_s") or 0)) / 3600.0
-                r *= EVENTS_SHARE
-            rate += r
-        return rate, room
     for d in disks:
         on = [b for b in rec if b["disk"]["mount"] == d["mount"]]
-        rate, room = net(on)
+        rate, room = disk_rate(on)
         d["current"] = bool(on) or (not rec and d["mount"] == blocks[0]["disk"]["mount"])
         d["cameras"] = [b["night"].get("camera_name") for b in on]
         # only at a rate that is measured: without a camera recording on it, nothing says how fast the disk would fill
@@ -621,10 +612,11 @@ def build_status():
     for b in blocks:
         disk, night = b["disk"], b["night"]
         on = [x for x in rec if x["disk"]["mount"] == disk["mount"]]
-        rate, room = net(on)
+        rate, room = disk_rate(on)
         if disk["rate_gb_h"] and rate and disk.get("free_gb") is not None:
             disk["hours_left"] = max(0.0, disk["free_gb"] - b["_keep"] - room) / rate
             disk["meteors_only"] = any(x.get("_removes") for x in on)   # (an estimate: the events are counted, not measured)
+            disk["encoded"] = any(codec.stays(1.0, x.get("encoder")) for x in on)
             disk["rate_disk_gb_h"] = rate   # every camera that writes on this disk
             if night.get("end"):
                 disk["enough_until_end"] = now + disk["hours_left"] * 3600 >= night["end"]
@@ -810,6 +802,7 @@ def camera_status(now, night, procs, state, fl, disks, internal, many, alert):
         b["fmdt"] = fmdt_info(out, night.get("started"), procs)
         b["meteors"] = meteors_info(out, b["fmdt"]["launch"])
         b["keeper"] = keeper_info(out, b["_plan"], b["_run"], now)
+        b["encoder"] = codec.info(out, b["_plan"], b["_run"], now, night["running"])
         k = b["_run"].get("keeper") or {}   # the buffer (s) of a night whose keeper removes now, else None
         b["_removes"] = (keepmode.by_start(b["_plan"]) or {}).get("buffer_s") if night["running"] and k.get("mode") == "meteors" and k.get("pid") else None
         summ = newest(os.path.join(layout.Paths(out).acquisition, "summary_*.txt"))
@@ -862,6 +855,22 @@ def camera_status(now, night, procs, state, fl, disks, internal, many, alert):
     return b
 
 
+def disk_rate(on):
+    """(GB/h that stay on a disk, GB still to come before anything goes) for the cameras (their blocks) that record on it. A night
+    that keeps only its meteors fills its buffer, then only its events stay (counted as a share of the raw data); one recorded in
+    full in 8-bit videos keeps the videos, and the raw files its encoder does not get to (once a first one was encoded)."""
+    rate = room = 0.0
+    for x in on:
+        r = x["disk"]["rate_gb_h"] or 0
+        if x.get("_removes"):
+            room += r * max(0.0, x["_removes"] - (x["night"].get("elapsed_s") or 0)) / 3600.0
+            r *= EVENTS_SHARE
+        else:
+            r = codec.stays(r, x.get("encoder")) or r
+        rate += r
+    return rate, room
+
+
 def keeper_alerts(b, running, paused_fmdt, alert):
     """The alerts of FMDT stopped on purpose and of what a night that keeps the meteors only removed without analysis.
     b: the block of the camera (its "_plan", "_run", "disk", "_keep", "keeper"); alert(level, text, key=)."""
@@ -908,6 +917,7 @@ def camera_alerts(now, b, many, alert0):
         b["fmdt"].update(paused=paused_fmdt, state=fstate, enabled=night.get("fmdt_enabled"), why_off=night.get("fmdt_why_off"),
                          error=night.get("fmdt_error"), preset=night.get("fmdt_preset"))
     keeper_alerts(b, running, paused_fmdt, alert)
+    codec.alerts(b.get("encoder"), running and not night.get("stopping"), alert)
     if running and fstate == "given_up":
         eid = night.get("fmdt_error_id") or "fmdt-given-up"
         alert("warn" if eid in acked else "error", night.get("fmdt_error") or "FMDT given up", key="night-failed|" + eid)

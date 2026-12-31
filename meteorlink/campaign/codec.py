@@ -29,7 +29,7 @@ import threading
 import time
 
 from meteorlink.core import STATE_DIR, iso, read_json, write_json
-from meteorlink.recording import encode, encoder, events, segz
+from meteorlink.recording import encode, encoder, events, launches, layout, segz
 
 RAW = "raw"
 SPEED = "superfast"        # when Start gives none
@@ -164,6 +164,139 @@ def say(codec, full, k, want, rate_gb_h=None, hours=None, segment_s=None, keep_g
         if keep_gb < (1 + encoder.FIRST_SHARE) * seg + 0.3:
             out.append(("Codec: room", "warn", "%.0f GB are kept free on the disk, and a raw segment takes %.0f GB: on a disk that fills, the encoder and the "
                         "recording could wait for each other's room. Keep more free, or make the segments shorter" % (keep_gb, seg)))
+    return out
+
+
+# ---- the encoder of a night, for Monitor --------------------------------------------------------------------------------- #
+
+QUIET_S = 180.0            # an encoder writes its state every 30 s: without news for that long, it is stuck
+
+
+def _num(v):
+    return v if type(v) in (int, float) and math.isfinite(v) and v >= 0 else None
+
+
+def info(out, plan, run, now, running=True):
+    """The encoder of the night, for Monitor: None when no codec was asked. running: the night records. {"codec", "mode", "why" (why
+    there is none), "phase", "waiting", "waiting_bytes", "late_s" (since when the oldest segment waits), "late_for" (the same, from the start of
+    the encoder at most: what a night resumed finds is not late yet), "late" (longer than usual), "rate" and "fps" (frames per second
+    encoded, given by the camera), "share" (a video over its raw file), "files", "raw_bytes", "bytes" (since the beginning of the night),
+    "failed", "failure", "lack", "age_s", "starts"}. Never raises. phase:
+
+        off         it does not run while the night records: why
+        starting    just started, or about to be started again
+        encoding, idle, blocked (lack: no room, no ffmpeg, another encoder there)    it works
+        silent      it runs, and says nothing any more
+        finishing   the night is over, what is left is being encoded
+        done, left  ... it is over: everything is encoded, or some raw files stay
+    """
+    try:
+        want, r = plan.get("codec"), run.get("encoder")
+        r = r if isinstance(r, dict) else {}
+        if not plan.get("codec_why") and not r and not (want and running):   # (no codec; or nothing was written of its encoder)
+            return None
+        st = read_json(os.path.join(layout.Paths(out).events, encoder.STATE), None)
+        st = st if isinstance(st, dict) else {}
+        pid, t, total = r.get("pid"), _num(st.get("t")), st.get("total") if isinstance(st.get("total"), dict) else {}
+        age = max(0.0, now - t) if t is not None else None
+        # its state file: the one of the process the runner started, else of its launch
+        mine = st.get("pid") == pid if pid and running else r.get("n") is not None and st.get("launch") == r["n"]
+        after = _num(st.get("late_after")) or encoder.LATE_S
+        fresh = mine and age is not None and age < max(QUIET_S, after / 10)   # (a video of an hour is read again without a word)
+        over = r.get("off") == "the launch is over" or not running
+        why = r.get("why") or plan.get("codec_why") or (None if over else r.get("off"))
+        ended = mine and bool(st.get("ended"))
+        told = bool(pid) and st.get("pid") == pid   # (the process that was just started has written its state)
+        lack = r.get("wait") if not told and not over else st.get("why") if mine and isinstance(st.get("why"), str) and not ended else None
+        left = (_num(st.get("waiting")) or 0) + (_num(st.get("failed")) or 0)
+        if why:
+            phase = "off"
+        elif over:
+            phase = "finishing" if fresh and not ended else "done" if ended and not left and st.get("waiting") is not None else "left"
+        elif pid and not ended:
+            phase = ("blocked" if lack else "encoding" if st.get("busy") else "idle") if fresh else \
+                "blocked" if lack and not told else "starting" if now - (_num(r.get("t")) or 0) < QUIET_S else "silent"
+        else:   # (it ended: the runner starts it again)
+            phase = "blocked" if lack else "starting"
+        since = _num(st.get("since")) if mine and not ended else None
+        late = max(0.0, now - since) if since is not None else None
+        late_for = min(late, max(0.0, now - (_num(st.get("began")) or 0))) if late is not None else None
+        fail = st.get("last_failure") if isinstance(st.get("last_failure"), dict) else {}
+        say = lambda k: _num(st.get(k)) if mine else None
+        return {"codec": r.get("codec") or want, "mode": r.get("mode"), "why": why, "phase": phase, "lack": lack, "age_s": age if mine else None,
+                "starts": r.get("starts"), "waiting": say("waiting"), "waiting_bytes": say("waiting_bytes"), "late_s": late, "late_for": late_for,
+                "late": late_for is not None and late_for >= after, "late_after": after, "rate": say("rate"), "fps": say("fps"), "share": say("share"),
+                "files": _num(total.get("files")), "raw_bytes": _num(total.get("raw_bytes")), "bytes": _num(total.get("bytes")),
+                "failed": int(say("failed") or 0), "failure": "%s: %s" % (fail.get("name"), fail.get("why")) if mine and fail else None}
+    except Exception as e:   # noqa: BLE001
+        return {"phase": "error", "why": "%s: %s" % (type(e).__name__, e)}
+
+
+def span(s):
+    return "%d min" % round(s / 60) if s < 5400 else "%.1f h" % (s / 3600)
+
+
+def alerts(i, running, alert):
+    """What Monitor warns of. i: info(); alert(level, text, key=): a key that changes flashes again."""
+    if not i or not (running or i["phase"] == "finishing"):
+        return
+    p = i["phase"]
+    if p == "error":   # (what Monitor could not read says nothing of the encoder)
+        return
+    if p == "off":
+        alert("warn", "8-bit videos were asked, and nothing is encoded (%s): the files stay raw, and the disk fills at the rate of the camera" % i["why"], key="encoder-off")
+        return
+    if p == "silent":
+        alert("warn", "the encoder has given no news for %s: the files wait raw; nothing is lost" % (span(i["age_s"]) if i["age_s"] is not None else "a while"), key="encoder-silent")
+    elif p == "blocked":
+        alert("warn", "the encoder waits (%s): the files stay raw meanwhile, and take their room" % i["lack"], key="encoder-blocked")
+    if i["late"] and running:
+        step = 0
+        while i["late_for"] >= i["late_after"] * 2 ** (step + 1):
+            step += 1
+        gb = i["waiting_bytes"]
+        speed = " It encodes %.0f frames/s, the camera gives %.0f: a faster speed, or another codec, in the next Start." % (i["rate"], i["fps"]) \
+            if i["rate"] and i["fps"] and i["rate"] < i["fps"] else ""
+        alert("warn", "the encoder is late: %d segment(s) wait%s, the oldest for %s. Nothing is lost: they are encoded after the night.%s"
+              % (i["waiting"] or 1, " (%.0f GB)" % (gb / 1e9) if gb else "", span(i["late_s"]), speed), key="encoder-late|%d" % step)
+    if i["failed"]:
+        alert("warn", "%d file(s) could not be encoded, their raw file stays: %s" % (i["failed"], i["failure"] or "see the log of the encoder"), key="encoder-failed|%d" % i["failed"])
+
+
+def stays(rate_gb_h, i):
+    """GB per hour that stay on the disk while the encoder of a full recording works, None when that is not known yet. rate_gb_h: what
+    the driver writes."""
+    if not i or i["phase"] not in ("encoding", "idle") or i["mode"] != launches.FULL or not i["rate"] or not i["fps"] or i["share"] is None:
+        return None
+    done = min(1.0, i["rate"] / i["fps"])
+    return rate_gb_h * (1.0 - done + done * min(1.0, i["share"]))
+
+
+def log_lines(data):
+    """The journal of the encoder (events/encoder.jsonl), a line of words for each of its lines."""
+    out = []
+    for raw in data:
+        try:
+            x = json.loads(raw)
+            t = "[%s] " % x.get("t", "?")
+            name = x.get("segment") or x.get("event")
+            if x.get("encoded"):
+                out.append(t + "(II) %s: %.1f MB -> %.1f MB (%s, %s), %d frames in %.0f s%s%s" % (
+                    name, x["raw_bytes"] / 1e6, x["bytes"] / 1e6, x.get("quality"), x.get("speed"), x["frames"], x["seconds"],
+                    "" if x.get("again") else ", %.0f frames/s" % (x["frames"] / max(x["seconds"], 0.1)),
+                    ", compared: at most %d gray levels away" % x["max_diff"] if x.get("max_diff") else ", compared: identical" if x.get("max_diff") == 0 else ""))
+            elif x.get("failed") and name:
+                out.append(t + "(%s) %s: not encoded, its raw file stays (try %s): %s" % ("EE" if (x.get("tries") or 0) >= encoder.TRIES else "WW", name, x.get("tries"), x["failed"]))
+            elif "late_s" in x:
+                out.append(t + ("(WW) late: %s segment(s) wait, the oldest for %s" % (x.get("waiting"), span(x["late_s"])) if x["late_s"] else "(II) no longer late"))
+            elif x.get("encoder") == "started":
+                out.append(t + "(II) encoder started (launch %s)" % x.get("launch"))
+            elif x.get("encoder") == "ended":
+                out.append(t + "(II) encoder ended%s: %s done, %s given up" % (" (%s)" % x["why"] if x.get("why") else "", x.get("done"), x.get("failed")))
+            else:
+                out.append(raw)
+        except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+            out.append(raw)
     return out
 
 
