@@ -5,16 +5,19 @@ loss) and seg_X.mkv (its 8 high bits in an H.264 video, written by encode.py, wh
 not checked under that name). The raw one is read when it is there; the video is the segment once the raw one was
 removed. Frame k of the video is row k of the .csv next to it: nothing here reads a time in the video.
 
-A frame is given as 8-bit gray, width x height bytes ("Mono8" for who reads it). ffmpeg decodes a block of BLOCK
-frames at a time, from the key frame before it (encode.KEYINT: one every 25 frames), and the last blocks are kept
-in memory (KEPT_BYTES at most, for the whole process). A block takes most of a second on a small machine: several
-requests for the same one share its decoding, and a playback has the next ones decoded ahead (read_ahead).
+A frame is given as 8-bit gray, width x height bytes ("Mono8" for who reads it). ffmpeg decodes a block of frames at
+a time, from a key frame to a later one (BLOCK frames at most; where the key frames are is read in the file), and the
+last blocks are kept in memory (KEPT_BYTES at most, for the whole process). A block takes most of a second on a small
+machine: several requests for the same one share its decoding, and a playback has the next ones decoded ahead
+(read_ahead), RUN at a time by one ffmpeg: starting it costs a good part of a block. A page that stands on a
+frame has the blocks it would play made ready too, and is told how far they are (prepare).
 
 Exactness comes first: a frame is never another one. Before anything is decoded ffprobe lists the frames of the
 file with the time written for each (one pass, nothing decoded, kept while the file does not change): there must
 be as many as the .csv has rows, each at its own time, the first at 0 and all as far apart from each other (as
 encode.py writes them: a time that changed in the file is seen by that). ffmpeg is then sent between the time of the frame before
-and the one of the first frame wanted, both read in the file (no frame rate is trusted), gives the frames as
+and the one of the first frame wanted, or inside the group of frames that starts there when it is a key frame (_jump),
+by times read in the file (no frame rate is trusted), gives the frames as
 they are (none repeated nor dropped), stops at the first thing that does not decode, and must end by itself
 without a word after exactly the frames asked; it writes aside the time of each frame it gave, and those must
 be the times of the frames asked. Anything else is a VideoError, whose text names the file without its folder.
@@ -28,6 +31,7 @@ ffmpeg and ffprobe are programs apart, found on the PATH; they get their argumen
 """
 
 import array
+import bisect
 import collections
 import json
 import math
@@ -41,10 +45,12 @@ import time
 from meteorlink.recording import segz
 
 EXT = ".mkv"
-BLOCK = 25                     # frames decoded at once: from one key frame to the next
-BLOCK_BYTES = 64 * 2 ** 20     # ... and at most this many bytes (a larger image: fewer frames at once)
-KEPT_BYTES = 256 * 2 ** 20     # blocks kept in memory, in bytes: four large ones (a playback needs its own and two ahead)
+BLOCK = 25                     # frames decoded at once, at most: from a key frame to a later one
+BLOCK_BYTES = 80 * 2 ** 20     # ... and at most this many bytes (25 frames of 2048 x 1536; a larger image: fewer at once)
+KEPT_BYTES = 5 * BLOCK_BYTES   # blocks kept in memory, in bytes: five large ones (a playback needs its own and three ahead)
+RUN = 2                        # blocks decoded ahead by one ffmpeg, when they follow each other
 USE_S = 2.0                    # s: a block stays in use this long after a frame of it was given
+AHEAD_S = 1.0                  # s: ... and one made ahead this long after a playback came nearer (longer, a page that jumps would wait)
 PROBE_TIMEOUT = 60
 PROBE_BYTES_S = 20e6           # ... and the time a slow disk takes to give the whole file
 DECODE_TIMEOUT = 60
@@ -52,14 +58,16 @@ _LOCK = threading.Lock()
 _BLOCKS = {}                   # (path, size, mtime_ns, w, h, first frame, frames, frames of the file) -> ([frames], in use until)
 _KEPT = [0]
 _RUNNING = {}                  # the same key -> _Decoding: the blocks being decoded now
-_WANTED = collections.OrderedDict()   # the same key -> what _block needs: the blocks to decode ahead, the oldest wish first
+_WANTED = collections.OrderedDict()   # the same key -> whether a playback asks: the blocks to decode ahead, the oldest
+# wish first; or (path, size, mtime_ns) -> whether a playback asks: a file whose layout is to be read before its blocks are known
 WANTED_KEPT = 4
 _NOT_AHEAD = collections.OrderedDict()   # the same key -> when: blocks that could not be decoded ahead, not tried again before FAILED_S
 _AHEAD = [False]               # whether the thread that decodes ahead runs
-_LAYOUTS = collections.OrderedDict()  # path -> ((size, mtime_ns), (w, h, the times of its frames)), the newest last
+_LAYOUTS = collections.OrderedDict()  # path -> ((size, mtime_ns), (w, h, the times of its frames, its key frames)), the newest last
 LAYOUTS_KEPT = 64              # (a few tens of kB each)
 REGULAR_S = 0.0015             # s: how much the time between two frames may vary in a video (written in whole ms)
 END_TIMEOUT = 10               # s: ffmpeg has given its frames and is to end
+_ASTRAY = [False]              # whether the ffmpeg of this machine went elsewhere than _jump sent it: not tried again
 _COUNTS = {}                   # path -> ((size, mtime_ns, size of the .csv, its mtime_ns), frames)
 _MAX = 65536                   # entries of it (a night has a few hundred segments, a list of nights counts them all)
 _FAILED = {}                   # path -> ((sizes and dates), when): a video without .csv that ffprobe could not count
@@ -107,8 +115,8 @@ def _sig(path):
 
 
 def _layout(path):
-    """(width, height, the time written in the video for each of its frames, in the order they are shown) from ONE
-    pass of ffprobe over the file (its packets are listed, nothing is decoded). VideoError when ffprobe is not
+    """(width, height, the time written in the video for each of its frames, in the order they are shown, the ranks of
+    its key frames, 0 first) from ONE pass of ffprobe over the file (its packets are listed, nothing is decoded). VideoError when ffprobe is not
     installed, says anything, or lists frames without a time or two at the same time: such a file is not read."""
     sig = _sig(path)
     with _LOCK:
@@ -119,14 +127,16 @@ def _layout(path):
     fp = tools()[1]
     if not fp:
         raise VideoError("ffprobe is not installed: no encoded segment can be read")
-    cmd = [fp, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:packet=pts_time",
+    cmd = [fp, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:packet=pts_time,flags",
            "-of", "json", "-f", "matroska", _arg(path)]
     try:
         out = subprocess.run(cmd, capture_output=True, timeout=PROBE_TIMEOUT + sig[0] / PROBE_BYTES_S, stdin=subprocess.DEVNULL)
         j = json.loads(out.stdout or b"{}")
         st = (j.get("streams") or [{}])[0]
         w, h = int(st.get("width") or 0), int(st.get("height") or 0)
-        pts = array.array("d", sorted(float(p["pts_time"]) for p in j.get("packets") or []))
+        packets = sorted((float(p["pts_time"]), str(p.get("flags", "")).startswith("K")) for p in j.get("packets") or [])
+        pts = array.array("d", (t for t, _ in packets))
+        keys = array.array("l", [0] + [i for i, (_, key) in enumerate(packets) if key and i])
     except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError, AttributeError, RecursionError) as e:
         raise VideoError("%s: ffprobe could not read it (%s)" % (os.path.basename(path), type(e).__name__))
     said = _plain(out.stderr, path)
@@ -144,7 +154,7 @@ def _layout(path):
                          % (os.path.basename(path), min(gaps), max(gaps)))
     if pts[0] != 0:   # (as encode.py writes them; ffmpeg counts a place asked from the start of the file)
         raise VideoError("%s: its first frame is at %.3f s, not at 0: not a video of a segment" % (os.path.basename(path), pts[0]))
-    got = (w, h, pts)
+    got = (w, h, pts, keys, {})   # (the last one: where its blocks start, once asked)
     with _LOCK:
         _LAYOUTS[path] = (sig, got)
         while len(_LAYOUTS) > LAYOUTS_KEPT:
@@ -164,7 +174,7 @@ def _plain(text, path, *more):
 
 def probe(path):
     """{w, h, frames} of a video, as the file itself says (ffprobe). VideoError when it cannot be read."""
-    w, h, pts = _layout(path)
+    w, h, pts = _layout(path)[:3]
     return {"w": w, "h": h, "frames": len(pts)}
 
 
@@ -223,6 +233,20 @@ def _seek(pts, k0):
     return (pts[k0 - 1] + pts[k0]) / 2
 
 
+SEEK_BACK = 0.1304   # s: where a video has B-frames ffmpeg goes this much before the place asked (3 frames of a 23 fps film)
+
+
+def _jump(pts, keys, k0):
+    """Where ffmpeg is sent to start AT frame k0, a key frame, without decoding the group before it (a third of the
+    time of a block): inside its group, with or without the step back of ffmpeg. None when k0 is no key frame, or
+    starts a group too short to be sure."""
+    i = bisect.bisect_left(keys, k0)
+    if not k0 or i == len(keys) or keys[i] != k0:
+        return None
+    lasts = pts[keys[i + 1] if i + 1 < len(keys) else len(pts) - 1] - pts[k0]
+    return pts[k0] + (SEEK_BACK + lasts) / 2 if lasts > 1.5 * SEEK_BACK else None
+
+
 class _Run:
     """One ffmpeg that decodes `count` frames of a video from frame k0, and the verdict on what it gave.
 
@@ -232,13 +256,14 @@ class _Run:
     those times with the ones of the frames asked: frames that are right in number but come from another place
     (an index that sent ffmpeg too far) are an error like any other."""
 
-    def __init__(self, path, w, h, k0, count):
+    def __init__(self, path, w, h, k0, count, at=None):
+        """at: the place of _jump, the frames from the key frame before it on; None: the frames from the time of k0 on."""
         self.path, self.name, self.count = path, os.path.basename(path), count
         self.proc = self.said = self.marks = None
         ff = tools()[0]
         if not ff:
             raise VideoError("ffmpeg is not installed: no encoded segment can be read")
-        vw, vh, pts = _layout(path)
+        vw, vh, pts = _layout(path)[:3]
         if (vw, vh) != (w, h):
             raise VideoError("%s: an image of %d x %d, its night says %d x %d" % (self.name, vw, vh, w, h))
         total = frame_count(path)
@@ -255,7 +280,7 @@ class _Run:
             out = ["-map", "0:v:0", "-fps_mode", "passthrough", "-enc_time_base", "1:1000000", "-frames:v", str(count), "-pix_fmt", "gray"]
             cmd = [ff, "-v", "error", "-nostdin", "-y", "-xerror", "-err_detect", "explode"]
             if k0:   # (before -i: ffmpeg goes to the key frame before and gives the frames from this time on)
-                cmd += ["-ss", "%.6f" % _seek(pts, k0)]
+                cmd += ["-ss", "%.6f" % _seek(pts, k0)] if at is None else ["-noaccurate_seek", "-ss", "%.6f" % at]
             # -copyts: the times of the file are those written with the frames; enc_time_base: fine enough for them
             cmd += ["-copyts", "-f", "matroska", "-i", _arg(path)] + out + ["-f", "rawvideo", "-"] + out + ["-f", "framecrc", self.marks]
             self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL, stderr=self.said)
@@ -331,9 +356,22 @@ class _Run:
             raise VideoError("%s: cannot be decoded: ffmpeg gave frames of other times than the ones asked" % self.name)
 
 
-def _decode(path, w, h, k0, count):
-    """Frames k0 .. k0+count-1 of the video, each w * h bytes."""
-    run = _Run(path, w, h, k0, count)
+def _decode(path, w, h, k0, count, made=None):
+    """Frames k0 .. k0+count-1 of the video, each w * h bytes. made: a list whose first item says how many came so far."""
+    _, _, pts, keys, _ = _layout(path)
+    at = _jump(pts, keys, k0) if k0 < len(pts) and not _ASTRAY[0] else None
+    if at is not None:
+        try:
+            return _take(_Run(path, w, h, k0, count, at), w, h, count, made)
+        except VideoError:   # (an ffmpeg that goes elsewhere: its frames were refused. The sure way then, whose error is said)
+            pass
+    got = _take(_Run(path, w, h, k0, count), w, h, count, made)
+    if at is not None:
+        _ASTRAY[0] = True
+    return got
+
+
+def _take(run, w, h, count, made):
     guard = run.guard(DECODE_TIMEOUT)   # an ffmpeg that gives nothing more is ended, the read returns
     fb, out = w * h, []
     try:
@@ -342,6 +380,8 @@ def _decode(path, w, h, k0, count):
             if len(data) < fb:
                 break
             out.append(data)
+            if made is not None:
+                made[0] = len(out)
     except BaseException:
         run.close()
         raise
@@ -352,38 +392,74 @@ def _decode(path, w, h, k0, count):
 
 
 class _Decoding:
-    """A block being decoded: who asks for it meanwhile waits for it instead of decoding it too."""
-    __slots__ = ("done", "got", "error")
+    """A block being decoded: who asks for it meanwhile waits for it instead of decoding it too. made: how many frames
+    the ffmpeg at work gave so far, `before` of them for the blocks before this one."""
+    __slots__ = ("done", "got", "error", "made", "before")
 
-    def __init__(self):
+    def __init__(self, made=None, before=0):
         self.done, self.got, self.error = threading.Event(), None, None
+        self.made, self.before = made or [0], before
 
 
-def block_frames(w, h):
-    """How many frames of this size are decoded at once."""
-    return max(1, min(BLOCK, BLOCK_BYTES // max(1, w * h)))
+def _known(path):
+    """The layout of a video when it was read already and the file did not change, else None: no program is run."""
+    with _LOCK:
+        hit = _LAYOUTS.get(path)
+    return hit[1] if hit and hit[0] == _sig(path) else None
 
 
-def _place(path, k, w, h):
-    """(key, first frame, frames) of the block that holds frame k. VideoError when there is no such frame."""
+def _cuts(keys, total, size):
+    """Where each block starts: on a key frame, with the whole groups of frames that fit in `size` (a noisy video may
+    have key frames close to each other); elsewhere only inside a group longer than that."""
+    cuts, at = array.array("l"), 0
+    while at < total:
+        cuts.append(at)
+        end = at + size
+        if end < total:
+            key = keys[bisect.bisect_right(keys, end) - 1]
+            end = key if key > at else end
+        at = end
+    return cuts
+
+
+def _place(path, k, w, h, ask=True):
+    """(key, first frame, frames) of the block that holds frame k. VideoError when there is no such frame. ask False:
+    None when the layout of the file is not known yet (nothing is run to know it)."""
     total = frame_count(path)
     if not 0 <= k < total:
         raise VideoError("%s: frame %d out of its %d" % (os.path.basename(path), k, total))
-    size = block_frames(w, h)
-    k0 = k - k % size
-    n = min(size, total - k0)
+    if ask and not tools()[0]:
+        raise VideoError("ffmpeg is not installed: no encoded segment can be read")
+    layout = _layout(path) if ask else _known(path)
+    if layout is None:
+        return None
+    size = max(1, min(BLOCK, BLOCK_BYTES // max(1, w * h)))
+    cuts = layout[4].get((total, size))
+    if cuts is None:
+        cuts = layout[4][total, size] = _cuts(layout[3], total, size)
+    i = bisect.bisect_right(cuts, k) - 1
+    k0, n = cuts[i], (cuts[i + 1] if i + 1 < len(cuts) else total) - cuts[i]
     return (path,) + _sig(path) + (w, h, k0, n, total), k0, n
 
 
-def _block(key, path, w, h, k0, n, ahead=False):
+def _keep(key, got, until):
+    """A block decoded takes its place in memory, in use until then; the ones out of use for the longest time leave
+    (_LOCK held)."""
+    _KEPT[0] += sum(map(len, got)) - sum(map(len, _BLOCKS.pop(key, ((), 0))[0]))
+    _BLOCKS[key] = (got, until)
+    while _KEPT[0] > KEPT_BYTES and len(_BLOCKS) > 1:
+        old = min((k for k in _BLOCKS if k != key), key=lambda k: _BLOCKS[k][1])
+        _KEPT[0] -= sum(map(len, _BLOCKS.pop(old)[0]))
+
+
+def _block(key, path, w, h, k0, n):
     """The frames of a block: those in memory, else decoded now, by one thread however many ask (the Viewer asks for
     several frames of a block at once). VideoError, for all of them, when it cannot be decoded."""
     while True:
         with _LOCK:
             hit = _BLOCKS.get(key)
             if hit is not None:
-                if not ahead:
-                    _BLOCKS[key] = (hit[0], time.monotonic() + USE_S)
+                _BLOCKS[key] = (hit[0], time.monotonic() + USE_S)
                 return hit[0]
             job = _RUNNING.get(key)
             mine = job is None
@@ -391,14 +467,10 @@ def _block(key, path, w, h, k0, n, ahead=False):
                 job = _RUNNING[key] = _Decoding()
         if mine:
             try:
-                got = _decode(path, w, h, k0, n)
+                got = _decode(path, w, h, k0, n, job.made)
                 with _LOCK:
                     job.got = got
-                    _BLOCKS[key] = (got, time.monotonic() + (2 * USE_S if ahead else USE_S))   # (ahead: asked in a moment)
-                    _KEPT[0] += sum(map(len, got))
-                    while _KEPT[0] > KEPT_BYTES and len(_BLOCKS) > 1:
-                        old = min((k for k in _BLOCKS if k != key), key=lambda k: _BLOCKS[k][1])   # (out of use for the longest time)
-                        _KEPT[0] -= sum(map(len, _BLOCKS.pop(old)[0]))
+                    _keep(key, got, time.monotonic() + USE_S)
                 return got
             except VideoError as e:
                 job.error = str(e)
@@ -412,7 +484,7 @@ def _block(key, path, w, h, k0, n, ahead=False):
             return job.got
         if job.error is not None:
             raise VideoError(job.error)
-        # (that thread was stopped by something else than the video: this one tries)
+        # (that thread was stopped by something else than this block: this one tries)
 
 
 def read_frame(path, k, w, h):
@@ -422,10 +494,20 @@ def read_frame(path, k, w, h):
     return _block(key, path, w, h, k0, n)[k - k0]
 
 
+def span(path, k, w, h):
+    """(first frame, frames) of the block that holds frame k, None when it is not known yet: the layout of the file
+    was not read, or cannot be (read_ahead has it read)."""
+    try:
+        at = _place(path, k, w, h, ask=False)
+    except (VideoError, OSError):
+        return None
+    return at and at[1:]
+
+
 def _room(need):
     """Whether a block of `need` bytes made ahead takes the place of none in use (_LOCK held). Two playbacks at once
     would else push out each other's blocks, each decoded again and again."""
-    need += sum(key[3] * key[4] * key[6] for d in (_WANTED, _RUNNING) for key in d)
+    need += sum(key[3] * key[4] * key[6] for d in (_WANTED, _RUNNING) for key in d if len(key) > 3)
     if _KEPT[0] + need <= KEPT_BYTES:
         return True
     now = time.monotonic()
@@ -435,32 +517,54 @@ def _room(need):
 def played(path, k, w, h):
     """A playback has gone past the block of frame k: its place may be taken at once."""
     try:
-        key = _place(path, k, w, h)[0]
+        at = _place(path, k, w, h, ask=False)
     except (VideoError, OSError):
         return
     with _LOCK:
-        if key in _BLOCKS:
-            _BLOCKS[key] = (_BLOCKS[key][0], 0.0)
+        if at and at[0] in _BLOCKS:
+            _BLOCKS[at[0]] = (_BLOCKS[at[0]][0], 0.0)
 
 
-def read_ahead(path, k, w, h):
-    """The block of frame k will be asked soon (a playback): decoded meanwhile by one thread for the whole process,
-    the blocks wanted one after the other, as long as they push out none in use. No decoding is awaited and no error
-    is said: who asks for the frame is told.
-    That thread is started by who asks, whose priority it takes (Linux), and ends when nothing is wanted any more."""
+def _wish(path, k, w, h):
+    """The key of what frame k needs next: its block, or the layout of its file while that is not known. None when
+    there is no such frame."""
     try:
-        key, k0, n = _place(path, k, w, h)
+        at = _place(path, k, w, h, ask=False)
+        return at[0] if at else (path,) + _sig(path)
     except (VideoError, OSError):
-        return
+        return None
+
+
+def _given_up(key):
+    return time.monotonic() - _NOT_AHEAD.get(key, -FAILED_S) < FAILED_S
+
+
+def held(path, k, w, h):
+    """Whether nothing is to be asked for the block of frame k: in memory (it then stays in use, a playback comes to
+    it), being decoded or wanted already, or impossible to decode ahead."""
+    key = _wish(path, k, w, h)
     with _LOCK:
-        if key in _BLOCKS or key in _RUNNING or key in _WANTED or time.monotonic() - _NOT_AHEAD.get(key, -FAILED_S) < FAILED_S:
-            return
-        if not _room(w * h * n):
-            return
-        _WANTED[key] = (path, w, h, k0, n)
-        while len(_WANTED) > WANTED_KEPT:   # the page went elsewhere: the oldest wish is dropped
-            _WANTED.popitem(last=False)
-        if _AHEAD[0]:
+        hit = _BLOCKS.get(key)
+        if hit is not None:
+            _BLOCKS[key] = (hit[0], max(hit[1], time.monotonic() + AHEAD_S))
+        return key is None or hit is not None or key in _RUNNING or key in _WANTED or _given_up(key)
+
+
+def _want(keys, play):
+    """These blocks are wanted ahead, in this order; a thread is started when none works."""
+    with _LOCK:
+        for key in keys:
+            if key is None or key in _BLOCKS or key in _RUNNING or _given_up(key):
+                continue
+            if key in _WANTED:
+                _WANTED[key] = _WANTED[key] or play
+                continue
+            if len(key) > 3 and not _room(key[3] * key[4] * key[6]):
+                continue
+            _WANTED[key] = play
+            while len(_WANTED) > WANTED_KEPT:   # the page went elsewhere: the oldest wish is dropped, a playback's last
+                del _WANTED[next((x for x, p in _WANTED.items() if not p), next(iter(_WANTED)))]
+        if _AHEAD[0] or not _WANTED:
             return
         _AHEAD[0] = True
     try:
@@ -471,21 +575,95 @@ def read_ahead(path, k, w, h):
             _WANTED.clear()
 
 
+def read_ahead(places):
+    """The blocks of these places [(path, k, w, h)] will be asked soon, in this order (a playback): decoded meanwhile by
+    one thread for the whole process, as long as they push out none in use. No decoding is awaited and no error is
+    said: who asks for a frame is told. While the layout of a file is not known, it is what is read: its blocks are
+    to be asked again.
+    That thread is started by who asks, whose priority it takes (Linux), and ends when nothing is wanted any more."""
+    _want([_wish(*p) for p in places], True)
+
+
+def prepare(places):
+    """A page stands on a frame and may play from it: the blocks of these places [(path, k, w, h)] are made ready as
+    read_ahead does, and what another place wanted so is dropped (not what a playback waits for). To be asked again until all is ready: returns
+    how far it is, 0 to 1. A block that cannot be decoded counts as ready (who asks for its frames is told why)."""
+    keys = list(dict.fromkeys(_wish(*p) for p in places))
+    with _LOCK:
+        for old in [key for key, play in _WANTED.items() if not play and key not in keys]:
+            del _WANTED[old]
+    _want(keys, False)
+    made = of = 0
+    with _LOCK:
+        for key in keys:
+            n = key[6] if key is not None and len(key) > 3 else BLOCK
+            of += n
+            job = _RUNNING.get(key)
+            if key is None or key in _BLOCKS or _given_up(key):
+                made += n
+            elif job is not None:   # (the last frame counts once the block is checked)
+                made += max(0, min(n - 1, job.made[0] - job.before))
+    return made / of if of else 1.0
+
+
+def _claim():
+    """The next blocks to decode ahead, RUN at most and each after the other, marked as being decoded: (keys, their
+    _Decoding, for a playback); None when nothing is wanted any more (_LOCK held)."""
+    while _WANTED:
+        key, play = _WANTED.popitem(last=False)
+        if key in _BLOCKS or key in _RUNNING:   # (asked by a request meanwhile)
+            continue
+        keys = [key]
+        while len(key) > 3 and len(keys) < RUN:
+            nxt = next((x for x in _WANTED if x[:5] == key[:5] and len(x) > 3 and x[5] == keys[-1][5] + keys[-1][6]), None)
+            if nxt is None or nxt in _BLOCKS or nxt in _RUNNING:
+                break
+            play = _WANTED.pop(nxt) or play
+            keys.append(nxt)
+        made, jobs = [0], []
+        for x in keys:
+            jobs.append(_Decoding(made, x[5] - key[5] if len(x) > 3 else 0))
+            if len(x) > 3:
+                _RUNNING[x] = jobs[-1]
+        return keys, jobs, play
+    return None
+
+
 def _read_wanted():
     while True:
         with _LOCK:
-            if not _WANTED:
+            todo = _claim()
+            if todo is None:
                 _AHEAD[0] = False
                 return
-            key, what = _WANTED.popitem(last=False)
+        keys, jobs, play = todo
+        first = keys[0]
         try:
-            _block(key, *what, ahead=True)
-        except Exception:   # not tried ahead again at once: a playback would ask at each of its frames
+            if len(first) == 3:
+                _layout(first[0])
+                continue
+            got = _decode(first[0], first[3], first[4], first[5], sum(x[6] for x in keys), jobs[0].made)
             with _LOCK:
-                _NOT_AHEAD[key] = time.monotonic()
-                _NOT_AHEAD.move_to_end(key)
+                now = time.monotonic()
+                for x, job in zip(keys, jobs):
+                    job.got = got[job.before:job.before + x[6]]
+                    # asked in a moment by a playback: in use. Made ready for who may play: kept as long as there is room
+                    _keep(x, job.got, now + AHEAD_S if play else now)
+        except Exception as e:   # not tried ahead again at once: a playback would ask at each of its frames
+            if len(keys) == 1 and isinstance(e, VideoError):
+                jobs[0].error = str(e)   # (of several blocks, which one is wrong is not known: who waits decodes its own)
+            with _LOCK:
+                for x in keys:
+                    _NOT_AHEAD[x] = time.monotonic()
+                    _NOT_AHEAD.move_to_end(x)
                 while len(_NOT_AHEAD) > 256:
                     _NOT_AHEAD.popitem(last=False)
+        finally:
+            with _LOCK:
+                for x in keys:
+                    _RUNNING.pop(x, None)
+            for job in jobs:
+                job.done.set()
 
 
 def frames(path, w, h, limit=None):
@@ -524,3 +702,4 @@ def forget():
         _FAILED.clear()
         _WANTED.clear()
         _NOT_AHEAD.clear()
+        _ASTRAY[0] = False

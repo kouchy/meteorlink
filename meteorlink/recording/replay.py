@@ -563,28 +563,55 @@ class Night:
             meta["event"] = event   # (its image comes from this event: the segment itself was not kept)
         return data, meta
 
+    def _ahead(self, g, count):
+        """The blocks of frames from the one of frame g on, `count` at most: for each (path, frame in it, w, h) when
+        it is in a video (vidseg.py), None when it is read as it is. They go on in the next segment; they stop at the
+        end of the night, at a frame that was not kept, and after a video whose blocks are not known yet."""
+        idx, out = self.look(), []
+        while len(out) < count and 0 <= g < idx.total:
+            i, s, k = self.locate(g, idx)
+            path, j = s.path, k
+            if s.gone:
+                hit = self._in_event(s, k)
+                if hit is None:
+                    break
+                _, path, j, _ = hit
+            if not vidseg.is_video(path):
+                out.append(None)
+                g = idx.starts[i] + min(s.n, k - k % vidseg.BLOCK + vidseg.BLOCK)
+                continue
+            out.append((path, j, s.w, s.h))
+            at = vidseg.span(path, j, s.w, s.h)
+            if at is None:
+                break
+            g = min(idx.starts[i] + s.n, g + at[0] + at[1] - j)
+        return out
+
     def read_ahead(self, g):
-        """Frame g is being played: the two blocks of frames that follow it are decoded meanwhile when they are in a
-        video (vidseg.py), in the next segment as well, and the one before it is let go. Nothing for the frames that
-        are read as they are."""
+        """Frame g is being played: the three blocks of frames that follow its own are decoded meanwhile when they are
+        in a video, in the next segment as well, and the one before is let go. They are asked again once the
+        playback has only one left: two at a time cost less than one and one (vidseg.RUN). Nothing for the frames
+        that are read as they are."""
         try:
-            idx = self.look()
-            _, s, _ = self.locate(g, idx)
-            size = vidseg.block_frames(s.w, s.h)
-            for x in (g - size, g + size, g + 2 * size):
-                if x < 0:
-                    continue
-                _, s, k = self.locate(x, idx)   # (past the end: the last frame)
-                path = s.path
-                if s.gone:
-                    hit = self._in_event(s, k)
-                    if hit is None:
-                        continue
-                    _, path, k, _ = hit
-                if vidseg.is_video(path):
-                    (vidseg.read_ahead if x > g else vidseg.played)(path, k, s.w, s.h)
+            here, *after = self._ahead(g, 4) or [None]
+            ready = [p is None or vidseg.held(*p) for p in after]
+            if not all(ready[:2]):
+                vidseg.read_ahead([p for p, ok in zip(after, ready) if not ok])
+            at = here and vidseg.span(*here)
+            back = self._ahead(g - (here[1] - at[0] if at else 0) - 1, 1)   # (the frame before this block)
+            if back and back[0]:
+                vidseg.played(*back[0])
         except (OSError, ValueError):   # (a help, never an error of the frame that was asked)
             pass
+
+    def ready(self, g):
+        """How far what a playback from frame g needs first is, 0 to 1, for a page that stands on it: its block and the
+        two that follow, decoded meanwhile when they are in a video. 1.0 for frames that are read as they are."""
+        try:
+            places = [p for p in self._ahead(g, 3) if p]
+            return vidseg.prepare(places) if places else 1.0
+        except (OSError, ValueError):
+            return 1.0
 
     # --- the frames of the segments that are gone, in the events of the night (events.py) ------------------------- #
     def _events(self):

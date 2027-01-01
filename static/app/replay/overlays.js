@@ -302,6 +302,7 @@ function rCrossed(a, b) {
   rNote((s >= 0.05 ? `nothing recorded for ${rSpan(s)}` : 'no time missing') + (launch ? ' · the recording was started again' : '') + (b > a ? ' (before this frame)' : ' (after this frame)'));
 }
 function rFailed(f) {   // a frame that did not come: said, and the playback stops
+  rStale(false);
   if (f.gone) {   // its images were not kept: a picture of its own in place of the image, no error
     const [a, b] = rGone(f.g) || [f.g, f.g];
     R.img = null; R.meta = null; R.gone = f.g; R.g = f.g; R.shownG = null; rMeteorNav();
@@ -318,10 +319,48 @@ function rFailed(f) {   // a frame that did not come: said, and the playback sto
 }
 // one more image shown that is not the one before (the same frame asked twice is no new image): counted for rRate
 export function rNew(meta) { const id = [meta.segment, meta.frame_in_segment, meta.frame, meta.g].join('#'); if (id !== R.shownId) { R.shownId = id; R.nnew = (R.nnew || 0) + 1; } }
+// The image and its details are of the frame before while another one comes: greyed, with a mark on the image, when
+// that lasts (ui/replay.css waits 0.15 s: a step that comes at once does not blink).
+function rStale(on) { $('#r_info').classList.toggle('stale', on); $('#r_imgBox').classList.toggle('stale', on); }
+// What a playback from the frame shown needs first is made ready while the page stands on it (the frames of a video
+// are decoded by blocks, most of a second each), and the button Play says how far it is: a bar at its foot, gone
+// when all is ready. Asked PREP_WAIT after the last move, until it is ready or PREP_MAX has passed.
+const PREP = {n: 0, timer: 0}, PREP_WAIT = 300, PREP_MAX = 8000, PLAY_MAX = 4000, PLAY_STILL = 2000;
+function rBar(frac) {
+  const b = $('#r_play'), on = frac < 1;
+  b.style.setProperty('--ready', on ? frac : 1);
+  b.classList.toggle('preparing', on); on ? b.setAttribute('aria-busy', 'true') : b.removeAttribute('aria-busy');
+}
+// on(): whether the answer still matters; most: ms it is waited for; still: ms without any progress after which it is
+// not waited for any more (another page plays: the memory of the blocks is taken)
+async function rReady(g, on, most, still) {
+  const t0 = performance.now(); let was = -1, moved = t0;
+  const url = `/api/replay/ready?${rQuery()}&g=${g}`;
+  while (on()) {
+    const ac = new AbortController(), timer = setTimeout(() => ac.abort(), Math.max(1, t0 + most - performance.now()));   // (a link that drops everything)
+    let frac = 1;   // (no answer: nothing to wait for, the frames say what is wrong)
+    try { const r = await fetch(url, {signal: ac.signal}); if (r.ok) frac = +(await r.json()).ready; } catch (e) { /* as said */ }
+    clearTimeout(timer);
+    if (!on()) return;
+    const now = performance.now();
+    if (frac !== was) { was = frac; moved = now; }
+    if (!(frac < 1) || now - t0 > most || now - moved > still) return;
+    rBar(frac);
+    await sleep(120);
+  }
+}
+function rPrepStop() { PREP.n++; clearTimeout(PREP.timer); rBar(1); }
+function rPrepare(g) {
+  rPrepStop();
+  const n = PREP.n, src = rQuery();
+  const on = () => PREP.n === n && !R.playing && !document.hidden && rQuery() === src && $('#tab-replay').classList.contains('active');
+  PREP.timer = setTimeout(() => rReady(g, on, PREP_MAX, PREP_MAX).then(() => { if (PREP.n === n) rBar(1); }), PREP_WAIT);
+}
 function rShow(f) {   // a frame that came: drawn, with its facts
   const I = R.info, meta = f.meta, t0 = performance.now();
   if ((f.era || 0) !== (R.era || 0)) return;   // asked before the frames changed their numbers: its number may name another frame now
   rCrossed(R.shownG, meta.g);
+  rStale(false);
   R.img = f.bmp; R.meta = meta; R.g = meta.g; R.gone = null; R.shownG = meta.g; rNew(meta); rMeteorNav();
   // More frames than the timeline knows: the page takes the state this frame was read in, which the server checked
   // to hold the one the request named. Only when that one is still the state of the page: two states that both
@@ -361,14 +400,15 @@ export async function rFetch(g) {
   const live = g < 0;
   if (!live) g = Math.max(0, Math.min(I.total - 1, Math.round(g)));
   const id = ++R.req; R.loading = true;
+  if (!live) { rPrepStop(); rStale(true); }
   try {
     if (!live) rCancel(x => Math.abs(x - g) <= AROUND);
     const f = live ? await rLoad(-1) : await rGet(g);
     if (f.aborted || id !== R.req || R.info !== I) return;   // (another frame asked, or another source chosen meanwhile)
     if (!f.bmp) return rFailed(f);
     rShow(f);
-    if (!R.playing && !live) rAround(f.meta.g);
-  } finally { if (id === R.req) R.loading = false; }
+    if (!R.playing && !live) { rAround(f.meta.g); rPrepare(f.meta.g); }
+  } finally { if (id === R.req) { R.loading = false; rStale(false); } }
 }
 export function rSeek(g) {
   rPause(); R.follow = false; $('#r_live').className = 'btn';
@@ -379,7 +419,8 @@ export function rSeek(g) {
 }
 export function rPause() { R.playing = false; $('#r_play').textContent = '▶ Play'; $('#r_play').className = 'btn primary rnav'; }
 // Playback: the frames are asked ahead, PIPE at a time, each for the moment it will be shown (the server makes
-// several at once, the network brings the next ones while one is drawn), and shown in order at their time. A frame
+// several at once, the network brings the next ones while one is drawn), and shown in order at their time. The clock
+// starts once the first frames are ready (rReady): what follows the frame shown is played, not skipped. A frame
 // that comes late is shown at once, and the next ones asked further on: the playback keeps the speed of the night.
 const PIPE = 4;
 async function rPlayLoop() {
@@ -388,8 +429,12 @@ async function rPlayLoop() {
   const due = g => R.t0 + (g - R.g0) / rate(), at = t => R.g0 + (t - R.t0) * rate();
   const step = () => Math.max(1, Math.round(rPeriod() * rate()));   // "refresh": frames from one image shown to the next (1: every frame)
   const ahead = [];   // {g, p}: the frames asked, in the order they are shown
+  rPrepStop();
+  if (step() <= 25) { await rReady(Math.round(R.g0), on, PLAY_MAX, PLAY_STILL); if (R.playRun === run) rBar(1); }
+  if (R.playRun !== run) return;   // (another playback started meanwhile)
+  R.t0 = performance.now();
   let lat = 150, next = Math.round(R.g0), end = false;   // lat: how long a frame takes to come (ms), measured
-  rCancel(x => x >= next);   // the frames asked behind are no longer needed
+  if (on()) rCancel(x => x >= next);   // the frames asked behind are no longer needed (stopped meanwhile: the one asked since is)
   while (on()) {
     const now = performance.now(), last = rTotal() - 1;
     if (at(now) >= last && !ahead.length) { end = true; break; }
@@ -414,7 +459,7 @@ async function rPlayLoop() {
   }
   const I = R.info;   // null: another source chosen while this playback waited for a frame (rOpen), nothing left to do for it
   if (end && R.playRun === run && I && I.live) { R.follow = true; $('#r_live').className = 'btn danger'; }
-  if (R.playRun === run) { rPause(); rRate(false); if (!end && I && !I.live) rAround(R.g); }
+  if (R.playRun === run) { rPause(); rRate(false); if (!end && I && !I.live) { rAround(R.g); rPrepare(R.g); } }
 }
 
 // ---- the refresh of the image: what is asked, what the page really shows ----

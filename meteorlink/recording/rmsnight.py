@@ -86,6 +86,10 @@ class PiecesNight(replay.Night):
     def read_ahead(self, g):
         """Nothing: its reader decodes its own files (a .mkv here is no segment of vidseg.py)."""
 
+    def ready(self, g):
+        """Nothing is made ready either: a playback starts at once."""
+        return 1.0
+
     def refresh(self, max_age=1.0):
         with self.lock:
             if 0 <= time.time() - self.t < max_age and self.segs:   # (a clock that stepped back: looked at again)

@@ -39,6 +39,10 @@
 .transport .tgrp #r_play { min-width: 7rem; padding: 0 var(--sp-4); margin: 0 var(--sp-1); font-weight: 600; }
 .transport .tgrp #r_play.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .transport .tgrp #r_play.pausebtn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn); }
+/* what a playback needs first is being decoded: how far it is, a bar at the foot of the button (overlays.js rBar) */
+#r_play.preparing { position: relative; overflow: hidden; }
+#r_play.preparing::after { content: ""; position: absolute; left: 0; bottom: 0; width: 100%; height: 3px; background: currentColor;
+  transform: scaleX(var(--ready, 0)); transform-origin: left; transition: transform .2s linear; }
 
 /* ---- timeline, legend, frame status ------------------------------------------------------------------------------ */
 #r_tl { margin-top: var(--sp-3) !important; border-color: var(--border) !important; border-radius: var(--r-md) !important; }
@@ -46,6 +50,13 @@
 #r_legend > span > span { border-radius: 2px; margin-right: .2em; }
 #r_info { margin: var(--sp-2) 0 0; padding: var(--sp-1) var(--sp-3); background: var(--surface-2); border: 1px solid var(--border);
   border-radius: var(--r-md); color: var(--text); font-size: var(--fs-sm); }
+/* another frame is on its way: what is shown is of the one before (overlays.js rStale). Said after 0.15 s only */
+#r_info.stale { opacity: .4; transition: opacity .1s .15s; }
+#r_imgBox.stale::after { content: ""; position: absolute; z-index: 3; top: 50%; left: 50%; width: 1.6rem; height: 1.6rem; margin: -.8rem 0 0 -.8rem;
+  border: 3px solid rgba(255, 255, 255, .25); border-top-color: #fff; border-radius: 50%; pointer-events: none;
+  animation: img-wait .8s linear infinite, img-wait-in .1s .15s both; }
+@keyframes img-wait { to { transform: rotate(1turn); } }
+@keyframes img-wait-in { from { opacity: 0; } to { opacity: .8; } }
 
 /* ---- panels: ground truth, list of objects ----------------------------------------------------------------------- */
 #gt_bar, #ol_bar { padding: var(--sp-2) var(--sp-3) !important; }

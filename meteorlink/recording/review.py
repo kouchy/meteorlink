@@ -508,6 +508,13 @@ def replay_frame(q):
     return display_png(data, meta, q)
 
 
+def replay_ready(q):
+    """{"ready": 0 to 1} for a page that stands on frame g and may play from there: how far the frames a playback
+    needs first are. Those of a video are decoded meanwhile (vidseg.prepare); the others are ready as they are."""
+    n = get_night(q.get("folder", [""])[0])
+    return {"ready": round(n.ready(int(q.get("g", ["0"])[0])), 3)}
+
+
 def _span(sec):
     """A time missing, in words: 2.5 s, 3 min 20 s, 2 h 05 min."""
     if sec < 60:

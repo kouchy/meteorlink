@@ -91,7 +91,7 @@ shared, not copied: `static/app/base/` and `static/app/replay/` serve both pages
 `static/app/replay/markup.js`, and `static/catalog/viewer.js` mounts it in the Catalog. What differs:
 
 - the source is named by ids, `{kind: 'catalog', d, s}`, and the server finds the folder: the viewer asks
-  `/api/replay/info`, `/api/replay/frame.png`, `/api/replay/progress` and `/api/gt` with `d=` and `s=` where
+  `/api/replay/info`, `/api/replay/frame.png`, `/api/replay/ready`, `/api/replay/progress` and `/api/gt` with `d=` and `s=` where
   MeteorLink Campaign sends `folder=`;
 - the ground truth is **read only**: no button that changes it, no key, no drag of a label; a click selects. Its panel
   shows what the label is, where it starts and ends, and which [FMDT](https://github.com/alsoc/fmdt) tracks are the

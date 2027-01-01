@@ -1295,6 +1295,24 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, png, "application/octet-stream" if meta.get("pack") else "image/png", cache="private, max-age=600",
                    extra={"X-Frame-Meta": json.dumps(meta)})
 
+    def get_replay_ready(self, q):
+        """{ready: 0 to 1}: how far the frames a playback from frame g needs first are (review.replay_ready)."""
+        ds = self.cat().session(q)
+        if not ds:
+            return self.not_found()
+        g = q.get("g", ["0"])[0]
+        if not INT_RE.fullmatch(g) or int(g) < 0:
+            return self.send_json(400, {"error": "bad parameter"})
+        if not DECODERS.acquire(timeout=2):   # (it may open the session; the page then plays without waiting)
+            return self.send_busy(503, "busy, try again")
+        try:
+            r = review.replay_ready({"folder": [ds[1]["folder"]], "g": [g]})
+        except (ValueError, OSError, KeyError, TypeError, IndexError):
+            return self.send_busy(503, "this frame cannot be read now")
+        finally:
+            DECODERS.release()
+        self.send_json(200, r)
+
     def get_thumb(self, q):
         """The thumbnail of a dataset (thumbnail.py): the choice of an admin, else its first labelled meteor, else the
         middle of its first session. Made once, kept while neither the recordings nor the choice change."""
@@ -1824,7 +1842,7 @@ class Handler(BaseHTTPRequestHandler):
 
     GET = {"/": get_page, "/api/catalog": get_catalog, "/api/dataset": get_dataset, "/api/campaign": get_campaign, "/api/event": get_event, "/api/objects": get_objects, "/api/session": get_session,
            "/api/frame.png": get_frame, "/api/thumb.png": get_thumb, "/api/composite.png": get_composite,
-           "/api/replay/info": get_replay_info, "/api/replay/frame.png": get_frame, "/api/replay/progress": get_replay_progress,
+           "/api/replay/info": get_replay_info, "/api/replay/frame.png": get_frame, "/api/replay/ready": get_replay_ready, "/api/replay/progress": get_replay_progress,
            "/api/gt": get_gt, "/api/gt/export": get_gt_export, "/api/extract": get_extract, "/api/manifest": get_manifest,
            "/api/detections.csv": get_detections, "/api/ground_truth.json": get_labels, "/api/admin": get_admin, "/api/admin/run": get_admin_run,
            "/api/admin/runs": get_admin_runs, "/api/admin/fmdt": get_admin_fmdt, "/api/admin/folders": get_admin_folders, "/api/video.mp4": get_video,

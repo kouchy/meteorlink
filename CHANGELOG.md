@@ -254,6 +254,11 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- **Viewer: the playback of a night kept as a video starts smoothly.** What follows the frame shown is decoded as soon as
+  you stop on it, a thin bar at the foot of **Play** says how far it is, and the playback waits for it, 4 seconds at
+  most, instead of skipping the first frames. The frames are also decoded faster: more at once, and from the key frame itself.
+- **Viewer: the details of the image are greyed while another one is on its way**, with a mark that turns over the image:
+  they were those of the frame before.
 - **The acquisition program of the Basler driver is called `basler_acquire`** (it was `basler_meteor_night`). After an
   update, build it with `install/install.sh --profile campaign --only basler-build`, and run the step `timesource` again
   so that the program that changes the time source knows it. Until it is built, the former one is used: a camera is never

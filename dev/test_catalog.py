@@ -380,12 +380,15 @@ def test_site(tmp, data, cat):
         check("replay frame: a PNG with its time, as /api/frame.png", code == 200 and body[:4] == b"\x89PNG" and json.loads(hdr["X-Frame-Meta"])["g"] == 3)
         pr = J("/api/replay/progress?d=cam-a&s=12")
         check("replay progress: a fraction, never a path", set(pr) <= {"frac", "what"} and tmp not in json.dumps(pr), pr)
+        rd = J("/api/replay/ready?d=cam-a&s=12&g=3")
+        check("replay ready: raw frames are, at once; a bad frame number is refused", rd == {"ready": 1.0}
+              and all(get(base, "/api/replay/ready?d=cam-a&s=12&g=" + g)[0] == 400 for g in ("-1", "x")), rd)
         code, hdr, body = get(base, "/api/gt/export?d=cam-a&s=12")
         check("ground truth export: an fmdt-check file named after the ids", code == 200 and "attachment" in hdr.get("Content-Disposition", "")
               and "cam-a_12_gt.txt" in hdr["Content-Disposition"] and body.strip(), (code, hdr))
         text = json.dumps([ri, gt, pr]) + body.decode()
         check("the viewer routes hold no path of this machine", tmp not in text and "2026_gem" not in text and ".bin" not in text.replace('"segment"', ""), text[:300])
-        for path in ("/api/replay/info?d=cam-b&s=12", "/api/gt?d=cam-b&s=12", "/api/replay/frame.png?d=cam-b&s=12&g=0", "/api/gt/export?d=cam-b&s=12",
+        for path in ("/api/replay/info?d=cam-b&s=12", "/api/gt?d=cam-b&s=12", "/api/replay/frame.png?d=cam-b&s=12&g=0", "/api/replay/ready?d=cam-b&s=12&g=0", "/api/gt/export?d=cam-b&s=12",
                      "/api/replay/progress?d=cam-b&s=12", "/api/replay/info?folder=" + data + "/2026_gem/ground/cam_b/12", "/api/gt?d=cam-a&s=../13"):
             check("404: " + path.split("?")[0] + " of what is not public, or by folder", get(base, path)[0] == 404, path)
         for path in ("/api/gt/save", "/api/gt/delete", "/api/gt/undo"):

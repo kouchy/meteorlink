@@ -343,15 +343,18 @@ writing.
 |---|---|
 | `list_segments(folder, both=False)` | one file per segment in time order; `both=True`: every file, for the sizes on disk |
 | `frame_count(path)` | the rows of the `.csv` next to the video (the encoder checked that they are as many as its frames); `ffprobe` counts them when there is no `.csv` |
-| `read_frame(path, k, w, h)` | frame k, 8-bit gray: `ffmpeg` decodes the block of 25 frames that holds it, from the key frame before, and the last blocks are kept in memory (256 MiB for the whole process); several requests for one block share its decoding |
-| `read_ahead(path, k, w, h)` | the block of frame k is decoded meanwhile, by one thread for the whole process that ends when nothing is wanted any more; no decoding is awaited, no error is said; nothing is made ahead when it would push out a block in use (a second playback at the same time) |
+| `read_frame(path, k, w, h)` | frame k, 8-bit gray: `ffmpeg` decodes the block that holds it (from a key frame to a later one, 25 frames at most; the key frames are read in the file), and the last blocks are kept in memory (400 MiB for the whole process); several requests for one block share its decoding |
+| `read_ahead(places)` | the blocks of these places (path, k, w, h) are decoded meanwhile, two that follow each other with one `ffmpeg` (`RUN`), by one thread for the whole process that ends when nothing is wanted any more; no decoding is awaited, no error is said; nothing is made ahead when it would push out a block in use (a second playback at the same time). While the layout of a file is not known, it is read first: its blocks are to be asked again |
+| `prepare(places)` | the same for a page that stands on a frame: what another place wanted so is dropped, and the answer is how far all is, 0 to 1 |
 | `played(path, k, w, h)` | a playback has gone past the block of frame k: the first one to leave the memory |
 | `frames(path, w, h)` | every frame in order, with one `ffmpeg`; the error of a video that did not decode whole comes at the end: what was given is then not to be kept |
 | `VideoError` | no `ffmpeg`, a size that is not the one of the night, a video that does not hold as many frames as its `.csv` has rows or whose times are not regular from 0, anything `ffmpeg` says, a decoding that does not end by itself after exactly the frames asked: never another frame |
 
 A block of 1920 x 1200 frames takes 0.7 to 0.9 s to decode on the ARM test machine, for 1 s of night. A page that plays a
-night says so (`play=1` in `/api/replay/frame.png`, when it shows at least one frame out of 25), and `Night.read_ahead(g)` has the two blocks that follow the
-frame served made ready, in the next segment too. Not while a night is recorded: Campaign drops `play` then, so that
+night says so (`play=1` in `/api/replay/frame.png`, when it shows at least one frame out of 25), and `Night.read_ahead(g)` has the three blocks that follow the
+frame served made ready, in the next segment too; it asks again when one is left, so that two are decoded together
+(on a Raspberry Pi 5, 2048 x 1536: 24 frames in 0.47 s, 48 in 0.74 s). `Night.ready(g)` does it before the playback, for
+`/api/replay/ready`: the block of the frame shown and the two after it. Not while a night is recorded: Campaign drops `play` then, so that
 no decoding nobody waits for starts next to an acquisition, and a playback of a video may skip frames. The folders of
 videos of other tools (`rmsnight.py`) are read by their own reader, and nothing is made ahead for them.
 

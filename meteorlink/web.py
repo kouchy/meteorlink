@@ -32,7 +32,7 @@ from meteorlink.campaign.logs import log_view
 from meteorlink.campaign.options import check_options_api
 from meteorlink.recording.review import (
     clip_allowed, gt_delete, gt_export, gt_list, gt_proposal, gt_redo, gt_save, gt_undo, replay_frame, replay_info,
-    replay_sources, replay_video, web_clip,
+    replay_ready, replay_sources, replay_video, web_clip,
 )
 from meteorlink.recording import video
 from meteorlink.campaign.status import SYSMON, build_status, past_paths
@@ -407,6 +407,17 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_bytes(png, "application/octet-stream" if meta.get("pack") else "image/png",
                                {"X-Frame-Meta": json.dumps(meta)})
 
+    def get_replay_ready(self, q):
+        """/api/replay/ready?folder=&g=: {ready: 0 to 1}, how far the frames a playback from frame g needs first are
+        (those of a video are decoded meanwhile). Nothing is decoded ahead next to an acquisition: 1 then, a playback
+        starts at once and may skip frames."""
+        if GATE.busy():
+            return self.send_json(200, {"ready": 1.0})
+        try:
+            return self.send_json(200, replay_ready(q))
+        except (ValueError, OSError) as e:
+            return self.send_json(404, {"error": str(e)})
+
     def get_live_frame(self, q):
         """/api/frame.png: the newest frame of the acquisition running (night or preview), its facts in X-Frame-Meta;
         with pack=deflate or pack=zstd its compact form (meta "pack"); 404 when nothing runs."""
@@ -477,7 +488,7 @@ class Handler(BaseHTTPRequestHandler):
         "/api/black/measure": get_black_measure, "/api/compress/estimate": get_compress_estimate, "/api/codec/measure": get_codec_measure,
         "/api/frame.png": get_live_frame, "/api/clip": get_clip,
         "/api/replay/sources": get_replay_sources, "/api/replay/progress": get_replay_progress, "/api/paths": get_paths,
-        "/api/replay/info": get_replay_info, "/api/replay/frame.png": get_replay_frame, "/api/replay/video.mp4": get_replay_video,
+        "/api/replay/info": get_replay_info, "/api/replay/frame.png": get_replay_frame, "/api/replay/ready": get_replay_ready, "/api/replay/video.mp4": get_replay_video,
         "/api/gt": get_gt, "/api/gt/export": get_gt_export,
     }
 

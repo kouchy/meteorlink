@@ -281,12 +281,19 @@ catches up:
 
 ![A playback at 25 frames per second: frame 8 comes early and waits for its time; frame 9 is late; frames 10 to 12, already there, are shown at once after it; frame 13 is late, 14 and 15 are skipped, 16 and 17 are shown in time](../../assets/diagrams/dev-front-playback.svg){ width="100%" }
 
+0. The clock starts when the first frames are ready. As soon as the page has stood on a frame for 0.3 s (`rPrepare`),
+   and again when Play is pressed (4 s at most, 2 s without any progress), it asks `/api/replay/ready` until the answer is 1 (`rReady`): the blocks of a
+   video are decoded meanwhile, and a bar at the foot of Play says how far that is (`rBar`). Frames read as they are
+   are ready at once.
 1. A frame is asked early enough to be there in time: its moment, less the time a frame takes to come (`lat`), less one
    refresh and 10 ms. `lat` is measured as the playback goes (0.8 × the old value + 0.2 × the last frame).
 2. At most `PIPE` = 4 frames are on their way or waiting.
 3. A frame that comes early waits for its moment; one that comes late is shown at once.
 4. The next frame asked is the one after, or, when the playback is late, the first that can still come in time: frames
    are skipped, the clock of the night is kept.
+
+While a frame asked by a move has not come, the image and its details are of the one before: after 0.15 s the details
+are greyed and a mark turns over the image (`rStale`, the class `stale`).
 
 **The images per second.** In the picture below (a small ARM machine recording a simulated camera), a running night is
 the source (1) and **Live** (2) follows its newest frame; **refresh** (3) is the rate asked. The button beside it (4)

@@ -136,6 +136,14 @@ def encoded(path, quality="lossless", fps=25.0):
     return encode.video_path(path)
 
 
+def steady(path):
+    """encoded(), with a key frame every 25 frames and nowhere else (x264 adds some where the image changes much,
+    everywhere in the noise of these frames)."""
+    real = encode.command
+    with mock.patch.object(encode, "command", lambda *a: [x.replace("mbtree=0", "mbtree=0:scenecut=0") for x in real(*a)]):
+        return encoded(path)
+
+
 def state(n):
     """What names and dates each frame of a night: [(stem of its segment, rank in it, UTC time)]."""
     out = []
@@ -480,13 +488,31 @@ def test_ahead(base):
     cam = Cam(os.path.join(base, "ahead"))
     for i in range(3):
         cam.seg(T0 + 60 * i, 60, 60 * i)
-    v1, v2 = encoded(cam.segs[1][0]), encoded(cam.segs[2][0])   # (a raw segment, then two videos)
+    v1, v2 = steady(cam.segs[1][0]), steady(cam.segs[2][0])   # (a raw segment, then two videos)
+    check("the blocks start on key frames, with the whole groups that fit",
+          list(vidseg._layout(v1)[3]) == [0, 25, 50] and list(vidseg._cuts([0, 24, 48], 60, 25)) == [0, 24, 48]
+          and list(vidseg._cuts([0, 7, 15, 20, 26], 30, 25)) == [0, 20] and list(vidseg._cuts([0, 25], 60, 10)) == [0, 10, 20, 25, 35, 45, 55]
+          and list(vidseg._cuts([0], 60, 25)) == [0, 25, 50])
+    _, _, pts, keys, _ = vidseg._layout(v1)
+    at = [vidseg._jump(pts, keys, k) for k in (0, 7, 25, 50)]
+    check("a block that starts on a key frame is decoded from it: a place inside its group, the step back of ffmpeg taken or not", at[:2] == [None, None]
+          and all(pts[k] < a - vidseg.SEEK_BACK and a < pts[min(k + 24, 59)] for k, a in ((25, at[2]), (50, at[3])))
+          and vidseg._jump(pts, [0, 25, 29, 50], 25) is None, at)
+    runs, init = [], vidseg._Run.__init__
+    with mock.patch.object(vidseg._Run, "__init__", lambda self, *a: (runs.append(a[3:]), init(self, *a))[1]):
+        check("... its frames, in one run", vidseg._decode(v1, W, H, 25, 35) == [high8(60 + k) for k in range(25, 60)] and len(runs) == 1, runs)
+        del runs[:]
+        with mock.patch.object(vidseg, "_jump", lambda pts, keys, k0: pts[3]):
+            check("... an ffmpeg that goes elsewhere: refused, then the sure way", vidseg._decode(v1, W, H, 25, 25) == [high8(60 + k) for k in range(25, 50)] and len(runs) == 2, runs)
+            check("... and it is not sent so again", vidseg._decode(v1, W, H, 25, 25) == [high8(60 + k) for k in range(25, 50)] and len(runs) == 3, runs)
+    with mock.patch.object(vidseg, "BLOCK_BYTES", 1):
+        check("... an image larger than the memory of a block: one at a time", vidseg._place(v1, 7, W, H)[1:] == (7, 1))
     real, calls, gate = vidseg._decode, [], threading.Event()
 
-    def decode(path, w, h, k0, count):
-        calls.append((os.path.basename(path), k0, threading.current_thread().name))
+    def decode(path, w, h, k0, count, made=None):
+        calls.append((os.path.basename(path), k0, threading.current_thread().name, count))
         gate.wait(20)
-        return real(path, w, h, k0, count)
+        return real(path, w, h, k0, count, made)
 
     def wait(cond, seconds=20):
         end = time.monotonic() + seconds
@@ -519,18 +545,18 @@ def test_ahead(base):
         check("four frames of a block asked at once: decoded once, each is its own frame",
               len(calls) == 1 and out == {k: high8(60 + k) for k in (25, 26, 30, 49)} and idle(), calls)
         calls.clear(), gate.clear(), vidseg.forget()
-        with mock.patch.object(vidseg, "_seek", lambda pts, k0: pts[-1]):
+        with mock.patch.multiple(vidseg, _seek=lambda pts, k0: pts[-1], _jump=lambda *a: None):
             out = together((25, 26, 30))
         check("... a block that cannot be decoded: the error for each of them, from one decoding",
               len(calls) == 1 and all(isinstance(e, vidseg.VideoError) for e in out.values()) and len({str(e) for e in out.values()}) == 1 and idle(), (calls, out.values()))
         calls.clear(), gate.clear(), vidseg.forget()
 
-        def broken(path, w, h, k0, count):
+        def broken(path, w, h, k0, count, made=None):
             calls.append(1)
             gate.wait(20)
             if len(calls) == 1:
                 raise MemoryError()
-            return real(path, w, h, k0, count)
+            return real(path, w, h, k0, count, made)
         with mock.patch.object(vidseg, "_decode", broken):
             out = together((25, 26, 30))
         check("... the thread that decodes stopped by something else: the others have their frames all the same",
@@ -545,8 +571,12 @@ def test_ahead(base):
         ask(5, play=["1"])
         check("a raw frame played far from the video: nothing either", not calls and idle(), calls)
         ask(35, play=["1"])
-        check("a raw frame played before a segment that is a video: its first blocks are decoded, by a thread of their own",
-              wait(lambda: len(calls) == 2 and idle()) and calls == [(os.path.basename(v1), 0, "vidseg-ahead"), (os.path.basename(v1), 25, "vidseg-ahead")], calls)
+        check("a raw frame played before a segment that is a video: the layout of that file is read first, aside",
+              wait(idle) and not calls and vidseg._known(v1), calls)
+        ask(36, play=["1"])
+        check("... then its first blocks are decoded, together, by a thread of their own",
+              wait(lambda: calls and idle()) and calls == [(os.path.basename(v1), 0, "vidseg-ahead", 50)], calls)
+        check("... and each holds its frames", all(vidseg.read_frame(v1, k, W, H) == high8(60 + k) for k in (0, 24, 25, 49)) and len(calls) == 1, calls)
         calls.clear(), vidseg.forget()
         for g in range(30, 180):   # played to the end of the night, the blocks made ready each time
             meta = ask(g, play=["1"])
@@ -555,25 +585,26 @@ def test_ahead(base):
                 break
         mine = [c for c in calls if c[2] != "vidseg-ahead"]
         check("a playback over the raw segment and both videos: each block decoded once, ahead, none by a request",
-              not mine and sorted(c[:2] for c in calls) == [(os.path.basename(v), k0) for v in (v1, v2) for k0 in (0, 25, 50)], calls)
+              not mine and sorted((c[0], k) for c in calls for k in range(c[1], c[1] + c[3])) == [(os.path.basename(v), k) for v in (v1, v2) for k in range(60)], calls)
         check("... and the frames it made ready are the right ones", all(vidseg.read_frame(v, k, W, H) == high8(f0 + k)
               for v, f0 in ((v1, 60), (v2, 120)) for k in (0, 24, 25, 59)))
         check("... no thread is left", wait(lambda: not [t for t in threading.enumerate() if t.name == "vidseg-ahead"]))
 
         # a video that does not decode: tried once ahead, and the error is the one of the frame asked
         calls.clear(), vidseg.forget()
-        with mock.patch.object(vidseg, "_seek", lambda pts, k0: pts[-1]):
-            for _ in range(5):
-                vidseg.read_ahead(v1, 30, W, H)
+        with mock.patch.multiple(vidseg, _seek=lambda pts, k0: pts[-1], _jump=lambda *a: None):
+            for _ in range(5):   # (the first one reads the layout of the file)
+                vidseg.read_ahead([(v1, 30, W, H)])
                 wait(idle)
             check("a block that cannot be decoded is tried ahead once, without an error", len(calls) == 1 and idle(), calls)
             refused("... and the frame asked says why", lambda: vidseg.read_frame(v1, 30, W, H), "")
-        vidseg.read_ahead(v1, 60, W, H), vidseg.read_ahead(v1 + "x", 0, W, H)
+        vidseg.read_ahead([(v1, 60, W, H)]), vidseg.read_ahead([(v1 + "x", 0, W, H)])
         check("a frame that does not exist, a video that is not there: nothing happens", idle())
         calls.clear(), gate.clear(), vidseg.forget()
         with mock.patch.object(vidseg, "BLOCK_BYTES", W * H * 5):   # (blocks of 5 frames: many of them)
+            vidseg.probe(v1)
             for k in range(0, 60, 5):
-                vidseg.read_ahead(v1, k, W, H)
+                vidseg.read_ahead([(v1, k, W, H)])
             wait(lambda: calls)
             few = len(vidseg._WANTED) <= vidseg.WANTED_KEPT
             gate.set()
@@ -582,7 +613,7 @@ def test_ahead(base):
               and {c[2] for c in calls} == {"vidseg-ahead"}, calls)
         calls.clear(), vidseg.forget()
         bad = []
-        with mock.patch.object(vidseg, "BLOCK_BYTES", W * H * 5), mock.patch.object(vidseg, "KEPT_BYTES", W * H * 5 * 4):   # (room for 4 blocks)
+        with mock.patch.object(vidseg, "BLOCK_BYTES", W * H * 5), mock.patch.object(vidseg, "KEPT_BYTES", W * H * 5 * 5):   # (room for 5 blocks)
             for k in range(50):   # two playbacks at once, in two places (not to the end: the first would go on in the second video)
                 for v, g0 in ((v1, 60), (v2, 120)):
                     n = review.get_night(cam.folder)
@@ -590,12 +621,12 @@ def test_ahead(base):
                         bad.append(g0 + k)
                     n.read_ahead(g0 + k)
                     wait(idle)
-            kept = vidseg._KEPT[0] == sum(sum(map(len, b[0])) for b in vidseg._BLOCKS.values()) <= W * H * 5 * 4
+            kept = vidseg._KEPT[0] == sum(sum(map(len, b[0])) for b in vidseg._BLOCKS.values()) <= W * H * 5 * 5
         check("two playbacks at once in a memory too small for both: no block is decoded twice, the frames are right",
-              not bad and len(calls) == len({c[:2] for c in calls}) >= 20 and kept, (bad[:5], len(calls), kept))
+              not bad and sum(c[3] for c in calls) == len({(c[0], k) for c in calls for k in range(c[1], c[1] + c[3])}) >= 100 and kept, (bad[:5], len(calls), kept))
         calls.clear(), vidseg.forget()
         late = [0]
-        with mock.patch.object(vidseg, "BLOCK_BYTES", W * H * 5), mock.patch.object(vidseg, "KEPT_BYTES", W * H * 5 * 4), \
+        with mock.patch.object(vidseg, "BLOCK_BYTES", W * H * 5), mock.patch.object(vidseg, "KEPT_BYTES", W * H * 5 * 5), \
                 mock.patch.object(vidseg.time, "monotonic", lambda t=time.monotonic: t() + late[0]):
             for g in range(60, 180):   # one playback, eight times faster than the time a block stays in use would let
                 review.get_night(cam.folder).view(g)
@@ -605,7 +636,57 @@ def test_ahead(base):
                     time.sleep(0.002)
                 late[0] += 0.04
         check("... one playback in it: every block but the first is ready before it is asked",
-              len(calls) == 24 and [c[:2] for c in calls if c[2] != "vidseg-ahead"] == [(os.path.basename(v1), 0)], calls)
+              sum(c[3] for c in calls) == 120 and [c[:2] for c in calls if c[2] != "vidseg-ahead"] == [(os.path.basename(v1), 0)], calls)
+
+        # a page that stands on a frame: what a playback from there needs first, and how far it is
+        ready = lambda g: review.replay_ready({"folder": [cam.folder], "g": [str(g)]})["ready"]
+        calls.clear(), vidseg.forget()
+        check("raw frames: ready at once, nothing decoded", ready(5) == 1 and idle() and not calls, calls)
+        vidseg.probe(v1), vidseg.probe(v2), gate.clear()
+        first = ready(61)
+        wait(lambda: calls)
+        again = [ready(61) for _ in range(3)]
+        check("a frame of a video: its block and the two that follow are made ready, asked again or not", first == 0 and again == [0, 0, 0]
+              and calls == [(os.path.basename(v1), 0, "vidseg-ahead", 50)] and len(vidseg._WANTED) == 1, (first, again, calls, len(vidseg._WANTED)))
+        ready(125)
+        check("... the page goes elsewhere: what was not begun is dropped", [k[0] for k in vidseg._WANTED] == [v2, v2, v2], list(vidseg._WANTED))
+        vidseg.read_ahead([(v2, 5, W, H)])
+        ready(61)
+        check("... but not what a playback waits for", [(k[0], k[5]) for k in vidseg._WANTED][0] == (v2, 0), list(vidseg._WANTED))
+        gate.set()
+        check("... ready once all is decoded", wait(idle) and ready(61) == 1 and ready(125) < 1 and wait(idle) and ready(125) == 1, calls)
+        n = len(calls)
+        check("... then nothing more is decoded for its frames", vidseg.read_frame(v1, 1, W, H) == high8(61) and vidseg.read_frame(v1, 59, W, H) == high8(119) and len(calls) == n)
+        vidseg.forget(), vidseg.probe(v2)
+        check("... the end of the night: what is left of it", ready(179) < 1 and wait(idle) and ready(179) == 1)
+        made = vidseg._Decoding([30], 25)
+        vidseg.forget()
+        vidseg.probe(v1)
+        with mock.patch.dict(vidseg._RUNNING, {vidseg._place(v1, 25, W, H)[0]: made}):
+            part = vidseg.prepare([(v1, 30, W, H)])
+            made.made[0] = 50
+            check("... how far a block is while it is decoded, never whole before it was checked", part == 5 / 25 and vidseg.prepare([(v1, 30, W, H)]) == 24 / 25, part)
+        calls.clear(), vidseg.forget()
+        vidseg.probe(v1)
+        with mock.patch.multiple(vidseg, _seek=lambda pts, k0: pts[-1], _jump=lambda *a: None), mock.patch.object(vidseg._Run, "_times", lambda self: []):
+            ready(61)
+            wait(idle)
+            check("a video that does not decode: said ready, the frame asked says why", ready(61) == 1 and idle() and not vidseg._BLOCKS, calls)
+
+        def second(path, w, h, k0, count, made=None):   # (its second block is the wrong one)
+            calls.append((k0, count))
+            gate.wait(20)
+            if k0 + count > 25:
+                raise vidseg.VideoError("broken")
+            return real(path, w, h, k0, count, made)
+        calls.clear(), gate.clear(), vidseg.forget()
+        vidseg.probe(v1)
+        with mock.patch.object(vidseg, "_decode", second):
+            vidseg.prepare([(v1, 0, W, H), (v1, 25, W, H)])
+            wait(lambda: calls)
+            out = together((3, 30))
+        check("two blocks decoded together, the second one wrong: who waits for the first has its frame", out[3] == high8(63)
+              and isinstance(out[30], vidseg.VideoError) and sorted(calls) == [(0, 25), (0, 50), (25, 25)], (calls, type(out[30])))
         other = os.path.join(base, "others", "2026-12-18")   # a folder of videos that are not segments
         os.makedirs(other)
         shutil.copy(v1, os.path.join(other, "sky_20261218_132000.mkv"))
@@ -617,7 +698,7 @@ def test_ahead(base):
         check("a folder of videos of another tool is not read ahead here", type(n) is not replay.Night and n.idx.total > 0 and not calls, (type(n), n.idx.total, calls))
         with mock.patch.object(threading.Thread, "start", side_effect=RuntimeError("no more threads")):
             vidseg.forget()
-            vidseg.read_ahead(v1, 0, W, H)
+            vidseg.read_ahead([(v1, 0, W, H)])
         check("no thread left on the machine: nothing is wanted, the frames still come", idle() and vidseg.read_frame(v1, 0, W, H) == high8(60))
 
     # during a night the page asks the same, and nothing is decoded ahead
@@ -631,6 +712,15 @@ def test_ahead(base):
         with mock.patch.object(web, "GATE", cores.Gate(lambda running=running: running)), \
                 mock.patch.object(web, "replay_frame", lambda q: (asked.append(q), (b"", {}))[1]):
             web.Handler.get_replay_frame(Page(), {"g": ["1"], "play": ["1"]})
+        with mock.patch.object(web, "GATE", cores.Gate(lambda running=running: running)), \
+                mock.patch.object(web, "replay_ready", lambda q: (asked.append("ready"), {"ready": 0.5})[1]):
+            sent = []
+            page = Page()
+            page.send_json = lambda *a: sent.append(a)
+            web.Handler.get_replay_ready(page, {"g": ["1"]})
+            check("... and a page that asks what is ready %s" % ("is told that all is" if running else "is answered"), sent == [(200, {"ready": 1.0 if running else 0.5})], sent)
+    check("one look at the videos, without a night only", asked.count("ready") == 1)
+    asked = [a for a in asked if a != "ready"]
     check("while a night runs the server does not decode ahead, it does otherwise", asked == [{"g": ["1"]}, {"g": ["1"], "play": ["1"]}], asked)
     vidseg.forget()
 

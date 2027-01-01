@@ -3592,6 +3592,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json(200, {"cameras": cameras(), "drivers": manifests(), "broken": {}})
                 if path == "/api/replay/sources":
                     return self.send_json(200, replay_sources(w, now))
+                if path == "/api/replay/ready":
+                    return self.send_json(200, {"ready": 1.0})
                 if path == "/api/replay/progress":
                     return self.send_json(200, {"frac": None})
                 if path == "/api/paths":   # the files of an acquisition of before (Monitor, Files & folders)
