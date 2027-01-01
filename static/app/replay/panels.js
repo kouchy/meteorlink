@@ -46,7 +46,12 @@ function detSet(v) {
   $('#tl_bar').dataset.det = store('r_tl_det') || '';
   const b = $('#tl_det'), on = detShown(); b.classList.toggle('primary', on); b.setAttribute('aria-pressed', String(on));
 }
-function foldSet(k, on, init) {
+// A block of the page that folds too, on every screen: folded until it is unfolded. Call it once, after init()
+export function foldAdd(k, box) {
+  FOLD[k] = box; foldSet(k, store('r_fold_' + k) !== '0', true);
+  foldBtn(k).onclick = e => { e.stopPropagation(); foldSet(k, !$(box).classList.contains('folded')); };
+}
+export function foldSet(k, on, init) {
   const box = $(FOLD[k]), b = foldBtn(k);
   box.classList.toggle('folded', on);
   if (k === 'tl') { b.classList.toggle('primary', on); b.setAttribute('aria-pressed', String(on)); b.toggleAttribute('data-changed', on); }   // (the timeline draws itself again when its size changes)

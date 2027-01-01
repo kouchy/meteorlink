@@ -614,6 +614,68 @@ def replay_metadata(q, most=video.MAX_FRAMES):
     return name[:-4] + ".json", body
 
 
+def _range(q, n, idx, most):
+    """(first, last) frames of a passage asked, inside the night. VideoError: what is not one, or is too long for who asks."""
+    if not all(idx.holds(x) for x in _gens(q)):
+        raise video.VideoError(GT_MOVED.replace("nothing was saved", "nothing was made"))
+    try:
+        a, b = max(0, int(q.get("a", [""])[0])), min(idx.total - 1, int(q.get("b", [""])[0]))
+    except ValueError:
+        raise video.VideoError("bad parameter")
+    if b < a:
+        raise video.VideoError("no frame between these two")
+    if most is not None and b - a + 1 > most:
+        raise video.VideoError("%d frames: at most %d" % (b - a + 1, most))
+    return a, b
+
+
+def replay_passage(q, most=video.MAX_FRAMES):
+    """(name, bytes) of the metadata.json of a passage by itself: as replay_metadata() when a video can be made of it (the request holds its
+    settings), else without what a video shows: a passage may go through a stop of the recording."""
+    if (q.get("check") or ["0"])[0] != "1":
+        try:
+            return replay_metadata(q, most)
+        except video.VideoError:
+            pass
+    folder = q.get("folder", [""])[0]
+    n = get_night(folder)
+    idx = n.look()
+    a, b = _range(q, n, idx, most)
+    name = video_name(folder, a, b)[:-4] + ".json"
+    if (q.get("check") or ["0"])[0] == "1":   # (whether it can be given: nothing is made)
+        try:
+            metadata._segments(n, extract.plan(n, a, b)[2], {}, ())
+        except extract.DownloadError as e:
+            raise video.VideoError(str(e))
+        return name, None
+    labels, tracks, source = _passage(folder)
+    try:
+        body = metadata.dump(metadata.build(n, a, b, extract.plan(n, a, b)[2], labels, tracks, source, name, _place(q, n, a)))
+    except extract.DownloadError as e:
+        raise video.VideoError(str(e))
+    if n.idx.epoch != idx.epoch:
+        raise video.VideoError(GT_MOVED.replace("nothing was saved", "nothing was made"))
+    return name, body
+
+
+def replay_labels(q):
+    """(name, bytes) of the labels of a night, in JSON: those of the passage a..b, or all of them without a nor b."""
+    folder = q.get("folder", [""])[0]
+    n = get_night(folder)
+    idx = n.look()
+    if not idx.total:
+        raise video.VideoError("no frame in this session")
+    whole = not q.get("a") and not q.get("b")
+    a, b = (0, idx.total - 1) if whole else _range(q, n, idx, None)
+    name = video_name(folder, a, b)[:-4] + "_labels.json"
+    if whole:
+        name = re.sub(r"_\d+-\d+_labels", "_labels", name)
+    body = metadata.dump(metadata.labels_of(n, a, b, GtContext({"folder": folder}).markers(), {"night": layout.label(folder)}, name))
+    if n.idx.epoch != idx.epoch:
+        raise video.VideoError(GT_MOVED.replace("nothing was saved", "nothing was made"))
+    return name, body
+
+
 def video_name(folder, a, b):
     return "night_%s_%d-%d.mp4" % (re.sub(r"[^\w.-]", "_", layout.label(folder), flags=re.ASCII), a + 1, b + 1)   # ASCII: a header
 
@@ -621,9 +683,9 @@ def video_name(folder, a, b):
 EXTRACT_MAX_BYTES = 2 * 10 ** 9   # frames of one extract (of a 1920 x 1200 camera at 25 frames/s: 23 s on 12 bits packed, 35 s on 8)
 
 
-def replay_extract(q, out=None, tmpdir=None, say=None):
+def replay_extract(q, out=None, tmpdir=None, say=None, most=EXTRACT_MAX_BYTES):
     """The frames a..b of a recorded night in a ZIP (extract.py). out None: what it would be ({first, last, frames, bytes,
-    kept}), without making it. extract.DownloadError: what cannot be made, said."""
+    kept}), without making it. most: its bytes at most, None for no limit. extract.DownloadError: what cannot be made, said."""
     fmt = (q.get("fmt") or ["bin"])[0]
     try:
         a, b = int(q.get("a", [""])[0]), int(q.get("b", [""])[0])
@@ -639,9 +701,9 @@ def replay_extract(q, out=None, tmpdir=None, say=None):
     moved = GT_MOVED.replace("nothing was saved", "no extract was made")
     if not all(idx.holds(x) for x in _gens(q)):   # (the page chose frames a..b on a timeline of before)
         raise extract.DownloadError(moved)
-    a, b, _, size, _, f = extract.prepare(n, a, b, fmt, EXTRACT_MAX_BYTES)
+    a, b, _, size, _, f = extract.prepare(n, a, b, fmt, most)
     if out is None:
-        return {"first": a, "last": b, "frames": b - a + 1, "bytes": size, "max_bytes": EXTRACT_MAX_BYTES, "kept": extract.kept_as(f) if f.codec else None}
+        return {"first": a, "last": b, "frames": b - a + 1, "bytes": size, "max_bytes": most, "kept": extract.kept_as(f) if f.codec else None}
     label = layout.label(folder)
     name = "night_%s_%d-%d" % (re.sub(r"[^\w.-]", "_", label, flags=re.ASCII), a + 1, b + 1)   # (the numbers the page shows)
     about = {"dataset": label, "name": name, "title": "Night %s: frames %d to %d of the Viewer" % (label, a + 1, b + 1), "origin": "MeteorLink Campaign"}
@@ -652,7 +714,7 @@ def replay_extract(q, out=None, tmpdir=None, say=None):
     def one(k):
         done[0] += k
         say(done[0], b - a + 1)
-    got = extract.extract(n, a, b, fmt, meta, about, out, tmpdir=tmpdir, max_bytes=EXTRACT_MAX_BYTES, say=say and one)
+    got = extract.extract(n, a, b, fmt, meta, about, out, tmpdir=tmpdir, max_bytes=most, say=say and one)
     if n.idx.epoch != idx.epoch:   # the frames changed their numbers while it was made: it may hold other frames
         raise extract.DownloadError(moved)
     return {"name": got[0], "frames": got[1], "bytes": got[2]}

@@ -73,10 +73,9 @@ without the campaign (this is what MeteorLink Catalog does: `../catalog/viewer.j
 | `logs.js` | Logs tab: the table of the services and of their programs, where a log is chosen, and its text |
 | `logfmt.js` | the text of a log laid out: entries, levels, what stands out (no page: `dev/test_logfmt.mjs`) |
 | `clip.js` | meteor clip player |
-| `making.js` | a video or a ZIP being made: how far it is, in its window then in a bubble, then its download |
+| `making.js` | a video or a ZIP being made: how far it is, in the Download block or in a bubble, then its download |
 | `proposal.js` | labels proposed by somebody else, compared with the ground truth |
-| `video.js` | the button that makes a video of an extract |
-| `frames.js` | the button that gives the frames of a passage in a ZIP |
+| `download.js` | the Download block of the Viewer: what is selected, and a video, the frames, the labels or the metadata of it |
 
 Checks before a commit: `python3 dev/check_page.py` and the regression bench (`dev/regress/`).
 

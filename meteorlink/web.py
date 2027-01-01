@@ -32,8 +32,8 @@ from meteorlink.campaign.launch import defaults, set_night_end, start_night, sto
 from meteorlink.campaign.logs import log_view
 from meteorlink.campaign.options import check_options_api
 from meteorlink.recording.review import (
-    clip_allowed, clip_plan, get_night, gt_delete, gt_export, gt_list, gt_proposal, gt_redo, gt_save, gt_undo, replay_frame, replay_info,
-    replay_extract, replay_latest, replay_metadata, replay_ready, replay_sources, replay_video, web_clip,
+    EXTRACT_MAX_BYTES, clip_allowed, clip_plan, get_night, gt_delete, gt_export, gt_list, gt_proposal, gt_redo, gt_save, gt_undo, replay_frame, replay_info,
+    replay_extract, replay_labels, replay_latest, replay_metadata, replay_passage, replay_ready, replay_sources, replay_video, web_clip,
 )
 from meteorlink.recording import clips, extract, metadata, video
 from meteorlink.campaign.status import SYSMON, build_status, past_paths
@@ -71,6 +71,11 @@ def video_turn(wait):
 def extract_room(size):
     """Whether an extract of these bytes can be made in the state folder: the ZIP, a segment being compressed, and 1 GB left."""
     return shutil.disk_usage(STATE_DIR).free >= 2.2 * size + 1e9
+
+
+def zip_need(size, fmt):
+    """The room a ZIP of these bytes of frames takes while it is made: itself, and a segment being compressed beside it."""
+    return int(1.02 * size + (1.2 * min(size, 6e9) if fmt == "binz" else 0))
 
 
 def sweep_extracts():
@@ -487,14 +492,16 @@ class Handler(BaseHTTPRequestHandler):
                     lambda path, _d, say: replay_video(q, path, say, most), "video/mp4",
                     lambda s, n: making.learn(night, i["frames"], i["width"], i["height"], n, s), size, operator)})
             if kind == "zip":
-                i = replay_extract(q)
-                if making.room() < 2.2 * i["bytes"]:   # (the ZIP, and a segment being compressed)
-                    return self.send_json(507, {"error": EXTRACT_ROOM})
+                most = None if operator else EXTRACT_MAX_BYTES
+                i = replay_extract(q, most=most)
+                need = zip_need(i["bytes"], q.get("fmt", [""])[0])
+                if making.room() < need:
+                    return self.send_json(507, {"error": NO_ROOM % (need / 1e9, max(0, making.room()) / 1e9)})
 
                 def make(path, folder, say):
                     with open(path, "wb") as f:
-                        return replay_extract(q, f, folder, say)
-                return self.send_json(200, {"id": making.start("zip", i["frames"], EXTRACT_LOCK, make, "application/zip", None, int(2.2 * i["bytes"]), operator)})
+                        return replay_extract(q, f, folder, say, most)
+                return self.send_json(200, {"id": making.start("zip", i["frames"], EXTRACT_LOCK, make, "application/zip", None, need, operator)})
         except making.Refused as e:
             return self.send_json(e.code, {"error": str(e)})
         except (ValueError, OSError) as e:   # VideoError and DownloadError are ValueErrors
@@ -559,12 +566,25 @@ class Handler(BaseHTTPRequestHandler):
     def get_replay_video_json(self, q):
         """/api/replay/video.json?(the query of a video)[&place=1]: what is known of the frames of that video (metadata.py), as
         a file with its name; place=1: with the position of the camera, when the night has it."""
+        return self.send_made(replay_metadata, q, self.most_frames())
+
+    def get_replay_passage(self, q):
+        """/api/replay/passage.json?(the query of a video)[&place=1]: what is known of a passage (metadata.py), a video of it made or not; check=1: whether it
+        can be given."""
+        return self.send_made(replay_passage, q, self.most_frames())
+
+    def get_replay_labels(self, q):
+        """/api/replay/labels.json?folder=[&a=&b=&gen=]: the labels of a passage, or of the whole night, in JSON (metadata.labels_of)."""
+        return self.send_made(replay_labels, q)
+
+    def send_made(self, make, *args):
         try:
-            most = self.most_frames()
-            with META_LOCK:   # (that of a whole night is large: one at a time)
-                name, body = GATE.run(replay_metadata, q, most, slot=False)
+            with contextlib.nullcontext() if (args[0].get("check") or ["0"])[0] == "1" else META_LOCK:   # (one large answer at a time; a question does not wait)
+                name, body = GATE.run(make, *args, slot=False)
         except (ValueError, OSError, RuntimeError) as e:   # VideoError is a ValueError
             return self.send_json(400 if isinstance(e, video.VideoError) else 503 if isinstance(e, RuntimeError) else 404, {"error": str(e)})
+        if body is None:
+            return self.send_json(200, {"name": name})
         return self.send_bytes(body, "application/json; charset=utf-8", {"Content-Disposition": 'attachment; filename="%s"' % name})
 
     def get_replay_place(self, q):
@@ -582,9 +602,10 @@ class Handler(BaseHTTPRequestHandler):
         (extract.py); &check=1: what it would be. One made at a time, at the low priority of the videos while a night runs."""
         try:
             if q.get("check") == ["1"]:   # (what would stop it once asked is said now: a download that fails says nothing)
-                r = replay_extract(q)
-                if not extract_room(r["bytes"]):
-                    return self.send_json(507, {"error": EXTRACT_ROOM})
+                r = replay_extract(q, most=None if self.identify()["operator"] else EXTRACT_MAX_BYTES)
+                need = zip_need(r["bytes"], q.get("fmt", [""])[0])
+                if making.room() < need:
+                    return self.send_json(507, {"error": NO_ROOM % (need / 1e9, max(0, making.room()) / 1e9)})
                 return self.send_json(200, dict(r, busy=EXTRACT_LOCK.locked()))
         except (ValueError, OSError) as e:   # DownloadError is a ValueError
             return self.send_json(400 if isinstance(e, extract.DownloadError) else 404, {"error": str(e)})
@@ -665,7 +686,7 @@ class Handler(BaseHTTPRequestHandler):
         "/api/frame.png": get_live_frame, "/api/clip": get_clip,
         "/api/replay/sources": get_replay_sources, "/api/replay/progress": get_replay_progress, "/api/paths": get_paths,
         "/api/replay/info": get_replay_info, "/api/replay/frame.png": get_replay_frame, "/api/replay/ready": get_replay_ready, "/api/replay/video.mp4": get_replay_video, "/api/replay/extract.zip": get_replay_extract,
-        "/api/replay/video.json": get_replay_video_json, "/api/replay/place": get_replay_place, "/api/replay/make": get_replay_make, "/api/replay/making": get_replay_making,
+        "/api/replay/video.json": get_replay_video_json, "/api/replay/place": get_replay_place, "/api/replay/passage.json": get_replay_passage, "/api/replay/labels.json": get_replay_labels, "/api/replay/make": get_replay_make, "/api/replay/making": get_replay_making,
         "/api/replay/made": get_replay_made, "/api/replay/unmake": get_replay_unmake,
         "/api/replay/clip.mp4": get_replay_clip, "/api/replay/latest": get_replay_latest,
         "/api/gt": get_gt, "/api/gt/export": get_gt_export,

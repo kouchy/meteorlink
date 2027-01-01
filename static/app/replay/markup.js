@@ -158,6 +158,7 @@ const HTML = `
   </div>
   <p class="note mono" id="r_info" data-adv="state">—</p>
   </div>
+  <div id="dl_dockB"></div>
   <div id="gt_dockB">
   <div id="gt_bar" style="display:none; border:1px solid var(--line); border-radius:6px; padding:8px 10px; margin-bottom:10px">
     <div class="row gt-head" style="align-items:center; margin-bottom:6px">

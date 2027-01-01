@@ -1,0 +1,191 @@
+// MeteorLink Campaign: the Download block of the Viewer. At its top, what would be downloaded: the object selected, the passage between the
+// two marks of the timeline, or two seconds around the frame shown. The last one that was chosen counts, and the list takes another.
+// Then what of it: a video (campaign/making.py), the frames in a ZIP (recording/extract.py), its labels, or what is known of it
+// (recording/metadata.py). At its bottom, what is being made (making.js).
+
+import {$, esc, fmtDur, notify} from './base/core.js';
+import {store} from './base/theme.js';
+import {making} from './making.js';
+import {GT, gtKey, gtName, gtOf} from './replay/groundtruth.js';
+import {markedRange, marksPut, videoMost} from './replay/marks.js';
+import {dockAdd, foldAdd, foldSet} from './replay/panels.js';
+import {R, rDurOf, rFps, rRecorded, rTotal, rUtcOf, rWhere, utcStr} from './replay/source.js';
+import {download, VIDEO_OVERLAYS, VIDEO_SPEEDS, videoCheck, videoNote, videoObject, videoParams, videoRange, videoSize, videoWhy} from './replay/video.js';
+
+const TABS = [['video', 'Video', 'To look at and to show: the frames as they are shown, in MP4'], ['frames', 'Frames', 'To measure and to keep: the frames themselves, in a ZIP'],
+  ['labels', 'Labels', 'What the objects are: the ground truth'], ['meta', 'Metadata', 'What is known of the passage: times, camera, objects']];
+const FORMATS = [['bin', 'Raw (.bin)', 'A session folder: the frames one after the other, read by meteorlink.recording.formats.open_session'],
+  ['binz', 'Compressed (.binz)', 'The same, compressed without loss'], ['fits', 'FITS cube', 'One cube of 16 bits a pixel and the times of its frames, for astropy, ds9...']];
+const D = {from: 'frame', object: '', track: null, marks: '', range: null, drawn: '', seq: 0, t: 0, ok: false, place: '', placeAt: 0, wrong: false};   // track: the one that was selected; wrong: what was typed is not a passage
+const tab = () => TABS.some(t => t[0] === store('dl_tab')) ? store('dl_tab') : 'video';
+const val = name => (document.querySelector(`#dl_bar input[name="${name}"]:checked`) || {}).value;
+
+const radios = (name, L, on) => L.map(([v, t, h]) => `<label class="cb" title="${esc(h)}"><input type="radio" name="${name}" value="${v}"${v === on ? ' checked' : ''}> ${t}</label>`).join('');
+const html = () => `
+  <div class="dl-head">
+    <span class="gt-grip" title="Drag this panel to the left or the right of the image (or back under the timeline); with two panels at the same side, drop it in the upper or the lower half to put it above or below the other.">⠿</span>
+    <button class="btn foldbtn" type="button" data-fold="dl" aria-expanded="true" title="Fold this block to one line, or unfold it">▾</button>
+    <b>Download</b><span class="dl-sum" id="dl_sum"></span>
+    <span class="gt-docks" title="Where this panel goes (stored in this browser)"><button class="btn" type="button" data-dock="left" title="left of the image">◧</button><button class="btn" type="button" data-dock="below" title="under the timeline">⬓</button><button class="btn" type="button" data-dock="right" title="right of the image">◨</button></span>
+  </div>
+  <div class="dl-body">
+    <div class="dl-sel">
+      <label class="dl-from">Selected<select id="dl_from" title="What is downloaded: the last one chosen counts"></select></label>
+      <div class="dl-what"><div id="dl_what"></div><div class="note mono" id="dl_when"></div></div>
+      <div class="dl-range" title="The first and the last frame: typing here puts the two marks in the timeline"><label>From<input type="number" id="dl_a" min="1"></label><label>to<input type="number" id="dl_b" min="1"></label></div>
+    </div>
+    <span class="seg dl-tabs" role="tablist" aria-label="What to download">${TABS.map(([k, t, h]) => `<button type="button" role="tab" id="dl_t_${k}" data-dl="${k}" title="${h}">${t}</button>`).join('')}</span>
+    <div class="dl-pane" data-pane="video">
+      <p class="note">The frames as they are shown (gain, levels and curve of <b>Image</b>), in MP4: to look at and to show, not to measure.</p>
+      <div class="dl-opts">${radios('dl_part', [['whole', 'whole image', 'The whole image'], ['object', 'around the object', 'A part of the image around the object selected']], 'whole')}
+        <label>speed <select id="dl_speed">${VIDEO_SPEEDS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></label></div>
+      <div class="dl-opts"><span class="note">Drawn over the frames:</span>${VIDEO_OVERLAYS.map(([v, t, h]) => `<label class="cb" title="${esc(h)}"><input type="checkbox" name="dl_ov" value="${v}"> ${t}</label>`).join('')}</div>
+    </div>
+    <div class="dl-pane" data-pane="frames">
+      <p class="note">The frames themselves, to measure and to keep, in a ZIP with their times and <span class="mono">metadata.json</span>: the camera, the objects labelled and detected.</p>
+      <div class="dl-opts">${radios('dl_fmt', FORMATS, FORMATS.some(f => f[0] === store('extract_fmt')) ? store('extract_fmt') : 'bin')}</div>
+    </div>
+    <div class="dl-pane" data-pane="labels">
+      <p class="note">The labels of the ground truth, in JSON: what each object is, its frames, its times, where it goes.</p>
+      <div class="dl-opts">${radios('dl_lab', [['passage', 'those of the passage', 'The labels that are in the passage, even in part'], ['night', 'the whole night', 'Every label of the night']], 'passage')}<span id="dl_gtfile" title="The labels of the whole night, for fmdt-check and fmdt-visu"></span></div>
+    </div>
+    <div class="dl-pane" data-pane="meta">
+      <p class="note">What is known of the passage, in JSON: the UTC time of each frame, the camera, how the frames were kept, the objects labelled and detected. When a video can be made of it, how that video, as set in <b>Video</b>, shows the frames.</p>
+    </div>
+    <div class="dl-opts dl-place"><label class="cb" title="The position of the camera (GPS of the night) is written in the metadata: useful to triangulate a meteor, and private. Nothing else of what you download says where the camera was"><input type="checkbox" id="dl_place" disabled> with the position of the camera</label></div>
+    <div class="dl-foot"><p class="note mono" id="dl_note" role="status"></p><button class="btn primary" type="button" id="dl_go">Download</button></div>
+    <div id="dl_jobs"></div>
+  </div>`;
+
+// ---- what is selected ----
+const objKey = () => GT.sel ? 'l:' + GT.sel.id : GT.trk ? gtKey(GT.trk) : '';
+function objName() {
+  const t = GT.trk, e = GT.sel || (t && gtOf(t));
+  return e ? `${gtName(e)} · ${e.class}` : t ? `#${t.tid} · ${t.type}, no label` : '';
+}
+const FROM = {object: () => 'object ' + objName(), marks: () => 'between Start and End', frame: () => 'around the frame shown'};
+const there = k => k === 'frame' || (k === 'object' ? !!(GT.sel || GT.trk) : !!markedRange());
+function follow() {   // the last one chosen: an object that was selected, marks that were put or moved
+  const o = objKey(), m = (markedRange() || []).join('-');
+  // (a track that was just labelled is the same object: nothing was chosen anew)
+  const same = o === D.object || (D.track && GT.sel && (gtOf(D.track) || {}).id === GT.sel.id);
+  D.track = GT.trk || (same ? D.track : null);
+  if (o && !same) D.from = 'object';
+  if (m && m !== D.marks) { D.from = 'marks'; if (!D.marks) foldSet('dl', false); }   // (the two are there now: what they are for)
+  D.object = o; D.marks = m;
+  if (!there(D.from)) D.from = there('marks') ? 'marks' : there('object') ? 'object' : 'frame';
+}
+// At each drawing of the timeline (hooks.js timelineDrawn): all that changes a selection draws it again
+export function downloadShow() {
+  if (!$('#dl_bar') || !R.info || !rRecorded() || !rTotal()) return;
+  follow();
+  const k_ = GT.data ? GT.data.entries : null;
+  const moving = D.from === 'frame' && (R.playing || R.follow);   // (the frame shown changes all the time: said, not followed)
+  // (gen changes with each frame of a night that runs: not in the key; what is asked names the one of that moment)
+  const [a, b] = D.range = moving && D.range ? D.range : videoRange(D.from), key = [R.era || 0, R.src.folder, D.from, a, b, D.object, objName(), D.marks, moving, videoMost()].join('|');
+  if (k_ !== D.labels) { D.labels = k_; if (tab() === 'labels') later(); }   // (they came, or changed)
+  if (key === D.drawn) return;
+  D.drawn = key; D.wrong = false;
+  const num = g => (g + 1).toLocaleString('en'), n = b - a + 1, s = rDurOf(a, b), dur = s < 60 ? s.toFixed(1) + ' s' : fmtDur(s), u = rUtcOf(a);
+  $('#dl_from').innerHTML = ['object', 'marks', 'frame'].map(k => `<option value="${k}"${k === D.from ? ' selected' : ''}${there(k) ? '' : ' disabled'}>${esc(there(k) ? FROM[k]() : k === 'object' ? 'no object selected' : 'no Start and End in the timeline')}</option>`).join('');
+  $('#dl_what').innerHTML = moving ? 'Two seconds around the frame shown: stop on the one you want.' : `<b>${num(a)} – ${num(b)}</b> · ${n.toLocaleString('en')} frame${n === 1 ? '' : 's'} · ${dur}`;
+  $('#dl_when').textContent = moving ? '' : [u == null ? '' : utcStr(u).slice(0, 19) + ' UTC', {object: 'the object, and a second before and after', frame: 'a second on each side of the frame shown', marks: ''}[D.from]].filter(Boolean).join(' · ');
+  $('#dl_sum').textContent = moving ? '' : `${D.from === 'object' ? objName() : FROM[D.from]()} · ${n.toLocaleString('en')} frames · ${dur}`;
+  for (const [s, v] of [['#dl_a', a + 1], ['#dl_b', b + 1]]) { const el = $(s); el.max = rTotal(); if (document.activeElement !== el) el.value = v; }
+  const around = document.querySelector('#dl_bar input[name="dl_part"][value="object"]'); around.disabled = !videoObject();
+  if (around.disabled && around.checked) document.querySelector('#dl_bar input[name="dl_part"][value="whole"]').checked = true;
+  if (D.place !== R.src.folder) placeKnown(true);
+  later();
+}
+async function placeKnown(anew) {   // the box can be ticked when the night holds a position; never ticked beforehand
+  const at = D.place = R.src.folder, el = $('#dl_place'); D.placeAt = performance.now();
+  if (anew) { el.checked = false; el.disabled = true; }
+  const r = await fetch('/api/replay/place?' + new URLSearchParams(rWhere())).catch(() => null), j = r && r.ok ? await r.json().catch(() => ({})) : {};
+  if (D.place === at && r && r.ok) { el.disabled = !j.known; el.closest('label').classList.toggle('muted', !j.known); }
+}
+
+// ---- what of it ----
+const video = () => videoParams(...D.range, val('dl_part') || 'whole', $('#dl_speed').value, [...document.querySelectorAll('#dl_bar input[name="dl_ov"]:checked')].map(x => x.value));
+function passage(more) {
+  const p = new URLSearchParams({...rWhere(), a: D.range[0], b: D.range[1], ...more});
+  if (R.info.gen) p.set('gen', R.info.gen);   // (refused when the frames changed their numbers since)
+  if ($('#dl_place').checked) p.set('place', '1');
+  return p;
+}
+function say(text, why = false, long = false) {   // why: it cannot be made, and that is why
+  const n = $('#dl_note'), go = $('#dl_go');
+  n.textContent = text; n.classList.toggle('warn', !!why); n.classList.toggle('long', long);
+  go.disabled = !!why; go.title = why ? text : ''; D.ok = !why;
+}
+function later() { clearTimeout(D.t); D.t = setTimeout(check, 250); }
+async function check() {   // what it would be: asked once the block is in sight
+  clearTimeout(D.t);
+  const k = tab(), my = ++D.seq, [a, b] = D.range || [0, 0];
+  $('#dl_bar').dataset.tab = k;
+  for (const t of document.querySelectorAll('[data-dl]')) { const on = t.dataset.dl === k; t.setAttribute('aria-pressed', String(on)); t.setAttribute('aria-selected', String(on)); }
+  for (const p of document.querySelectorAll('#dl_bar [data-pane]')) p.hidden = p.dataset.pane !== k;
+  $('.dl-place').hidden = !['frames', 'meta'].includes(k);
+  $('#dl_go').textContent = {video: 'Download the video', frames: 'Download the frames', labels: 'Download the labels', meta: 'Download the metadata'}[k];
+  if (!R.info || !D.range || !$('#dl_note').offsetParent) return;
+  if (!$('.dl-place').hidden && $('#dl_place').disabled && performance.now() - D.placeAt > 60e3) placeKnown();   // (its GPS may have begun since)
+  const all = k === 'labels' && val('dl_lab') === 'night';
+  if (D.wrong && !all) return say(D.wrong, true);
+  if (!all && D.from === 'frame' && (R.playing || R.follow)) return say('Stop on a frame first.', true);
+  if (k === 'labels') {
+    const L = GT.data ? (GT.data.entries || []).filter(e => all || (e.gend >= a && e.gbeg <= b)) : [];
+    return say(L.length ? `${L.length} label${L.length === 1 ? '' : 's'}${all ? ' in the night' : ' in the passage'}` : all ? 'No label in this night yet.' : 'No label in this passage.', !L.length);
+  }
+  if (k === 'meta') {
+    const n = b - a + 1, r = await fetch(`/api/replay/passage.json?${passage({})}&check=1`).catch(() => null), j = r ? await r.json().catch(() => ({})) : {error: 'no answer'};
+    if (my !== D.seq) return;
+    return say(r && r.ok ? `${n.toLocaleString('en')} frames · about ${videoSize(700 + 34 * n)}` : j.error || 'cannot be given now', !(r && r.ok));
+  }
+  if (k === 'video') {
+    const j = await videoCheck(video());
+    if (my !== D.seq) return;
+    if (j.error || j.room === false) return say(j.error ? videoWhy(a, b, j.error) : `About ${videoSize(j.bytes)}: there is not that much room on the disk of the machine. Take fewer frames, or a part of the image.`, true);
+    const long = j.seconds > 600;
+    return say(videoNote(j, $('#dl_speed').value) + (long ? '. It is long: you may close the page meanwhile; a camera that records goes first.' : ''), false, long);
+  }
+  const fmt = val('dl_fmt') || 'bin'; store('extract_fmt', fmt);
+  const r = await fetch(`/api/replay/extract.zip?${passage({fmt})}&check=1`).catch(() => null), j = r ? await r.json().catch(() => ({})) : {error: 'no answer'};
+  if (my !== D.seq) return;
+  if (!r || !r.ok) return say(j.error || 'cannot be made now', true);
+  const long = j.bytes > 4e9;
+  say(`${j.frames.toLocaleString('en')} frames · ${videoSize(j.bytes)}${fmt === 'binz' ? ', less once compressed' : ''}${j.max_bytes ? ` · at most ${videoSize(j.max_bytes)}` : ''}` +
+    (j.kept ? `. They were kept in a video (${j.kept}): they are given decoded, on its bits; the README says what that means for a measure` : '') +
+    (long ? '. It is large: you may close the page meanwhile; a camera that records goes first.' : ''), false, long);
+}
+async function go() {
+  if (!D.ok) return;
+  const k = tab(), n = D.range[1] - D.range[0] + 1, of = D.from === 'object' ? objName().split(' · ')[0] : `${n.toLocaleString('en')} frames`;
+  if (k === 'labels') return download('/api/replay/labels.json?' + (val('dl_lab') === 'night' ? new URLSearchParams(rWhere()) : passage({})));
+  if (k === 'meta') { const p = video(); if ($('#dl_place').checked) p.set('place', '1'); return download('/api/replay/passage.json?' + p); }
+  const b = $('#dl_go'), my = D.seq; b.disabled = true;
+  const why = k === 'video' ? await making('video', video(), `Video, ${of}`) : await making('zip', passage({fmt: val('dl_fmt') || 'bin'}), `Frames, ${of}`);
+  if (why) { if (my === D.seq) { say(why, true); clearTimeout(D.t); D.t = setTimeout(check, 8000); } else notify('error', why, 10000); }   // (looked at again: a place may have been freed) else foldSet('dl', false);
+  if (D.ok) b.disabled = false;   // (what was asked of it meanwhile may have refused)
+}
+
+// What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
+export function init() {
+  const bar = Object.assign(document.createElement('div'), {id: 'dl_bar', className: 'rnav', innerHTML: html()});
+  $('#dl_dockB').append(bar);
+  const file = $('#gt_export'); file.removeAttribute('data-adv'); file.textContent = '⤓ fmdt-check file (whole night)'; $('#dl_gtfile').append(file);   // (groundtruth.js knows it by its id)
+  dockAdd('dl', {bar: '#dl_bar', home: '#dl_dockB', key: 'dl_dock', w: 360});
+  foldAdd('dl', '#dl_bar');
+  $('#dl_from').onchange = e => { D.from = e.target.value; e.target.blur(); D.drawn = ''; downloadShow(); };
+  const typed = () => {
+    const a = Math.round(+$('#dl_a').value) - 1, b = Math.round(+$('#dl_b').value) - 1;
+    D.wrong = !(a >= 0 && b >= 0 && a < rTotal() && b < rTotal()) ? `A frame of this night: 1 to ${rTotal().toLocaleString('en')}.` : b < a ? 'The end comes before the start.' : false;
+    if (D.wrong) return check();
+    D.drawn = ''; marksPut(a, b); downloadShow(); later();
+  };
+  for (const s of ['#dl_a', '#dl_b']) $(s).onchange = typed;
+  for (const t of document.querySelectorAll('[data-dl]')) t.onclick = () => { store('dl_tab', t.dataset.dl); check(); };
+  bar.addEventListener('change', e => { if (!['dl_a', 'dl_b', 'dl_from'].includes(e.target.id)) check(); });
+  for (const s of ['#r_gain', '#r_stretch', '#r_auto']) $(s).addEventListener('change', later);
+  new MutationObserver(() => { if (!bar.classList.contains('folded')) later(); }).observe(bar, {attributes: true, attributeFilter: ['class']});
+  $('#dl_go').onclick = () => go().catch(e => notify('error', 'Download: ' + e.message));
+  check();
+}

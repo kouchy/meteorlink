@@ -1,8 +1,8 @@
-// A file the machine makes before it is downloaded (a video, a ZIP of frames): how far it is, in the window it was asked from, then its
-// download. The window may be closed meanwhile: a bubble at the top right goes on with the same bar. A long one takes hours: the page may
-// even be closed, and finds it again when it is opened (localStorage "making"), as long as Campaign runs (meteorlink/campaign/making.py).
+// A file the machine makes before it is downloaded (a video, a ZIP of frames): a line in the Download block says how far it is, then it is
+// downloaded. While that line is not in sight (the block folded, another tab), a bubble at the top right holds the same bar. A long one takes
+// hours: the page may even be closed, and finds it again when it is opened (localStorage "making"), as long as Campaign runs (meteorlink/campaign/making.py).
 
-import {$, ASK, esc, fmtDur, notify, ntfIsOpen, ntfLog} from './base/core.js';
+import {$, esc, fmtDur, notify, ntfIsOpen, ntfLog} from './base/core.js';
 import {store} from './base/theme.js';
 import {download} from './replay/video.js';
 
@@ -19,62 +19,55 @@ function bar(what, j) {
     `<div class="track"><i style="width:${pct ?? 30}%"></i></div><span>${esc(text)}</span></div>`;
 }
 
-// Follows one until its download starts. put(html): where its bar goes; gives false once it is there no more: a bubble then takes it
-async function follow(id, what, put = () => false, asked = false) {   // asked: by this page, now
+const stop = id => fetch(API + 'unmake?id=' + id).catch(() => {});
+
+// Follows one until its download starts. asked: by this page, now. Gives {} once it is downloaded, {stopped}, or {error}
+async function follow(id, what, asked = false) {
+  const line = Object.assign(document.createElement('div'), {className: 'dl-job', innerHTML: '<div class="mk"></div><button class="btn small mkstop" type="button">Stop</button>'});
+  line.querySelector('.mkstop').onclick = e => { e.target.disabled = true; stop(id).then(() => { e.target.disabled = false; }); };
+  $('#dl_jobs').append(line);
+  const seen = () => {   // (in the window, and in the block when that one scrolls at a side)
+    const r = line.getBoundingClientRect(), b = line.closest('.dl-body').getBoundingClientRect();
+    return r.height > 0 && r.bottom > Math.max(0, b.top) && r.top < Math.min(innerHeight, b.bottom);
+  };
   let box = null, shut = false, drawn = '', lost = 0;
   const show = j => {
     const html = bar(what, j);
-    if (put(html)) return;
+    if (html !== drawn) { line.querySelector('.mk').innerHTML = html; if (box) box.querySelector('.mk').innerHTML = html; drawn = html; }
+    if (seen()) { if (box) box.remove(); return; }
     if (!box) {
       ntfLog('info', `${what} is being made: it is downloaded when it is ready.`);
       box = Object.assign(document.createElement('div'), {className: 'toast info making', title: 'click to hide it: it is downloaded all the same when it is ready',
-        innerHTML: '<div class="mk"></div><button class="btn small mkstop" type="button">Stop it</button>'});
-      box.onclick = e => { if (e.target.closest('.mkstop')) fetch(API + 'unmake?id=' + id).catch(() => {}); shut = true; box.remove(); };
+        innerHTML: `<div class="mk">${html}</div><button class="btn small mkstop" type="button">Stop</button>`});
+      box.onclick = e => { if (e.target.closest('.mkstop')) stop(id); shut = true; box.remove(); };
     }
-    if (shut) return;
-    if (!box.isConnected && !ntfIsOpen()) {   // (the notification center empties the place of the bubbles: back once it is closed)
+    if (!shut && !box.isConnected && !ntfIsOpen()) {   // (the notification center empties the place of the bubbles: back once it is closed)
       const at = $('#toasts'); at.style.top = Math.max(8, Math.round($('header').getBoundingClientRect().bottom + 8)) + 'px'; at.prepend(box);
     }
-    if (html !== drawn) { box.querySelector('.mk').innerHTML = html; drawn = html; }
   };
-  const over = () => { keep(id); shut = true; if (box) box.remove(); };
+  const over = r => { keep(id); shut = true; if (box) box.remove(); line.remove(); return r; };
   for (;;) {
     const r = await fetch(API + 'making?id=' + id).catch(() => null), j = r && r.ok ? await r.json().catch(() => null) : null;
-    if (!j) { if (++lost > 900) { over(); return {error: 'no answer from the machine'}; } await new Promise(w => setTimeout(w, 2000)); continue; }
+    if (!j) { if (++lost > 900) return over({error: 'no answer from the machine'}); await new Promise(w => setTimeout(w, 2000)); continue; }
     lost = 0;
     if (j.state === 'made') {
-      const mine = asked || kept().some(x => x.id === id);   // (else another tab of this browser has taken it)
-      over();
-      if (mine) { download(API + 'made?id=' + id); notify('ok', `${what} is ready: it is downloading.`, 5000); }
-      return {};
+      if (asked || kept().some(x => x.id === id)) { download(API + 'made?id=' + id); notify('ok', `${what} is ready: it is downloading.`, 5000); }   // (else another tab of this browser has taken it)
+      return over({});
     }
-    if (j.state === 'stopped') { over(); return {stopped: true}; }
-    if (j.state === 'failed' || j.state === 'unknown') { over(); return {error: j.error || 'Campaign was started again meanwhile'}; }
+    if (j.state === 'stopped') return over({stopped: true});
+    if (j.state === 'failed' || j.state === 'unknown') return over({error: j.error || 'Campaign was started again meanwhile'});
     show(j);
     await new Promise(w => setTimeout(w, j.left_s > 120 ? 2000 : 400));
   }
 }
 
-// The button of a window (ask() in base/core.js), in the place of its answer. query: of the file, kind: "video" or "zip", what it is ("The
-// video"), note: the element of the window that gives way to the bar
-export async function making(kind, query, what, note) {
-  const yes = $('#askYes'), no = $('#askNo'), own = ASK, text = [yes.textContent, no.textContent], here = () => ASK === own && own && note.isConnected;
-  const fields = [...$('#askBody').querySelectorAll('input, select, button')].filter(x => !x.disabled);
-  const was = note.innerHTML, press = yes.onclick;
-  let id = null, out = null;
-  const hold = on => {
-    for (const x of fields) x.disabled = on;
-    yes.textContent = on ? 'Stop' : text[0]; no.textContent = on ? 'Close' : text[1]; yes.disabled = on && !id;
-    yes.onclick = on ? () => { yes.disabled = true; fetch(API + 'unmake?id=' + id).catch(() => { yes.disabled = false; }); } : press;
-  };
-  hold(true); note.innerHTML = bar(what, null);
+// Asks one, and follows it. kind: "video" or "zip", query: of the file, what it is ("Video, G12"). Gives why it could not be begun, or ''
+export async function making(kind, query, what) {
   const r = await fetch(`${API}make?kind=${kind}&${query}`, {headers: {'X-MeteorLink': '1'}}).catch(() => null), j = r ? await r.json().catch(() => ({})) : {};
-  if (r && r.ok && j.id) { id = j.id; keep(id, what); if (here()) hold(true); out = await follow(id, what, html => { if (!here()) return false; if (note.innerHTML !== html) note.innerHTML = html; return true; }, true); }
-  else out = {error: j.error || 'no answer from the machine'};
-  if (here()) {
-    hold(false);
-    if (out.error) note.innerHTML = `<span class="lvl error">${esc(out.error)}</span>`; else if (out.stopped) note.innerHTML = was; else ASK(false);
-  } else if (out.error) notify('error', `${what}: ${out.error}`, 10000);
+  if (!(r && r.ok && j.id)) return j.error || 'no answer from the machine';
+  keep(j.id, what);
+  follow(j.id, what, true).then(x => { if (x.error) notify('error', `${what}: ${x.error}`, 10000); });
+  return '';
 }
 export function init() {   // those asked before the page was loaded again
   for (const {id, what} of kept()) follow(id, what).then(r => { if (r.error) notify('warn', `${what}: ${r.error}`, 10000); });

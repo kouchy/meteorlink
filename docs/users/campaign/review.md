@@ -40,7 +40,7 @@ Everything is around the image, in the **Ground truth** panel and in the list of
 1. The list of the objects: click a line to select one.
 2. The class of the object selected, with its key.
 3. **Add object here**: for a meteor FMDT missed.
-4. **Video…**: a video of the object ([Make a video](../viewer.md#make-a-video)).
+4. A video of the object: since this picture, it is asked in the **Download** block, above this one ([Download](../viewer.md#download)).
 5. **Proposal…**: labels made elsewhere ([below](#labels-made-elsewhere)).
 6. Where the panel sits: left of the image, under it, or right.
 

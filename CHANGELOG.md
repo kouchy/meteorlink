@@ -8,9 +8,11 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
-- **Viewer of Campaign: a video as long as you wish**, for an operator or in open mode (an observer: one minute). The window says
-  about how large it will be and how long it takes, then shows how far it is; you may close it, and the page, meanwhile.
-- **Viewer: when something cannot be made, its window says why** in the colour of the warnings, with what to do.
+- **Viewer of Campaign: a Download block**, under the timeline. It says what is selected, the object, the passage between the two marks or
+  the frame shown, and gives a video, the frames, the labels or the metadata of it. It takes the place of the button of the video in the
+  ground truth.
+- **A video or a ZIP of frames as long as you wish**, for an operator or in open mode (an observer: one minute, 2 GB). The block says
+  about how large it will be and how long it takes, then shows how far it is; you may go on, or close the page, meanwhile.
 - **The clips of the meteors are back, made by MeteorLink**: a click on a meteor in Monitor or in the list of the Viewer plays it, with a
   second before and after. They are made from the frames when you open them, so the detection never waits for them, and nothing
   is written in the night. Around the meteor, labels and time at will.
@@ -18,10 +20,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 - **Viewer: two marks in the timeline choose what you download**: **Start** and **End** (keys `i` and `o`), dragged to adjust them.
   The video, the frames and the metadata are of that passage, and the timeline warns of a passage too long, or cut by a stop.
 - **A metadata file for what you take from the Viewer** ([its form](docs/metadata-format.md)): the UTC time of each frame, the camera,
-  how the frames were kept, the objects labelled and detected and where they are. A button of its own for a video; `metadata.json`
+  how the frames were kept, the objects labelled and detected and where they are. By itself, or `metadata.json`
   in the ZIP of the frames, in the place of `labels.json`. The position of the camera is in it only when you tick it, in Campaign.
-- **Viewer of Campaign: Frames… gives the frames of a passage in a ZIP**, to measure: the object selected, or the frames you
-  type, raw, compressed or as a FITS cube, with their times and labels. Until now only the Catalog did it.
+- **Viewer of Campaign: the frames of a passage in a ZIP**, to measure: raw, compressed or as a FITS cube, with their times and labels. Until now only the Catalog did it.
 - **The frames of a night kept in videos can be taken too**, in Campaign and in the Catalog: decoded, on 8, 10 or 12 bits, with a
   README that says what they are. The Catalog refused them.
 - **Viewer: the timeline lights what a click would take**: a meteor, a label, a plane, a star, a cut, or the end of the

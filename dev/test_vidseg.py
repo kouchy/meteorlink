@@ -20,6 +20,7 @@ import io
 import json
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -633,6 +634,26 @@ def test_extract(base):
             check("... refused when the video is", False)
         except video_out.VideoError:
             check("... refused when the video is", True)
+    name, body = review.replay_passage({"folder": [cam.folder], "a": ["50"], "b": ["70"], "place": ["1"]}, None)
+    md = json.loads(body)
+    check("the metadata of a passage through a stop of the recording, of which no video is made: without what a video shows", "video" not in md and md["holes"] and len(md["utc"]) == 21
+          and md["file"] == name and md["position"]["lat"] == 48.5 and [(x["first"], x["last"], bool(x["video"])) for x in md["segments"]] == [(0, 9, False), (10, 20, True)], md["segments"])
+    if video_out.available():
+        md = json.loads(review.replay_passage({"folder": [cam.folder], "a": ["62"], "b": ["82"], "scale": ["2"]}, None)[1])
+        check("... and with it when one can be", md["video"]["scale"] == 2 and md["file"].endswith("_63-83.mp4"), md.get("video"))
+    for q, most, what in (({"a": ["62"], "b": ["82"]}, 20, "more than one may ask"), ({"a": ["82"], "b": ["62"]}, None, "the end before the start"), ({"a": ["1"], "b": ["5"], "gen": ["0-0"]}, None, "numbered again")):
+        try:
+            review.replay_passage(dict({"folder": [cam.folder]}, **q), most)
+            check("... refused: " + what, False)
+        except video_out.VideoError:
+            check("... refused: " + what, True)
+    check("... asked whether it can be given: nothing is made", review.replay_passage({"folder": [cam.folder], "a": ["50"], "b": ["70"], "check": ["1"]}, None)[1] is None)
+    name, body = review.replay_labels({"folder": [cam.folder], "a": ["72"], "b": ["101"]})
+    md = json.loads(body)
+    check("the labels of a passage, with their times", md["format"] == "meteorlink-labels" and [(x["class"], x["first"], x["last"]) for x in md["labels"]] == [("meteor", -2, 3), ("plane", 13, 58)]
+          and md["labels"][0]["first_utc"] == metadata.iso(n.frame_utc(*n.locate(70)[1:])) and name.endswith("_73-102_labels.json") and "author" not in body.decode(), (name, md["labels"]))
+    name, body = review.replay_labels({"folder": [cam.folder]})
+    check("... and of the whole night", [x["first"] for x in json.loads(body)["labels"]] == [5, 70, 85] and re.search(r"[^0-9]_labels\.json$|[a-zA-Z]_labels\.json$", name) is not None and "_1-" not in name, name)
     os.remove(os.path.join(cam.p.time, "gps_20261218_131900.json"))
     check("a night without a GPS has no place to tell", metadata.position(n, n.idx.segs[0].utc0) is None)
 
@@ -646,10 +667,11 @@ def test_extract(base):
     refused_x("an empty range", lambda: ask(20, 10), "empty")
     refused_x("a format that is not one", lambda: ask(1, 2, "tar"), "bad parameter")
     refused_x("no number", lambda: ask("x", 2), "bad parameter")
-    with mock.patch.object(review, "EXTRACT_MAX_BYTES", 10 * FB):
-        refused_x("too heavy: refused, with its weight", lambda: ask(0, 20), "at most")
-    with mock.patch.object(review, "EXTRACT_MAX_BYTES", 10 * W * H), mock.patch.object(extract, "_form", side_effect=AssertionError("a file was looked at")):
-        refused_x("a whole night asked: refused before its files are looked at", lambda: ask(0, 10 ** 8), "at least")
+    limited = lambda a, b, most: review.replay_extract({"folder": [cam.folder], "a": [str(a)], "b": [str(b)], "fmt": ["bin"]}, most=most)
+    refused_x("too heavy: refused, with its weight", lambda: limited(0, 20, 10 * FB), "at most")
+    check("... and not for who has no limit", limited(0, 20, None)["frames"] == 21 and limited(0, 20, None)["max_bytes"] is None)
+    with mock.patch.object(extract, "_form", side_effect=AssertionError("a file was looked at")):
+        refused_x("a whole night asked: refused before its files are looked at", lambda: limited(0, 10 ** 8, 10 * W * H), "at least")
     refused_x("asked on a timeline of before: refused", lambda: ask(0, 5, gen=["1:2"]), "no extract was made")
     with mock.patch.object(extract, "_form_of", lambda *a, real=extract._form_of: real(*a)._replace(fmt="Mono12")):
         refused_x("a segment encoded while the extract is made: refused, never frames of two forms", lambda: take(0, 5, "bin"), "ask for it again")
@@ -659,6 +681,7 @@ def test_extract(base):
 
     class Page:
         headers = {}
+        identify = lambda self: {"operator": False}
         send_json = lambda self, code, obj: sent.append((code, obj))
 
         def send_file(self, path, ctype, extra=None):

@@ -10,7 +10,7 @@ Campaign, and the page of a session in MeteorLink Catalog.
 3. The playback bar: play, one frame at a time, the previous and the next object.
 4. The timeline of the night.
 5. The list of the objects of the timeline. The legend above it gives their colours.
-6. The ground truth: the labels, the video, the proposals.
+6. The ground truth: the labels, the proposals. In Campaign, what you [download](#download) has a block of its own, between 4 and 6.
 
 ## Find a meteor
 
@@ -219,42 +219,65 @@ bottom of a mark, to move it: the frame under it is shown meanwhile. **✕** rem
 another night.
 
 The passage turns to the colour of the warnings when it is plain that something cannot be made of it, and the line says what: in
-Campaign, no video goes through a stop of the recording; where videos are limited, they have 1500 frames at most; a ZIP of raw frames holds 2 GB at
-most. The download window checks the rest, as the format or the limits of the site.
+Campaign, no video goes through a stop of the recording; where videos are limited, they have 1500 frames at most; and a ZIP of frames 2 GB. What is
+checked when you download says the rest.
 
 Without marks, the passage is the object selected with a second before and after, or else two seconds around the frame shown.
 
+In the Catalog, the **Download** menu takes the passage chosen so, and the rest of this page says what you get.
+
+## Download
+
+In Campaign, the **Download** block is under the timeline, folded to one line that says what is selected. It unfolds with ▾, and by itself when
+you put the two marks. Like the other blocks, it can be [moved](#move-the-panels) beside the image.
+
+**Selected**, at its top, is what you will get, with its frames, its duration and its time:
+
+- **the object** selected, with a second before and after;
+- **between Start and End**, the two marks of the timeline;
+- **around the frame shown**, a second on each side.
+
+The last one you chose counts: select an object and it is the object, move a mark and it is the passage. The list takes another one. You may
+also type the first and the last frame: this puts the two marks.
+
+Then choose what you want of it:
+
+| | What you get | For |
+|---|---|---|
+| **Video** | an MP4 of the frames as they are shown | looking and showing |
+| **Frames** | the frames themselves, in a ZIP | measuring and keeping |
+| **Labels** | the ground truth, in JSON: that of the passage or of the whole night; or the file of the whole night for fmdt-check | knowing what each object is |
+| **Metadata** | the time of each frame, the camera, the objects, in JSON ([what it holds](../metadata-format.md)) | computing |
+
+Under them, a line says what it will be: how many frames, about how large, how long it takes to make. When it cannot be made, the line says why.
+
+A video and a ZIP are made by the machine first: a bar shows how far it is, with **Stop**, and the download starts by itself. You may go on
+with the Viewer meanwhile, ask another one, or look at another tab: a bubble at the top right then shows the bar. You may even close the page: the
+same browser finds it again when you open it, for a day, unless Campaign was started again meanwhile.
+
+**With the position of the camera**: tick it to write where the camera was in the metadata, for a triangulation. It is private, never ticked
+beforehand, and only there when the night has a GPS log. Nothing else you download says where the camera was, unless a label or the name of
+the camera does.
+
 ## Make a video
 
-**Video…** (6; in the Catalog, in the **Download** menu) makes an MP4 of [the passage](#choose-the-passage). You choose:
+Choose the whole image or the part around the object, the speed (that of the night, or slowed ×½, ×¼), and what is drawn over it: nothing,
+unless you tick the labels, the detections of FMDT or the UTC time. What is drawn hides the pixels under it.
 
-- the frames, when you want others, from one number to another. In Campaign, an operator (everybody in open mode) may take as many as the
-  disk of the machine has room for; an observer, and a visitor of the Catalog, 1500 at most (one minute at 25 images per second). A video plays its frames
-  at a steady rate, so it never goes through a hole of one second or more, nor over frames that were not kept: the second
-  before and the second after stop there, and frames chosen across one are refused, with the time missing;
-- the whole image, or the part around the object;
-- the speed: that of the night, or slowed (×½, ×¼);
-- what is drawn over it: nothing, unless you tick the labels, the detections of FMDT or the UTC time. What is drawn hides the
-  pixels under it.
-
-**Metadata (.json)** gives a file of the same name as the video: the UTC time of each frame, the camera, and the objects, labelled and
-detected, with where they are ([what it holds](../metadata-format.md)). In Campaign, tick **with the position of the camera** to put
-it in, for a triangulation: it is private, and is not there otherwise.
-
-In Campaign, the window says about how large the video will be and how long it takes to make, then shows how far it is; the download starts
-by itself. On a Raspberry Pi 5, one second of a 1920×1200 camera takes two to three seconds to make and weighs about 5 MB: an hour is more than two
-hours of work and 17 GB. Take **around the object**, or a shorter passage, when that is too much. You may close the window meanwhile: a bubble
-at the top right goes on with the same bar. You may even close the page: the same browser finds the video again when you open it, for a day, unless Campaign was started
-again meanwhile. **Stop** lets go
-of it. **Frames…** does the same.
+- **How long**: in Campaign, an operator (everybody in open mode) may take as much as the disk of the machine has room for. An observer, and a
+  visitor of the Catalog, have 1500 frames at most (one minute at 25 images per second).
+- **How large**: on a Raspberry Pi 5, one second of a 1920×1200 camera takes two to three seconds to make and weighs about 5 MB. An hour is more
+  than two hours of work and 17 GB: take **around the object**, or a shorter passage, when that is too much.
+- **No hole**: a video plays its frames at a steady rate, so it never goes through a hole of one second or more, nor over frames that were not
+  kept. A passage across one is refused, with the time missing.
 
 !!! note "A video is to be shown, not measured"
     Its image is adjusted and compressed. To measure, take the frames themselves, as below.
 
 ## Take the frames
 
-**Frames…** (beside *Video…*; in the Catalog, in the **Download** menu) gives the frames of the same passage in a ZIP, to
-measure and to keep: [the passage](#choose-the-passage), or the frames you type, 2 GB at most.
+The frames of the passage, as they were recorded, in a ZIP. An operator may take as many as the disk of the machine has room for; an observer 2 GB
+at most, and a visitor of the Catalog what the site allows.
 
 | Format | What is in the ZIP |
 |---|---|
@@ -263,10 +286,10 @@ measure and to keep: [the passage](#choose-the-passage), or the frames you type,
 | **FITS cube** | one cube for astropy or ds9, and the time of each frame |
 
 Each ZIP also holds [`metadata.json`](../metadata-format.md) (the camera, the objects labelled and detected), a README and the
-SHA-256 of every file. It says where the camera was only when you tick it, in Campaign.
+SHA-256 of every file.
 
 **A night kept in videos** ([Codec](campaign/start.md#codec-raw-files-or-videos)) gives its frames decoded, on the 8, 10 or 12 bits its
-videos hold. The window says so before you download, and the README says by how much to multiply the values to come back to
+videos hold. The line above the button says so before you download, and the README says by how much to multiply the values to come back to
 those of the camera, and whether the video changed them. Frames kept in two ways (raw ones and a video) are taken apart, and
 frames that were not kept are refused.
 

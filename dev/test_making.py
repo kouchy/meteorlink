@@ -159,7 +159,8 @@ def test_routes(tmp):
             f.write(b"\0\0\0\x18ftypisom-video")
         return {"name": "night_x.mp4"}
 
-    def zipped(q, out=None, tmpdir=None, say=None):
+    def zipped(q, out=None, tmpdir=None, say=None, most=5):
+        asked.append(most)
         if out is None:
             return {"frames": 3, "bytes": 30}
         say(3, 3)
@@ -191,7 +192,9 @@ def test_routes(tmp):
             i, k = J("make?kind=video&folder=/n&a=0&b=99999")["id"], J("make?kind=video&folder=/n&a=0&b=9")["id"]
             check("... a short one is made while a long one is", until(lambda: J("making?id=" + k)["state"] == "made") and J("making?id=" + i)["state"] == "waiting")
             get("unmake?id=" + i)
+        check("a ZIP has no limit for an operator either", get("make?kind=zip&folder=/n&a=0&b=5")[0] == 200 and asked[-1] is None)
         who["operator"] = False
+        check("... and the one of before for an observer", get("make?kind=zip&folder=/n&a=0&b=5")[0] == 200 and asked[-1] == web.EXTRACT_MAX_BYTES)
         check("an observer: one minute at most, asked or only checked (400)", get("make?kind=video&folder=/n&a=0&b=99999")[0] == 400 and get("video.mp4?folder=/n&a=0&b=99999&check=1")[0] == 400
               and get("make?kind=video&folder=/n&a=0&b=99")[0] == 200)
         with mock.patch.object(making, "free", lambda: making.ROOM + 10):

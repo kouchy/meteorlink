@@ -1,8 +1,9 @@
 # Metadata of a passage (.json)
 
 What is known of the frames you take away from the Viewer: when each one was taken, by what camera, how it was kept, and the
-objects that are in it. It is `metadata.json` in the ZIP of [Frames…](users/viewer.md#take-the-frames), and a file beside the
-video, of the same name, with the button **Metadata (.json)** of [Video…](users/viewer.md#make-a-video). Both have the same form,
+objects that are in it. It is `metadata.json` in the ZIP of the [frames](users/viewer.md#take-the-frames), and a file by itself:
+**Metadata** in the [Download](users/viewer.md#download) block of Campaign, **Metadata (.json)** beside the video in the Catalog. When a video can be made
+of the passage, its `file` is that video, which has the same name, and `video` says how it shows the frames. All have the same form,
 written by `meteorlink/recording/metadata.py`, in Campaign and in the Catalog.
 
 ```python
@@ -58,3 +59,10 @@ night without one. The Catalog never gives it.
 
 `position` holds `lat` and `lon` (degrees), `alt_m` (metres above the sea, or null), `source`, and `fixes`: how many positions of the
 receiver it is the middle of.
+
+## The labels alone
+
+**Labels** in the Download block of Campaign gives the labels of a passage, or of the whole night, without the rest: `format` is
+`"meteorlink-labels"`, with `version`, `made_utc`, `file`, `source` and `frames` as above, and `labels`. Each label has the keys above but
+`tracks`, and `first_utc` and `last_utc`, the times of its first and last frames (null for one that is not in the night). Of the whole night, a
+frame is counted from the first one of the night.

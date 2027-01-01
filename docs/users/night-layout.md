@@ -354,7 +354,7 @@ place of the `.binz` or `.bin`, next to the same `.csv`. `recording/encoded.json
 replaced, the size and the SHA-256 of the video, and how it was compared with the raw file before that one was removed.
 `events/` then holds only `encoder.jsonl` and `encoder_state.json`, the journal and the state of the encoder.
 
-To take a passage of such a night as plain frames, read without `ffmpeg`, use **Frames…** of the [Viewer](viewer.md#take-the-frames).
+To take a passage of such a night as plain frames, read without `ffmpeg`, use the **Download** block of the [Viewer](viewer.md#take-the-frames).
 
 To take **one camera** only, copy its whole folder `<night>/<camera>/`. Do not copy `recording/` alone: the size of the
 image and the pixel format are in `acquisition/session_*.json`, and the times in the `.csv` files.

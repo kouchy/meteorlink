@@ -1,8 +1,8 @@
 // A video (MP4) of frames of the source shown, as the viewer shows them: what both pages ask their server
 // (/api/replay/video.mp4, meteorlink/recording/video.py). The frames of the object selected with a second before and
 // after (else two seconds around the frame shown), the whole image or the part around the object, at the speed of
-// the night or slowed. The page offers it its own way: MeteorLink Campaign a button of the ground truth bar
-// (app/video.js), MeteorLink Catalog its Download menu.
+// the night or slowed. The page offers it its own way: MeteorLink Campaign its Download block
+// (app/download.js), MeteorLink Catalog its Download menu.
 
 import {$, fmtDur} from '../base/core.js';
 import {GT} from './groundtruth.js';
@@ -34,9 +34,9 @@ export function videoObject() {
 export const rangeNote = () => markedRange() ? 'The passage between the two marks of the timeline.'
   : GT.sel || GT.trk ? 'The object selected, with a second before and after. Start and End, above the timeline, choose another passage.'
     : 'Two seconds around the frame shown. Select an object, or put Start and End in the timeline, to take another passage.';
-export function videoRange() {
-  const p = markedRange(); if (p) return p;   // (as it was chosen: the server says what it refuses)
-  const f = Math.round(rFps()), total = R.info ? R.info.total : 0, o = GT.sel || GT.trk;
+export function videoRange(from = null) {   // from: 'marks', 'object' or 'frame', when the page lets one choose
+  const p = !from || from === 'marks' ? markedRange() : null; if (p) return p;   // (as it was chosen: the server says what it refuses)
+  const f = Math.round(rFps()), total = R.info ? R.info.total : 0, o = from === 'frame' ? null : GT.sel || GT.trk;
   let [a, b] = o ? [o.gbeg - f, o.gend + f] : [R.g - f, R.g + f];
   a = Math.max(0, a); b = Math.max(0, Math.min(total - 1, b));
   // a video never spans a hole of the recording, nor frames that were not kept: the second before and the second

@@ -69,7 +69,7 @@ viewer ([below](#the-viewer-its-modules-and-the-state-r)).
 |---|---|---|
 | `base/` | `core.js` (`$`, `esc`, `api`, page state, notifications, the dialog, disabled buttons, bubbles), `hooks.js`, `theme.js` (`store`, colours and sizes read from the tokens for canvases), `level.js` (Standard / Advanced: what a `data-adv` element hides, and when it does not; [below](#standard-and-advanced)), `refresh.js` (`every(fn)`, `refreshS()`: the refresh period chosen in ⚙, 5 s in the Catalog), `datetime.js` (a date picker drawn by the page) | `base/` |
 | `replay/` | the viewer of a recorded night: `source.js` (state `R`), `load.js`, `merge.js` (the detections of a night followed: what changed is merged into the list held), `list.js`, `draw.js`, `overlays.js`, `navigate.js`, `groundtruth.js`, `panels.js`, `markup.js` (the HTML of the viewer, one copy for both pages), `video.js` | `base/`, `replay/` |
-| the rest | drives the campaign: `shell.js` (tabs), `roles.js`, `monitor/` (`status.js`, `end.js`), `start/` (`form.js`, `tabs.js`: a tab per camera, `drivers.js`: the settings a driver declares, `camera.js`, `codec.js`: the videos and the measure of the encoder, `kind.js`, `presets.js`, `options.js`), `machine.js`, `cpu.js` (the processor and the cores of the acquisitions), `phone.js` (under 700 px: tables as cards, explanations on a long press, the gestures of the timeline; its rules are `ui/phone.css`), `storage.js` (disks and folders), `timesource.js`, `logs.js` and `logfmt.js` (the logs laid out), `sounds.js`, `availability.js`, `header.js`, `preview.js`, `clip.js`, `proposal.js`, `video.js`, `frames.js` | everything |
+| the rest | drives the campaign: `shell.js` (tabs), `roles.js`, `monitor/` (`status.js`, `end.js`), `start/` (`form.js`, `tabs.js`: a tab per camera, `drivers.js`: the settings a driver declares, `camera.js`, `codec.js`: the videos and the measure of the encoder, `kind.js`, `presets.js`, `options.js`), `machine.js`, `cpu.js` (the processor and the cores of the acquisitions), `phone.js` (under 700 px: tables as cards, explanations on a long press, the gestures of the timeline; its rules are `ui/phone.css`), `storage.js` (disks and folders), `timesource.js`, `logs.js` and `logfmt.js` (the logs laid out), `sounds.js`, `availability.js`, `header.js`, `preview.js`, `clip.js`, `proposal.js`, `download.js` (the Download block of the Viewer), `making.js` (what is being made for it) | everything |
 | `vendor/` | third-party code, as published: `fzstd.js` and `zstd.wasm`, the two zstd decoders of the frames ([Technical choices](../choices.md)); loaded by `replay/overlays.js` only when a frame comes packed with zstd | nothing |
 
 A lower layer never imports a higher one. What it needs from above is a **hook** of `base/hooks.js`, an object of
@@ -500,7 +500,7 @@ comfort of one browser:
 | Catalog | its own `catalog_*` keys: the labels shown, the name and e-mail typed with a proposal, the view of the map; with `--dev-roles`, the role and the account played |
 
 Most go through `store` of `base/theme.js`, which never throws when the browser refuses its storage; some modules
-(`start/form.js`, `start/camera.js`, `video.js`, the Catalog's pages) call `localStorage` themselves. The visitor's own
+(`start/form.js`, `start/camera.js`, the Catalog's pages) call `localStorage` themselves. The visitor's own
 labels are not there but in IndexedDB ([above](#the-catalogs-pages)).
 
 ## Adding a module or a file

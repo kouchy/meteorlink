@@ -16,12 +16,13 @@ export const videoMost = () => R.src && R.src.kind === 'night' && ROLE.p && (ROL
 // what stops the passage from being taken, {video, frames} ('' for what can be); null without a passage
 function stops() {
   const p = markedRange(); if (!p || !R.info) return null;
-  return refusals(p[0], p[1], rHolesIn(p[0], p[1]), rGoneIn(p[0], p[1]).length > 0, R.info, R.src && R.src.kind === 'night', videoMost());
+  return refusals(p[0], p[1], rHolesIn(p[0], p[1]), rGoneIn(p[0], p[1]).length > 0, R.info, R.src && R.src.kind === 'night' && videoMost() !== null, videoMost());
 }
 function change(M) { R.marks = M; marksShow(); rDrawTimeline(); }
 export function markSet(which) { if (R.info && rRecorded() && rTotal()) change(put(marks(), which, Math.max(0, Math.min(rTotal() - 1, Math.round(R.g))))); }   // at the frame shown (a click leaves the playhead between two frames)
 export function markDrag(which, g) { change(drag(marks(), which, g, rTotal())); }
 export const marksClear = () => change(NONE);
+export const marksPut = (a, b) => change({a: Math.max(0, Math.min(rTotal() - 1, a)), b: Math.max(0, Math.min(rTotal() - 1, b))});   // both at once (a <= b)
 
 export function marksShow() {   // the head of the timeline
   const M = marks(), el = $('#tl_passage'); if (!el) return;

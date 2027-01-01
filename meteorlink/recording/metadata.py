@@ -165,7 +165,6 @@ def build(night, a, b, pieces, labels, tracks, source, file, place=None, video=N
     s0 = pieces[0][0]
     camera = dict({"width": s0.w, "height": s0.h}, **dict(_settings(night, s0, less), fps=num(s0.fps or 25.0)))
     idx = night.look()
-    times = [iso(night.frame_utc(*night.locate(g, idx)[1:])) for g in range(a, b + 1)]
     T = _objects(tracks, a, b)
     here = {_track_id(t) for t in T}
     L = []
@@ -178,7 +177,7 @@ def build(night, a, b, pieces, labels, tracks, source, file, place=None, video=N
                       tracks=[x for x in dict.fromkeys(ids) if x in here and x not in away]))
     out = {"format": FORMAT, "version": VERSION, "made_utc": iso(dt.datetime.now(dt.timezone.utc).timestamp())[:19] + "Z", "file": file, "source": source,
            "frames": {"count": b - a + 1, "night_first": a, "night_last": b, "night_total": idx.total},
-           "utc": times,
+           "utc": Times(night, a, b, idx),
            "holes": [{"before": g - a, "seconds": round(sec, 3), "recording_started_again": bool(new)} for g, sec, new in night.holes(idx) if a < g <= b],
            "camera": camera, "segments": _segments(night, pieces, camera, less),
            "labels": L, "detections": [dict({"name": "T%s" % t.get("tid"), "id": _track_id(t), "type": text(t.get("type")), "approximate": bool(t.get("approx"))}, **_object(t, a)) for t in T]}
@@ -189,6 +188,17 @@ def build(night, a, b, pieces, labels, tracks, source, file, place=None, video=N
     return out
 
 
+def labels_of(night, a, b, labels, source, file):
+    """The labels alone, of a passage or of a whole night: the same names and numbers as build(), each with the UTC time of its ends. The
+    time of an end that is not in the night is null."""
+    idx = night.look()
+    utc = lambda g: iso(night.frame_utc(*night.locate(g, idx)[1:])) if 0 <= g < idx.total else None
+    return {"format": "meteorlink-labels", "version": VERSION, "made_utc": iso(dt.datetime.now(dt.timezone.utc).timestamp())[:19] + "Z", "file": file, "source": source,
+            "frames": {"count": b - a + 1, "night_first": a, "night_last": b, "night_total": idx.total},
+            "labels": [dict({"name": "G%s" % m.get("num"), "class": text(m.get("class")), "note": text(m.get("note")) or None, "first_utc": utc(m["gbeg"]),
+                             "last_utc": None if m.get("end_absent") else utc(m["gend"])}, **_object(m, a)) for m in _objects(labels, a, b)]}
+
+
 def shown(s, crop, size, fps, drawn):
     """How a video shows the frames (video.settings(), video.plan()): a point (x, y) of the image of the camera is at
     ((x - crop.x) / scale, (y - crop.y) / scale) in it; its frame k is frame k of the passage."""
@@ -197,13 +207,27 @@ def shown(s, crop, size, fps, drawn):
             "crop": dict(zip(("x", "y", "width", "height"), crop)), "display": dict({"gain": 1 << s["gain"], "curve": s["stretch"]}, **levels), "drawn": sorted(drawn)}
 
 
+class Times:
+    """The UTC time of each frame of a passage, one after the other: a whole night has millions, never held all at once."""
+
+    def __init__(self, night, a, b, idx):
+        self.night, self.a, self.b, self.idx = night, a, b, idx
+
+    def __iter__(self):
+        return (iso(self.night.frame_utc(*self.night.locate(g, self.idx)[1:])) for g in range(self.a, self.b + 1))
+
+
 def dump(meta):
     """Its bytes: a line per object, so that it reads well and stays small."""
-    one = lambda v: json.dumps(v, ensure_ascii=False, allow_nan=False)
-    rows = []
-    for k, v in meta.items():
-        if isinstance(v, list) and v:
-            rows.append('"%s": [\n  %s\n ]' % (k, ",\n  ".join(one(x) for x in v)))
+    one = lambda v: json.dumps(v, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    out = bytearray(b"{")
+    for n, (k, v) in enumerate(meta.items()):
+        out += (b"," if n else b"") + b"\n " + one(k) + b": "
+        if isinstance(v, Times) or (isinstance(v, list) and v):
+            for i, x in enumerate(v):
+                out += (b",\n  " if i else b"[\n  ") + one(x)
+            out += b"\n ]"
         else:
-            rows.append('"%s": %s' % (k, one(v)))
-    return ("{\n " + ",\n ".join(rows) + "\n}\n").encode("utf-8")
+            out += one(v)
+    out += b"\n}\n"
+    return bytes(out)

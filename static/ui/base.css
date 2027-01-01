@@ -178,7 +178,7 @@ form .row, .row { display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-4); 
 .row:has(> label:not(.cb)) > label.cb { min-height: var(--ctl-h); }   /* a box beside fields named above them: on the middle of the fields, like a button */
 
 /* ---- cards ------------------------------------------------------------------------------------------------------- */
-.tile, .chart, .sumbox, .fmdtbox, details.adv, #r_pvBox, #gt_bar, #ol_bar, #tl_bar, #r_right {
+.tile, .chart, .sumbox, .fmdtbox, details.adv, #r_pvBox, #gt_bar, #ol_bar, #tl_bar, #dl_bar, #r_right {
   background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--glass-hi); }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr)); gap: var(--sp-2); }
 .tile { padding: var(--sp-3); display: flex; flex-direction: column; gap: .143rem; }
@@ -366,7 +366,7 @@ input:disabled:not([type=checkbox]):not([type=radio]):not([type=range]), select:
 /* Standard / Advanced (app/base/level.js): what only the Advanced mode shows. A setting that is not at its default, a tile
    that warns (data-changed) stay in Standard */
 :root[data-level="standard"] [data-adv]:not([data-changed]):not([data-warns]), :root[data-level="standard"] [data-adv="only"] { display: none !important; }
-:root[data-level="standard"] :is(#gt_bar, #ol_bar, #r_right):not(.side) :is(.gt-docks, .gt-grip) { display: none !important; }
+:root[data-level="standard"] :is(#gt_bar, #ol_bar, #dl_bar, #r_right):not(.side) :is(.gt-docks, .gt-grip) { display: none !important; }
 :root[data-level="standard"] .tile:not(.warn):not(.error):not(.wide) .s { display: none; }
 :root[data-level="standard"] #tab-mon .two { grid-template-columns: 1fr; }
 :root[data-level="standard"] #r_ovStyleG:not(:has([data-changed])) { display: none; }
@@ -385,5 +385,5 @@ input:disabled:not([type=checkbox]):not([type=radio]):not([type=range]), select:
 :root[data-level="standard"] #r_info.err { display: block !important; }
 /* a text that stands for a longer one in Standard */
 :root:not([data-level="standard"]) [data-std] { display: none !important; }
-:root[data-level="standard"] :is(#gt_bar:not(.side) .gt-head, #ol_bar:not(.side) .ol-head) { padding-right: 0; }
+:root[data-level="standard"] :is(#gt_bar:not(.side) .gt-head, #ol_bar:not(.side) .ol-head, #dl_bar:not(.side) .dl-head) { padding-right: 0; }
 :root[data-level="standard"] #gt_bar:not(.side) .gt-head::after { margin-right: 0; }

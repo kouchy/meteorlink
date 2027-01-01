@@ -25,6 +25,7 @@ export function rDrawTimeline() {   // at most one drawing per screen refresh: a
 }
 function rDrawTimelineNow() {
   const c = $('#r_tl'), I = R.info; if (!I) return;
+  try { up.timelineDrawn(); } catch (e) { console.error(e); }   // (also when the timeline has no size: folded on a phone)
   rMeteorNav();
   const wantH = Math.round(US(84) + ($('#r_stars').checked ? SN_H() + 4 : 0)) + 'px';
   if (c.style.height !== wantH) c.style.height = wantH;

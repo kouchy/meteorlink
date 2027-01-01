@@ -58,9 +58,8 @@ import './start/kind.js';
 import {init as startOptions} from './start/options.js';
 import {init as clip} from './clip.js';
 import {init as proposal, propImage, propTimeline, renumbered, srcChanged} from './proposal.js';
-import {init as framesButton} from './frames.js';
 import {init as making} from './making.js';
-import {init as videoButton} from './video.js';
+import {downloadShow, init as downloadBlock} from './download.js';
 import {init as phone} from './phone.js';
 import {init as schedule} from './schedule.js';
 
@@ -76,6 +75,7 @@ up.srcChanged = srcChanged;
 up.renumbered = renumbered;
 up.imageOver = propImage;
 up.timelineOver = propTimeline;
+up.timelineDrawn = downloadShow;
 
 replayMarkup();   // first: the other init() look up its elements
 core();
@@ -107,8 +107,7 @@ startOptions();
 startCodec();
 clip();
 proposal();
-videoButton();
-framesButton();
+downloadBlock();
 making();
 phone();
 schedule();

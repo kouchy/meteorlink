@@ -40,7 +40,7 @@
   <rect class="bg" x="0.5" y="0.5" width="999" height="469" rx="12"/>
   <rect class="group" x="20" y="20" width="590" height="62" rx="8"/>
   <text class="h" x="315" y="46" text-anchor="middle">the rest of static/app: the tabs of Campaign</text>
-  <text class="s" x="315" y="66" text-anchor="middle">main.js, shell.js, preview.js, proposal.js, video.js, monitor/, start/ …</text>
+  <text class="s" x="315" y="66" text-anchor="middle">main.js, shell.js, preview.js, proposal.js, download.js, monitor/, start/ …</text>
   <rect class="group" x="630" y="20" width="350" height="62" rx="8"/>
   <text class="h" x="805" y="46" text-anchor="middle">static/catalog</text>
   <text class="s" x="805" y="66" text-anchor="middle">viewer.js mounts the same viewer</text>

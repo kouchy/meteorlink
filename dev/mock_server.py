@@ -3540,13 +3540,13 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     a, b = int(q["a"][0]), int(q["b"][0])
                     fb = 1920 * 1200 * (2 if q.get("fmt") == ["fits"] else 1.5)
-                    if b < a or (b - a + 1) * fb > 2e9:
+                    if b < a:
                         return self.send_json(400, {"error": "%d frames weigh %.1f GB: at most 2.0 GB in one extract" % (b - a + 1, (b - a + 1) * fb / 1e9)})
                 except (KeyError, ValueError):
                     return self.send_json(400, {"error": "bad parameter"})
                 if q.get("check") != ["1"]:
                     return self.send_json(503, {"error": "the demo gives no frames"})
-                return self.send_json(200, {"first": a, "last": b, "frames": b - a + 1, "bytes": int((b - a + 1) * fb), "max_bytes": 2 * 10 ** 9, "kept": None})
+                return self.send_json(200, {"first": a, "last": b, "frames": b - a + 1, "bytes": int((b - a + 1) * fb), "max_bytes": None, "kept": None})
             if path == "/api/replay/make":   # (the demo makes videos, no ZIP)
                 try:
                     if q.get("kind") != ["video"]:
@@ -3567,10 +3567,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json(404, {"error": "this file is not there any more: ask it again"})
                 with open(got[0], "rb") as f:
                     return self.send_bytes(f.read(), got[2], {"Content-Disposition": 'attachment; filename="%s"' % got[1]})
+            if path in ("/api/replay/labels.json", "/api/replay/passage.json"):
+                return self.send_bytes(b'{"format": "the demo gives no file"}\n', "application/json", {"Content-Disposition": 'attachment; filename="demo.json"'})
             if path == "/api/replay/place":
                 return self.send_json(200, {"known": True})
-            if path == "/api/replay/video.json":
-                return self.send_json(503, {"error": "the demo gives no metadata"})
             if path == "/api/replay/latest":
                 j = replay_info(w, now, {"folder": q.get("folder", [""])})
                 j = json.loads(j) if isinstance(j, bytes) else j
