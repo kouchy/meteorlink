@@ -9,6 +9,8 @@ let e = parseLog([J('python3[45411]', 'ready')]);
 check('a line of a journal: its time, its program, its process, its message', e.length === 1 && e[0].t === Date.UTC(2026, 11, 31, 15, 49, 24) && e[0].prog === 'python3' && e[0].pid === '45411' && e[0].msg === 'ready' && e[0].level === '', e);
 e = parseLog([J('systemd[1]', 'x', '2026-12-31T16:49:24+01:00'), J('(gpsd)[1042]', 'y', '2026-12-31T16:49:24+0100')]);
 check('a machine in another time zone: the time in UTC', e.every(x => x.t === Date.UTC(2026, 11, 31, 15, 49, 24)) && e[1].prog === 'gpsd', e);
+e = parseLog(['LATE: 3 segment(s) wait to be encoded', 'seg_0001: not encoded, its raw file stays: frame 12 is too far', 'no longer late'].map(x => '[2026-12-31T15:49:20Z] encoder: ' + x));
+check('the encoder, in the log of the night: late, a file not encoded are warnings', e.map(x => x.level).join() === 'warn,warn,', JSON.stringify(e));
 e = parseLog([J('python3[9]', '[2026-12-31T15:49:20Z] (WW) disk: 3 h left')]);
 check('a line of ours in a journal: its own time and its own level, both taken out of the message', e[0].t === Date.UTC(2026, 11, 31, 15, 49, 20) && e[0].level === 'warn' && e[0].msg === 'disk: 3 h left', e);
 e = parseLog(['[2026-12-29T16:42:11Z] (II) FMDT run 1 ended (exit code 0)', '1 run(s)', '[2026-12-29T16:42:12Z] (EE) stopped']);

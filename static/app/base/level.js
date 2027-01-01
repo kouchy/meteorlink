@@ -26,8 +26,9 @@ export function levelMark(root = document) {
   if (root !== document && root.matches('[data-adv=""]')) els.push(root);
   for (const el of els) {
     const fields = [...el.querySelectorAll('input, select')].filter(f => { const h = f.closest('[hidden]'); return !h || !el.contains(h) || h === el; });
-    if (!fields.length || el.contains(document.activeElement)) continue;   // (one being typed in does not go away under the hand)
-    el.toggleAttribute('data-changed', !fields.every(isDef));
+    if (!fields.length) continue;
+    const changed = !fields.every(isDef);
+    if (changed || !el.contains(document.activeElement)) el.toggleAttribute('data-changed', changed);   // (one being typed in does not go away under the hand)
   }
   const used = document.getElementById('advUsed');   // Start: said near its button
   if (used) used.hidden = !std() || ![...document.querySelectorAll('#startForm [data-adv=""][data-changed]')].some(e => !e.closest('[hidden]'));

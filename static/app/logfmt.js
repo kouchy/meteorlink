@@ -13,7 +13,7 @@ const BOOT = /^-- (?:Boot|Reboot)\b.*--$/;
 const TAG = /^\((II|WW|EE)\) ?/, LEVELS = {II: 'info', WW: 'warn', EE: 'error'};
 // The words that tell a level where nothing says it: a service writes what it wants. "0 failed", "no error" are none
 const BAD = /\b(?:\w*errors?|failed|failure|fatal|\w*exception|traceback|critical|denied|refused)\b/ig;
-const ODD = /\b(?:warn(?:ing)?|timed out|timeout|wrong|retry(?:ing)?|unset|deprecated|killed)\b/i;
+const ODD = /\b(?:warn(?:ing)?|timed out|timeout|wrong|retry(?:ing)?|unset|deprecated|killed|not encoded)\b|\blate:/i;
 // The trace of an error of Python: many lines, of which the last one is what matters
 const TB_START = /^(?:Traceback \(most recent call last\):|Exception (?:occurred|ignored|in thread)\b.*)/;
 const TB_CHAIN = /^(?:During handling of the above exception|The above exception was the direct cause)/;

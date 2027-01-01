@@ -110,6 +110,6 @@ async function codecMeasure() {
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
 export function init() {
-  ['#f_codec', '#f_codecSpeed'].forEach(s => $(s).addEventListener('change', () => { saveCur(); updPix(); updMode(); updActions(); }));
+  ['#f_codec', '#f_codecSpeed'].forEach(s => $(s).addEventListener('change', () => { saveCur(); updPix(); updMode(); updActions(); levelMark($('#codecSel')); }));
   $('#codecBtn').onclick = codecMeasure;
 }

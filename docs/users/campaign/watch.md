@@ -265,7 +265,7 @@ The **Logs** tab shows what each program writes, and the state of the services t
 Choose the log in the **Log** list: the console of FMDT, the log of the acquisition, the log of the night runner. With
 *live* ticked, it follows what is written.
 
-The journals of the services, the log of the night runner and that of the acquisition are **laid out**: a line per
+The journals of the services, the log of the night runner, that of the acquisition and that of the encoder are **laid out**: a line per
 entry, with its time (UTC), the program that wrote it and its message; the date is written once, above its lines. Rest the
 pointer on a time to read the line as it is in the log.
 
@@ -301,7 +301,7 @@ the failed ones. **Click the head of a column** to sort by it: once one way, onc
 the order of the list again. Sorted by CPU or memory, the lines stay where they are
 while the pointer is on them. The browser remembers both choices. On a phone the table scrolls sideways in its own frame.
 
-*encoder*, in the **Log** list, says file by file what was encoded, in how much time and how much smaller.
+*encoder*, in the **Log** list of the **Advanced** mode, says file by file what was encoded, in how much time and how much smaller.
 
 **Click a service** to read its journal in place of the log (not that of the network, which names the Wi-Fi networks
 around); *scheduler
