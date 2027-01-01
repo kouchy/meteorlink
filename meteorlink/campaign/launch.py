@@ -14,7 +14,7 @@ import tempfile
 import threading
 import time
 
-from meteorlink.campaign import camnames, codec, drivers, keepkey, keepmode, nightctl, nightrun, presets
+from meteorlink.campaign import ageing, camnames, codec, drivers, keepkey, keepmode, nightctl, nightrun, presets
 from meteorlink.campaign.camera import stop_preview
 from meteorlink.core import CFG, SHARE_DIR, STATE_DIR, iso
 from meteorlink.campaign.disks import campaign_nights, config_path, custom_out, default_folder, folders, night_dir, refusal, write_folder
@@ -75,7 +75,7 @@ def start_several(p):
         q.pop("cameras", None)
         q.update({k: v for k, v in item.items() if k != "_last" and k not in ("night", "out", "until", "duration_min")})
         if item.get("_last"):
-            for k in ("codec", "codec_speed"):   # (8 bits are chosen for a camera, never taken from the one of the form)
+            for k in ("codec", "codec_speed", "age_days", "age_free_gb", "age_codec", "age_speed"):   # (8 bits are chosen for a camera, never taken from the one of the form)
                 q.pop(k, None)
             last = last_choices(key)
             q["settings"] = last.get("settings") or {}
@@ -250,6 +250,13 @@ def plan_of(p, unattended=False):
             plan["codec_why"] = why   # (a scheduled evening: recorded raw, and said)
         else:
             plan["codec"] = want
+    rule, err = ageing.asked(p, plan.get("keep"), plan.get("codec"), plan.get("min_free_gb"), codec.pixel_format(m, settings), out)   # what becomes of its events later
+    if err and unattended is not True:
+        return None, err
+    if err:
+        plan["ageing_why"] = err   # (a scheduled evening: its events stay as they are, and it is said)
+    elif rule:
+        plan["ageing"] = rule
     if campaign:
         plan["campaign"] = campaign   # written in night.json (layout 3): what the night is part of
     return plan, None

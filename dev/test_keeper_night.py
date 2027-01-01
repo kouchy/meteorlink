@@ -348,8 +348,11 @@ def test_encoder(tmp):
         p = nightrun.read_json(nightrun.files(state)["plan"], {})
         if name == "enc-why":   # (what Campaign writes for a scheduled evening whose codec cannot be made)
             nightrun.write_json(nightrun.files(state)["plan"], dict(p, codec_why="video: no ffmpeg"))
+        rule = {"quality": "high", "speed": "superfast", "days": 30.0, "free_gb": None}   # (ageing: for the events of a night that has no video)
+        if name == "enc-none":
+            nightrun.write_json(nightrun.files(state)["plan"], dict(p, ageing=rule))
         if codec:
-            nightrun.write_json(nightrun.files(state)["plan"], dict(p, codec=codec, **({"driver": dict(p["driver"], features=["fmdt_run"])} if name == "enc-mute" else {})))
+            nightrun.write_json(nightrun.files(state)["plan"], dict(p, ageing=rule, codec=codec, **({"driver": dict(p["driver"], features=["fmdt_run"])} if name == "enc-mute" else {})))
         pr = tr.start(state, {"FAKE_DRIVER_SEGMENTS": "1"})
         tr.wait_for(lambda: tr.run_of(state).get("status") == "running", what="running")
         tr.wait_for((lambda: lines(out)) if want else (lambda: "keeper started" in log_of(out) or keep is None), what="the encoder, or the keeper")
@@ -357,6 +360,7 @@ def test_encoder(tmp):
             time.sleep(1.5)
         with open(os.path.join(out, "acquisition", "launch_1.json")) as f:
             rec = json.load(f)
+        check("%s: the rule of the ageing is in the record of the launch%s" % (name, "" if name == "enc-none" else " of no other night"), (rec.get("ageing") is None if name != "enc-none" else {k: rec["ageing"][k] for k in rule} == rule and isinstance(rec["ageing"]["clock"], bool) and "place" in rec["ageing"]), rec)
         pid = next((int(x.rsplit("pid ", 1)[1]) for x in log_of(out).splitlines() if "encoder started" in x), None)
         cmd = nightrun.command_of(pid) if pid else ""
         nice = min(19, os.getpriority(os.PRIO_PROCESS, pid)) if pid else None

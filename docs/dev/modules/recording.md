@@ -13,6 +13,7 @@ says the night is read only (`host.read_only`).
 | [`meteorlink.recording.events`](#meteorlink.recording.events) | An event: the frames kept around a meteor, copied out of the segments of a night as they are, with their rows and a sheet; written, read and checked. |
 | [`meteorlink.recording.fmdtlog`](#meteorlink.recording.fmdtlog) | The log FMDT writes for each frame, and the options of a run that change what it means. |
 | [`meteorlink.recording.fmdtparams`](#meteorlink.recording.fmdtparams) | The four detection settings of FMDT that an operator may change, their bounds and their check, one copy for Campaign (presets, start of a night, demo) and the Catalog (requests of computation: numbers checked against known bounds, never free text on a command line); also the other options a request of the Catalog may give (FMDT_MORE, FMDT_EXTRA). |
+| [`meteorlink.recording.ageing`](#meteorlink.recording.ageing) | What is to become of the events of the nights that keep their meteors only, once they are old or the disk is short of room. |
 | [`meteorlink.recording.clips`](#meteorlink.recording.clips) | The clip of an object of a night: its frames with a second before and after, in a small MP4 that is played in the page. |
 | [`meteorlink.recording.extract`](#meteorlink.recording.extract) | Frames of a night in one file to take away: a ZIP of a range of frames, their times and their metadata. |
 | [`meteorlink.recording.frames`](#meteorlink.recording.frames) | Frames: unpacking of the pixel formats, display image, PNG, latest frame of a folder, pixels at 0. |
@@ -614,6 +615,29 @@ done, 1 stopped or a file failed, 2 a later launch that asked for a codec has it
 waits (`waiting`, `waiting_bytes`), when that is late (`late_after`), what was done by this program (`done`) and since the
 beginning of the night (`total`), and that it is over (`ended`).
 
+#### ageing: what becomes of the events later
+
+`ageing.py` says which raw events would be encoded once they are old, or the disk short of room. **It is a witness: it decides, and
+writes nothing.** A launch asks for it in its record, and nowhere else:
+
+```json
+"ageing": {"quality": "h264_10_high", "speed": "ultrafast", "days": 30.0, "free_gb": null,
+           "clock": true, "place": {"disk": "5E2C-91A0", "path": "meteors/2026-12-13/East"}}
+```
+
+`clock`: the clock could be trusted when the launch started; else its events, named by it, never go by age, and go last by room. `place`:
+where it was recorded; a copy, or a folder moved or renamed since (by `tools/night.py migrate` too), is left alone.
+
+| Function | What |
+|---|---|
+| `checked(rule)`, `asked(rec)` | the rule of a launch, `None` for a night of before, one recorded in full, one that has a codec already, a record that cannot be read, a value out of its bounds, a codec whose videos are larger than the raw files |
+| `look(folder, boot)` | the raw events of the folder of a camera, or why it is left alone: it is read only, one of its launches is not proven over, its keeper or its encoder works, it is not where it was recorded |
+| `decide(events, free, now, clock)` | what would be done, the oldest first: `age` (older than `days`), then `room`, as many as it takes for the disk to have `free_gb`, what the old ones give counted first, the cameras of one disk together |
+| `Clock.good(synced)` | `None`, or why nothing may be said old: a clock that leaps would make every event old at once, so it must be synchronized and have kept the pace of the machine for an hour |
+| `survey`, `summary` | one look at every night, and its counts for a page |
+
+`python3 tools/ageing.py` prints it for every night of the machine, or for the folders given; `--in-days 60` as if it were 60 days later.
+
 #### The keeper asks for the second looks
 
 With `--catchup` (the night runner gives it to every keeper it starts, a witness too, and so does the removal of
@@ -929,6 +953,11 @@ the labels of two files in the same spirit (its docstring says the rules).
       heading_level: 3
 
 ::: meteorlink.recording.fmdtparams
+    options:
+      show_root_heading: true
+      heading_level: 3
+
+::: meteorlink.recording.ageing
     options:
       show_root_heading: true
       heading_level: 3

@@ -289,6 +289,13 @@ makes the warnings, `log_lines()` the text of its journal for Logs (`which=encod
 the disk, which the hours left are counted with: the videos of what is encoded, the files of the driver for what is not. A segment is late
 when it waits more than 10 minutes and more than twice its own length.
 
+### ageing: a look at the nights that asked for it
+
+`ageing.py` reads what a start asks (`asked`: `age_days`, `age_free_gb`, `age_codec`, `age_speed`; no field of Start sends them yet), and puts the
+rule in the plan, which the night runner writes in the record of the launch. `loop()`, a thread of `campaign.py serve`, asks
+[`recording/ageing.py`](recording.md#ageing-what-becomes-of-the-events-later) every ten minutes, when no camera records, what would be done,
+and `GET /api/ageing` gives the answer. Nothing is done of it.
+
 ### drivers, presets, fmdt, camera, live, logs
 
 - `drivers`: the manifests of `drivers/*/driver.toml` (read by `drivers/common/mldriver.py`, and read again only

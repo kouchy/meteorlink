@@ -1256,6 +1256,11 @@ def test_campaign_previews(tmp):
             assert why is None and plan["keep"]["mode"] == "full" and "codec" not in plan and "meteors only" in plan["codec_why"], (plan, why)
             plan, why = launch.plan_of(dict(q, codec="gone"), unattended=True)
             assert why is None and "codec" not in plan and plan["codec_why"], (plan, why)
+        # Ageing: only for the meteors only; refused by hand, left out of an evening with why
+        plan, why = launch.plan_of(dict(q, age_days=30))
+        assert plan is None and "meteors only" in why, (plan, why)
+        plan, why = launch.plan_of(dict(q, age_days=30), unattended=True)
+        assert why is None and "ageing" not in plan and "meteors only" in plan["ageing_why"] and "ageing" not in full, (plan, why)
         # ... and the pre-flight checks say the same before the start, as an error with its reason
         from meteorlink.campaign import checks as _checks
         for sched in (False, True):

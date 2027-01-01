@@ -1039,6 +1039,17 @@ class Runner:
                 self.encoder_why = "the driver of this launch does not announce its segments" if not told_of else \
                     "a trial keeper reads the segments of this night" if looked else "the codec of the plan is not one for this launch"
                 self.say("(WW) encoder: %s: what it records stays raw" % self.encoder_why)
+            if self.plan.get("ageing"):   # (what becomes of its events later: recording/ageing.py reads it in this record, and nowhere else)
+                from meteorlink.recording import ageing
+                rule = None if self.plan.get("codec") else ageing.asked(dict(rec, ageing=self.plan["ageing"]))   # (its videos are made from the start)
+                if rule:
+                    rec["ageing"] = ageing.rule_here(rule, out, self.run.get("clock_synced"))
+                    if not rec["ageing"]["place"]:
+                        self.say("(WW) ageing: nothing names the disk of this night: its events stay as they are")
+                else:
+                    self.say("(WW) ageing: the rule of the plan is not one for this launch: its events stay as they are")
+            elif self.plan.get("ageing_why"):
+                self.say("(WW) %s: its events stay as they are" % self.plan["ageing_why"])
             if rec["log_size"] is None or rec["index_size"] is None:
                 raise OSError("the size of the log of the driver or of the index of FMDT cannot be told")
             if alive:

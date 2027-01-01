@@ -70,7 +70,7 @@ QUIET_S = 60.0              # the launch is over, nothing to do and no keeper at
 STATE_S = 30.0
 IDLE_MOST_S = 6 * 3600.0    # nothing to do and no keeper at work for that long, and nobody can say that the launch is over: the program ends too
 FIRST_SHARE = 0.25          # of its raw file: what a video of 8 bits is taken for before one was made (0.02 to 0.1 measured on a night sky)
-FIRST_SHARES = {(10, False): 0.5, (10, True): 0.9, (12, True): 1.5}   # ... of (bits, without loss): 0.3, 0.65 to 0.8, 1.3 to 1.4 measured
+FIRST_SHARES = {(10, False): 0.5, (12, False): 0.5, (10, True): 0.9, (12, True): 1.5}   # ... of (bits, without loss): 0.3, 0.65 to 0.8, 1.3 to 1.4 measured
 GROWS_LEFT = 20 * 10 ** 9   # kept free when a video may be larger than its raw file: each one then takes room, a camera may need what is left
 WRITTEN_S = 30.0            # a segment that grew since then is being written
 SPAN_MOST_S = 4000.0        # no segment lasts longer (an hour, launch.recording_options)
@@ -570,11 +570,16 @@ class Encoder:
 
 
 def keeper_works(ev):
-    """Whether a keeper holds its lock (it may still write events). None when it cannot be told. The lock is taken for an
-    instant: a keeper that starts at that very moment waits for it, or is started again."""
+    """Whether a keeper holds its lock (it may still write events). None when it cannot be told."""
+    return works(ev, keeper.LOCK)
+
+
+def works(ev, lock):
+    """Whether a program holds this lock of events/. None when it cannot be told. The lock is taken for an instant: a
+    program that starts at that very moment waits for it, or is started again."""
     import fcntl
     try:
-        fd = os.open(os.path.join(ev, keeper.LOCK), os.O_RDONLY)
+        fd = os.open(os.path.join(ev, lock), os.O_RDONLY)
     except FileNotFoundError:
         return False
     except OSError:
