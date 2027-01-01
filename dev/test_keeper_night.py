@@ -374,9 +374,8 @@ def test_encoder(tmp):
             check("... the night ends as always, without waiting for it: what is left is done by a process of its own", rc == 0 and took < 20
                   and tr.run_of(state)["status"] == "finished" and gone_pid(pid) and "encoder: what is left is done by a process of its own" in log, (rc, took, log[-400:]))
             tr.wait_for(lambda: [x.get("encoder") for x in lines(out)].count("started") == 2, timeout=60, what="the last encoder")
-            with open(os.path.join(out, "events", "encoder_state.json")) as f:
-                last = json.load(f)["pid"]
-            tr.wait_for(lambda: gone_pid(last) or "encoder.py" not in nightrun.command_of(last), timeout=150, what="the last encoder ends by itself")
+            # (its journal, not the pid of its state file: that is the one of the encoder before until this one writes its own)
+            tr.wait_for(lambda: lines(out)[-1].get("encoder") == "ended", timeout=150, what="the last encoder ends by itself")
             check("... which ends by itself once the keeper is done", lines(out)[-1].get("encoder") == "ended" and lines(out)[-1].get("why") is None, lines(out))
         else:
             check("%s: no encoder, no codec in the record of the launch%s" % (name, ", and the log says why" if codec else ""), rc == 0 and "codec" not in rec
