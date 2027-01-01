@@ -148,7 +148,8 @@ def nights(tmp):
         return
     r = rows[1]
     check("each night in a folder of its own, named after a date", [x["night"] for x in rows] == ["2031-01-01", "2031-01-02"]
-          and sorted(os.listdir(os.path.join(work, "nights"))) == ["2031-01-01", "2031-01-02"], os.listdir(os.path.join(work, "nights")))
+          # (a server stopped while it measured the disk leaves its file there, removed by the next measure: diskspeed.py)
+          and sorted(n for n in os.listdir(os.path.join(work, "nights")) if not n.startswith(".meteorlink-speed-")) == ["2031-01-01", "2031-01-02"], os.listdir(os.path.join(work, "nights")))
     check("the server is measured: memory, and its open files", r["srv_rss_mb"] > 5 and (r["srv_fds"] or 0) >= 3, r)
     check("after a night only the server is left", r["procs"] == 1, r)
     check("the logs of FMDT were packed before the measure", r["unpacked_runs"] == 0, r)
