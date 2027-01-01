@@ -67,28 +67,33 @@ export function fillCodec(t) {   // the lists, from what the tab holds
   $('#f_codec').value = t && Q()[t.codec] ? t.codec : 'raw';
   fillSpeeds($('#f_codec').value, t && t.codec_speed);
 }
-// The three lists from the name held; what cannot be chosen is greyed, with why
-function drawCodec(q, pix, why) {
+// The three lists from the name held; what cannot be chosen is greyed, with why. p: how their ids begin (the Download block of the
+// Viewer has the same three, without Raw)
+export function drawCodec(q, pix, why, p = 'f_codec') {
   const x = Q()[q], all = Object.values(Q()), names = [...new Set(all.map(y => y.codec))];
   const none = L => { const bad = L.map(k => notThis(k, pix)); return bad.length && bad.every(Boolean) ? bad[0] : ''; };
   const keys = f => Object.keys(Q()).filter(k => f(Q()[k]));
-  fill($('#f_codecName'), [['raw', 'Raw (as recorded)'], ...names.map(n => [n, n, why ? 'not for this camera' : none(keys(y => y.codec === n))])], x ? x.codec : 'raw');
-  ['#f_codecBitsL', '#f_codecLossL'].forEach(s => { $(s).hidden = !x; });
+  fill($(`#${p}Name`), [...(p === 'f_codec' ? [['raw', 'Raw (as recorded)']] : []), ...names.map(n => [n, n, why ? 'not for this camera' : none(keys(y => y.codec === n))])], x ? x.codec : 'raw');
+  if (p === 'f_codec') ['#f_codecBitsL', '#f_codecLossL'].forEach(s => { $(s).hidden = !x; });
   if (!x) return;
-  fill($('#f_codecBits'), [...new Set(all.map(y => y.bits))].sort((a, b) => a - b).map(b => { const L = keys(y => y.codec === x.codec && y.bits === b); return [b, b, L.length ? none(L) : `not with ${x.codec}`]; }), x.bits);
-  fill($('#f_codecLoss'), [[1, 'Lossless'], [0, 'High quality']].map(([v, text]) => {
+  fill($(`#${p}Bits`), [...new Set(all.map(y => y.bits))].sort((a, b) => a - b).map(b => { const L = keys(y => y.codec === x.codec && y.bits === b); return [b, b, L.length ? none(L) : `not with ${x.codec}`]; }), x.bits);
+  fill($(`#${p}Loss`), [[1, 'Lossless'], [0, 'High quality']].map(([v, text]) => {
     const k = find(x.codec, x.bits, !!v);
     return [v, text, k ? notThis(k, pix) : x.codec === 'FFV1' ? 'FFV1 has none' : 'not offered'];
   }), x.lossless ? 1 : 0);
 }
 // A list was changed: the name it makes with the two others, or the nearest one that exists and can be chosen
-function picked(what) {
-  const pix = pixOf(camNow(), setValues($('#f_set'))), name = $('#f_codecName').value, was = $('#f_codec').value;
+export function codecPicked(what, was, pix, p = 'f_codec') {
+  const name = $(`#${p}Name`).value;
   // (from Raw: 8 bits without loss, whatever these lists held before: nobody sees them then)
-  const bits = was === 'raw' ? 8 : +$('#f_codecBits').value || 8, loss = was === 'raw' || $('#f_codecLoss').value !== '0';
+  const bits = was === 'raw' ? 8 : +$(`#${p}Bits`).value || 8, loss = was === 'raw' || $(`#${p}Loss`).value !== '0';
   const L = Object.keys(Q()).filter(k => Q()[k].codec === name && !notThis(k, pix));
   const far = k => { const x = Q()[k]; return (x.bits === bits ? 0 : what === 'bits' ? 40 : 10 + Math.abs(x.bits - bits)) + (x.lossless === loss ? 0 : what === 'loss' ? 40 : 20); };
-  const q = name === 'raw' ? 'raw' : L.sort((a, b) => far(a) - far(b))[0] || 'raw';
+  return name === 'raw' ? 'raw' : L.sort((a, b) => far(a) - far(b))[0] || 'raw';
+}
+export const codecOffered = q => Q()[q] || null;
+function picked(what) {
+  const was = $('#f_codec').value, q = codecPicked(what, was, pixOf(camNow(), setValues($('#f_set'))));
   $('#f_codec').value = q;
   if (q !== was) fillSpeeds(q, speedsFor(was).length === 1 ? DEF.codec.speed : '');   // (a speed nobody chose is not kept)
 }

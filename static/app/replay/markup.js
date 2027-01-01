@@ -183,12 +183,14 @@ const HTML = `
         <div class="ol-head">
           <span class="gt-grip" title="Drag this panel to the left or the right of the preview (or back under the timeline); with two panels at the same side, drop it in the upper or the lower half to put it above or below the other. The bars between the panels resize them.">⠿</span>
           <b>Objects list</b><span class="fold-sum" data-sum="ol"></span><button class="btn foldbtn" type="button" data-fold="ol" aria-expanded="true" title="Fold the list to one line, or unfold it (or click the title)" aria-label="Fold or unfold the list"><ui-icon name="chevron-up"></ui-icon></button>
+          <span class="ol-tools">
           <span class="setw"><button class="btn" type="button" id="ol_showBtn" title="Which kinds of objects are listed">Show ▾</button>
             <div id="ol_showPop" class="pop" hidden style="right:auto; left:0"><b>Objects listed</b><div id="r_filt" class="filt"></div></div></span>
           <span class="setw" data-adv="only"><button class="btn" type="button" id="ol_colsBtn" title="Which columns are shown (one choice for the panel under the timeline, another one for the panel at a side)">Columns ▾</button>
             <div id="ol_colsPop" class="pop" hidden style="right:auto; left:0"></div></span>
           <span class="setw" data-adv="only"><button class="btn" type="button" id="ol_statsBtn" title="Precision, recall, tracking rate, number of objects of each kind">Stats ▾</button>
             <div id="ol_statsPop" class="pop" hidden style="right:auto; left:0; white-space:normal; max-width:min(640px, 90vw)"><div id="r_sum" class="sumbox"></div></div></span>
+          </span>
           <span class="gt-docks" title="Where this panel goes (stored in this browser)"><button class="btn" type="button" data-dock="left" title="left of the preview">◧</button><button class="btn" type="button" data-dock="below" title="under the timeline">⬓</button><button class="btn" type="button" data-dock="right" title="right of the preview">◨</button></span>
         </div>
         <p class="note" id="r_listNote"></p>

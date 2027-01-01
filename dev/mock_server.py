@@ -3546,7 +3546,13 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json(400, {"error": "bad parameter"})
                 if q.get("check") != ["1"]:
                     return self.send_json(503, {"error": "the demo gives no frames"})
-                return self.send_json(200, {"first": a, "last": b, "frames": b - a + 1, "bytes": int((b - a + 1) * fb), "max_bytes": None, "kept": None})
+                r = {"first": a, "last": b, "frames": b - a + 1, "bytes": int((b - a + 1) * fb), "max_bytes": None, "kept": None}
+                if q.get("fmt") == ["mkv"]:
+                    size, s = making.estimate("", b - a + 1, 1920, 1200, (q["quality"][0], q["speed"][0]))
+                    r.update(packed=size, seconds=round(s, 1))
+                elif q.get("fmt") == ["binz"]:
+                    r["packed"] = int(r["bytes"] * 0.27)
+                return self.send_json(200, r)
             if path == "/api/replay/make":   # (the demo makes videos, no ZIP)
                 try:
                     if q.get("kind") != ["video"]:
@@ -3587,7 +3593,7 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     if q.get("check") == ["1"]:
                         i = replay_video(w, now, q)
-                        size, s = making.estimate(q.get("folder", [""])[0], i["frames"], i["width"], i["height"])
+                        size, s = making.estimate(q.get("folder", [""])[0], i["frames"], i["width"], i["height"], q.get("codec", ["h264"])[0])
                         return self.send_json(200, dict(i, bytes=size, seconds=round(s, 1), room=making.room() >= size))
                     if not VIDEO_LOCK.acquire(blocking=False):
                         return self.send_json(503, {"error": "another video is being made: try again in a moment"})

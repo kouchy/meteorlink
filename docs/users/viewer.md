@@ -273,6 +273,8 @@ unless you tick the labels, the detections of FMDT or the UTC time. What is draw
   visitor of the Catalog, have 1500 frames at most (one minute at 25 images per second).
 - **How large**: on a Raspberry Pi 5, one second of a 1920×1200 camera takes two to three seconds to make and weighs about 5 MB. An hour is more
   than two hours of work and 17 GB: take **around the object**, or a shorter passage, when that is too much.
+- **Codec**: *H.264* plays everywhere. *H.265* is about 3 times smaller and takes twice as long to make; the faintest meteors lose up to a quarter of
+  their light in it, and some browsers and players do not read it.
 - **No hole**: a video plays its frames at a steady rate, so it never goes through a hole of one second or more, nor over frames that were not
   kept. A passage across one is refused, with the time missing.
 
@@ -289,6 +291,11 @@ at most, and a visitor of the Catalog what the site allows.
 | **Raw (.bin)** | a small night: the frames one after the other, the time of each one, the size and the pixel format. [Python](python.md) reads it as any night |
 | **Compressed (.binz)** | the same, compressed without loss |
 | **FITS cube** | one cube for astropy or ds9, and the time of each frame |
+| **Video (.mkv)** | a small night too, its frames encoded in gray: their own values, not the image the page shows |
+
+**Video (.mkv)** offers the choices of the [codec of a night](campaign/start.md#codec-raw-files-or-videos): H.264, H.265 or FFV1, the 8, 10 or 12 high bits of each
+pixel, lossless or high quality. **Effort** is the time taken for each frame. The table there tells how large and how long: several of them are much slower than the
+camera. Each video is compared with its frames, one by one, before it goes in the ZIP. The README says how to read the values with ffmpeg.
 
 Each ZIP also holds [`metadata.json`](../metadata-format.md) (the camera, the objects labelled and detected), a README and the
 SHA-256 of every file.

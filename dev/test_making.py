@@ -20,7 +20,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from meteorlink import web  # noqa: E402
 from meteorlink.campaign import disks, making  # noqa: E402
-from meteorlink.recording import video  # noqa: E402
+from meteorlink.recording import encode, video  # noqa: E402
 
 FAILS, N = [], [0]
 
@@ -139,6 +139,12 @@ def test_jobs():
     check("what a video is expected to be: the 12.8 MB in 6.5 s measured on a real night", 11e6 < size < 14e6 and 5 < s < 8, (size, s))
     making.learn("/n", 100, 1000, 1000, 1000 * 1000 * 100 // 2, 61)
     check("... then as the last one made of that night", making.estimate("/n", 10, 1000, 1000) == (5000000, 6.1) or abs(making.estimate("/n", 10, 1000, 1000)[1] - 6.1) < 0.01, making.estimate("/n", 10, 1000, 1000))
+    a, b = making.estimate("/m", 100, 1920, 1200), making.estimate("/m", 100, 1920, 1200, "h265")
+    check("in H.265: smaller, longer", b[0] < a[0] / 2 and b[1] > 2 * a[1], (a, b))
+    c = making.estimate("/m", 100, 1920, 1200, ("h264_10_high", "superfast"))
+    check("frames encoded: as measured for each codec", abs(c[0] - 100 * 120e3) < 1e6 and abs(c[1] - 100 / 9) < 0.1 and set(making.CODED) == set(encode.QUALITIES), c)
+    making.learn("/m", 100, 1920, 1200, 5 * 10 ** 6, 20, ("h264_10_high", "superfast"))
+    check("... then as the last one, each apart", making.estimate("/m", 100, 1920, 1200, ("h264_10_high", "superfast"))[0] in range(4999000, 5000001) and making.estimate("/m", 100, 1920, 1200) == a)
     os.makedirs(os.path.join(making.folder(), "left"))
     making.sweep()
     check("what a Campaign that was stopped left goes when it starts", not os.path.exists(making.folder()))

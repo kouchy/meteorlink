@@ -404,16 +404,62 @@ def _write_fits(z, night, a, b, pieces, f, desc, about):
     z.put("frames.csv", frame_times(night, a, b))
 
 
-def _write_session(z, night, a, pieces, f, desc, packed, tmp):
-    """The segments, their times and the session file, as MeteorLink writes them. packed: compress them (zstd, or none)."""
-    first, g = None, a
+def _watched(z, frames):
+    """The frames, whoever follows being asked at each whether to go on."""
+    for data in frames:
+        if z.say:
+            z.say(0)
+        yield data
+
+
+def _encode(z, tmp, stem, frames, n, f, fps, rows, coded):
+    """A segment encoded as the codec of a night does it, compared with its frames (encode.py). Returns its sheet."""
+    raw, csv = (os.path.join(tmp, stem + x) for x in (".bin", ".csv"))
+    try:
+        with open(csv, "wb") as w:
+            w.write(rows)
+        with open(raw, "wb") as w:
+            for data in frames:
+                w.write(data)
+        last = [0.0]
+
+        def say(step, k, total):   # (encoding it, then comparing it: the frames are counted here, in parts)
+            at = n * (0.7 * k / total if step == "encode" else 0.7 + 0.3 * k / total)
+            if z.say and at > last[0]:
+                z.say(at - last[0])
+                last[0] = at
+        try:
+            sheet = encode.encode_file(raw, coded["quality"], coded["speed"], "compare", (f.w, f.h, f.fmt), fps, say=say, stop=lambda: z.say and z.say(0))
+        except encode.EncodeError as e:
+            raise DownloadError("these frames cannot be encoded so: %s" % str(e).replace(tmp + "/", ""))
+        if z.say:
+            z.say(n - last[0])
+        p = encode.video_path(raw)
+        z.file(stem + encode.EXT, p)
+        os.remove(p)
+        return sheet
+    finally:
+        for p in (raw, csv):
+            if os.path.exists(p):
+                os.remove(p)
+
+
+def _write_session(z, night, a, pieces, f, desc, packed, tmp, coded=None):
+    """The segments, their times and the session file, as MeteorLink writes them. packed: compress them (zstd, or none);
+    coded: {quality, speed} of encode.py, a video in the place of each."""
+    first, g, sheets = None, a, []
     for s, k, n in pieces:
         rows = _csv_rows(s)
         first_ut = rows[k].split(",")[0] if rows and k < len(rows) else ""
         stem = "seg_" + (first_ut if re.fullmatch(r"\d{8}_\d{6}\.\d{1,9}", first_ut) else utc_name(night.frame_utc(s, k)))
         first = first or stem[4:]
-        frames = (z.frame(night, g + j, f) for j in range(n))
-        if packed:
+        lines = rows[k:k + n] if rows and len(rows) >= k + n else \
+            ["%s,%d,ok,%d,0" % (utc_name(night.frame_utc(s, k + j)), g + j, g + j) for j in range(n)]
+        lines = (CSV_HEAD + "\n" + "\n".join(lines) + "\n").encode()
+        frames = (_as_planned(night, g + j, f) if coded else z.frame(night, g + j, f) for j in range(n))
+        if coded:
+            sheets.append(_encode(z, tmp, stem, _watched(z, frames), n, f, float(s.fps or 25.0), lines, coded))
+        elif packed:
             p = os.path.join(tmp, stem + ".binz")
             with segz.Writer(p, f.w, f.h, f.fmt, f.fb, codec=packed) as w:
                 for data in frames:
@@ -422,12 +468,12 @@ def _write_session(z, night, a, pieces, f, desc, packed, tmp):
             os.remove(p)
         else:
             z.stream(stem + ".bin", frames)
-        lines = rows[k:k + n] if rows and len(rows) >= k + n else \
-            ["%s,%d,ok,%d,0" % (utc_name(night.frame_utc(s, k + j)), g + j, g + j) for j in range(n)]
-        z.put(stem + ".csv", (CSV_HEAD + "\n" + "\n".join(lines) + "\n").encode())
+        z.put(stem + ".csv", lines)
         g += n
     if first:
         z.put("session_%s.json" % first, json.dumps(desc, indent=1).encode())
+    if sheets:
+        z.put("videos.json", json.dumps(sheets, indent=1).encode())
 
 
 def write(out, top, meta, body, text, say=None):
@@ -446,9 +492,9 @@ def too_heavy(a, b, size, most, how=""):
         raise TooHeavy("%d frames weigh %s%.1f GB: at most %.1f GB in one extract" % (b - a + 1, how, size / 1e9, most / 1e9))
 
 
-def extract(night, a, b, fmt, meta, about, out, tmpdir=None, max_bytes=None, say=None):
+def extract(night, a, b, fmt, meta, about, out, tmpdir=None, max_bytes=None, say=None, coded=None):
     """Write the ZIP of the frames a..b into the file object out (seekable). fmt: 'bin', 'binz' (zstd when the machine
-    has it) or 'fits'. meta(first, last, pieces, name of the ZIP): the bytes of metadata.json
+    has it), 'mkv' (videos, as coded says: {quality, speed} of encode.py) or 'fits'. meta(first, last, pieces, name of the ZIP): the bytes of metadata.json
     (metadata.py). about: {dataset, session, title, citation, license,
     url, origin, name}: what is known of them (readme()); name: the folder in the ZIP. tmpdir: where the compressed
     pieces are made. say(n): n more frames were read. Returns (name, frames, bytes of frames)."""
@@ -458,13 +504,24 @@ def extract(night, a, b, fmt, meta, about, out, tmpdir=None, max_bytes=None, say
     tmp = tempfile.mkdtemp(prefix="catalog_extract_", dir=tmpdir)
     try:
         body = (lambda z: _write_fits(z, night, a, b, pieces, f, desc, about)) if fmt == "fits" else \
-            (lambda z: _write_session(z, night, a, pieces, f, desc, codec, tmp))
+            (lambda z: _write_session(z, night, a, pieces, f, desc, codec, tmp, coded if fmt == "mkv" else None))
         text = FITS_README if fmt == "fits" else SESSION_README % (
-            ("decoded from a video, see below" if f.codec else "as the camera gave them") + (", raw .bin files" if fmt == "bin" else ", .binz files, compressed without loss (%s)" % codec))
-        write(out, top, meta(a, b, pieces, top + ".zip"), body, readme(about, a, b, text + (video_note(f) if f.codec else "")), say)
+            ("decoded from a video, see below" if f.codec else "as the camera gave them") + (", raw .bin files" if fmt == "bin" else ", .mkv files, see below" if fmt == "mkv" else ", .binz files, compressed without loss (%s)" % codec))
+        write(out, top, meta(a, b, pieces, top + ".zip"), body, readme(about, a, b, text + (video_note(f) if f.codec else "") + (coded_note(f, coded) if fmt == "mkv" else "")), say)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return top + ".zip", b - a + 1, size
+
+
+def coded_note(f, coded):
+    """What the README says of frames given in videos."""
+    q, has = encode.QUALITIES[coded["quality"]], encode.BITS[f.fmt]
+    return """
+These frames are IN VIDEOS, in gray: %s. Each value of a video is the %d high bits of the pixel%s. %s
+Each video was compared with its frames, one by one (videos.json). MeteorLink reads this folder as any other;
+ffmpeg gives the values with: ffmpeg -i seg_....mkv -f rawvideo -pix_fmt %s frames.gray
+""" % (encode.title(coded["quality"]), q.bits, ": multiply it by %d to come back to %d bits" % (1 << (has - q.bits), has) if has > q.bits else "",
+       "They come back exactly." if q.lossless else "They come back a few levels away at most.", encode.PIX_FMTS[q.bits])
 
 
 def video_note(f):

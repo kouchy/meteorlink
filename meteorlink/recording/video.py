@@ -63,6 +63,17 @@ def available():
     return {"libx264": "H.264", "mpeg4": "MPEG-4"}.get(e)
 
 
+def hevc(path=None):
+    """Whether this ffmpeg makes H.265 (libx265) too: smaller, longer to make, and not read everywhere."""
+    path = path or ffmpeg()
+    if path and ("hevc", path) not in _ENC:
+        try:
+            _ENC["hevc", path] = " libx265 " in subprocess.run([path, "-hide_banner", "-encoders"], capture_output=True, text=True, timeout=20, check=True).stdout
+        except (OSError, subprocess.SubprocessError):
+            return False   # (asked again the next time)
+    return bool(path) and _ENC["hevc", path]
+
+
 def settings(q):
     """The display settings of a request (the query of /api/replay/frame.png), checked: gain 0..4, levels 0..255,
     auto, curve, reduction 1..8, crop x y w h (all four, or none), speed 0.05..1."""
@@ -108,6 +119,9 @@ def plan(night, a, b, s, most=MAX_FRAMES):
     return a, b, vw, vh, (x, y, w, h)
 
 
+# H.265: 3 times smaller than the H.264 of a video to keep, twice as long; the faintest meteors lose up to a quarter of their light (three
+# meteors of a real night: as faithful, it would be as large). hvc1: the players of Apple ask for it
+HEVC = ["-c:v", "libx265", "-preset", "superfast", "-crf", "20", "-x265-params", "log-level=none:early-skip=0:rskip=0", "-tag:v", "hvc1"]
 LIGHT_CRF = 24   # a clip to look at: 3 times smaller than a video to keep, and the faint stars still seen (measured on a real night)
 
 
@@ -116,17 +130,21 @@ def fps_of(night):
     return (night.segs[0].fps if getattr(night, "segs", None) else None) or 25.0
 
 
-def make(night, a, b, s, out, about=None, say=None, objs=None, show_time=False, light=False, most=MAX_FRAMES):
+def make(night, a, b, s, out, about=None, say=None, objs=None, show_time=False, light=False, most=MAX_FRAMES, h265=False):
     """Write the MP4 of frames a..b (settings s, from settings()) to the file out. about: {title, comment, ...}
     written in its metadata. objs: the objects drawn over the frames (overlay.objects), show_time: the UTC time of
     each frame written in a corner (both need numpy; the frames then go to ffmpeg in colour). light: for a clip
-    (clips.py), smaller, without the grain of the sky. say(done, total): how
+    (clips.py), smaller, without the grain of the sky. h265: in H.265, not H.264 (hevc()). say(done, total): how
     far it went. Returns what it is: frames, size, fps, levels, codec, seconds."""
     drawn = bool(objs) or show_time
     path = ffmpeg()
     enc = encoder(path) if path else None
     if not enc:
         raise VideoError("no video on this server: ffmpeg is not installed")
+    if h265:
+        if not hevc(path):
+            raise VideoError("no H.265 on this machine: its ffmpeg has no libx265")
+        enc = "libx265"
     a, b, vw, vh, (x, y, w, h) = plan(night, a, b, s, most)
     f = s["scale"]
     data, meta = night.frame((a + b) // 2)   # the levels of the middle frame, for every frame
@@ -139,7 +157,7 @@ def make(night, a, b, s, out, about=None, say=None, objs=None, show_time=False, 
         from meteorlink.recording import overlay
     cmd = [path, "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24" if drawn else "gray", "-s", "%dx%d" % (vw, vh),
            "-r", "%g" % fps, "-i", "pipe:0", "-an"]
-    cmd += (["-c:v", "libx264", "-preset", "veryfast", "-crf", "%d" % (LIGHT_CRF if light else 20)] + ([] if light else ["-tune", "grain"]) if enc == "libx264"
+    cmd += HEVC if h265 else (["-c:v", "libx264", "-preset", "veryfast", "-crf", "%d" % (LIGHT_CRF if light else 20)] + ([] if light else ["-tune", "grain"]) if enc == "libx264"
             else ["-c:v", "mpeg4", "-q:v", "5" if light else "2"])
     cmd += ["-threads", "2", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]   # two cores: the night comes first
     for k, v in (about or {}).items():
@@ -154,7 +172,7 @@ def make(night, a, b, s, out, about=None, say=None, objs=None, show_time=False, 
     except BaseException:
         errf.close()
         raise
-    timer = threading.Timer(TIMEOUT_S if most is not None else max(TIMEOUT_S, FRAME_MOST_S * (b - a + 1)), proc.kill)
+    timer = threading.Timer(TIMEOUT_S if most is not None and not h265 else max(TIMEOUT_S, FRAME_MOST_S * (b - a + 1)), proc.kill)
     timer.daemon = True
     timer.start()
     W = meta["w"]

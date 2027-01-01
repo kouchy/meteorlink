@@ -135,9 +135,8 @@
 
 #r_pvBox { position: relative; }
 #gt_bar .gt-head, #ol_bar .ol-head { flex: none; }   /* never squeezed by the list under it */
-/* Show, Columns, Stats: on the line of the title, at the right, before the buttons that move the panel (as the label panel);
-   a panel too narrow for them: those that go to the next line stay at the right */
-#ol_bar .ol-head { justify-content: flex-end; }
+/* Show, Columns, Stats stay together: on the line of the title, at the right, or all on the next one, at the left, when it is too short */
+#ol_bar .ol-tools { display: flex; flex: 0 0 auto; gap: var(--sp-2); }
 #ol_bar .ol-head > b { flex: 1 1 auto; }
 
 /* ---- ground truth panel: figures, then one card for the selected object ------------------------------------------- */
@@ -462,6 +461,7 @@ button.btn.primary.kflash { background: var(--accent); border-color: var(--accen
 #dl_bar .dl-what { display: flex; flex-wrap: wrap; gap: 0 var(--sp-3); margin: var(--sp-1) 0 0; font-size: var(--fs-sm); color: var(--text); } #dl_bar .dl-what .mono { color: var(--text-muted); }
 #dl_bar .dl-what b { color: var(--text-strong); font-variant-numeric: tabular-nums; }
 #dl_bar .dl-tabs { display: flex; } #dl_bar .dl-tabs button { flex: 1 1 0; justify-content: center; padding: 0 var(--sp-1); }
+#dl_bar #dl_codecBits { width: 5rem; } #dl_bar #dl_codecLoss { flex: 0 1 11rem; min-width: 0; }
 #dl_bar .dl-foot, #dl_jobs { grid-column: 1 / -1; }
 @container dlbar (max-width: 30rem) { #dl_bar .dl-foot .btn { flex: 1 1 100%; justify-content: center; } }
 @container dlbar (min-width: 46rem) {

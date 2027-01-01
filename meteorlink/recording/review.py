@@ -11,6 +11,7 @@ import threading
 import time
 
 from meteorlink.recording import clips
+from meteorlink.recording import encode
 from meteorlink.recording import extract
 from meteorlink.recording import groundtruth
 from meteorlink.recording import host
@@ -547,7 +548,12 @@ def replay_video(q, out=None, say=None, most=video.MAX_FRAMES):
     idx = n.look(max_age=5)
     if not all(idx.holds(x) for x in _gens(q)):   # (the page chose frames a..b on a timeline of before)
         raise video.VideoError(GT_MOVED.replace("nothing was saved", "no video was made"))
-    s = video.settings(q)
+    s, h265 = video.settings(q), (q.get("codec") or ["h264"])[0]
+    if h265 not in ("h264", "h265"):
+        raise video.VideoError("codec: h264 or h265")
+    h265 = h265 == "h265"
+    if h265 and not video.hevc():
+        raise video.VideoError("no H.265 on this machine: its ffmpeg has no libx265")
     ov = overlay.parse((q.get("ov") or [""])[0])
     if ov and not overlay.available():
         raise video.VideoError("no overlay on this machine: numpy is not installed")
@@ -561,7 +567,7 @@ def replay_video(q, out=None, say=None, most=video.MAX_FRAMES):
             raise video.VideoError("nothing was recorded for %s between frames %d and %d: make a video of one side"
                                    % (_span(sec), g, g + 1))
     if out is None:
-        return {"first": a0, "last": b0, "frames": b0 - a0 + 1, "width": vw, "height": vh, "codec": codec, "max_frames": most}
+        return {"first": a0, "last": b0, "frames": b0 - a0 + 1, "width": vw, "height": vh, "codec": "H.265" if h265 else codec, "max_frames": most}
     u0 = n.frame(a0)[1].get("utc")
     name = layout.label(folder)
     about = {"title": "Night %s: frames %d to %d" % (name, a0 + 1, b0 + 1),
@@ -572,7 +578,7 @@ def replay_video(q, out=None, say=None, most=video.MAX_FRAMES):
         labels = GtContext({"folder": folder}).markers() if "gt" in ov else []
         tracks = replay_info({"folder": [folder], "all": ["1"]})["detected"] if "fmdt" in ov else []
         objs = overlay.objects(labels, tracks, ov)
-    info = video.make(n, a0, b0, s, out, about, say, most=most, objs=objs, show_time="time" in ov)
+    info = video.make(n, a0, b0, s, out, about, say, most=most, objs=objs, show_time="time" in ov, h265=h265)
     if n.idx.epoch != idx.epoch:   # the frames changed their numbers while it was made: it may hold other frames
         raise video.VideoError(GT_MOVED.replace("nothing was saved", "no video was made"))
     info["name"] = video_name(folder, a0, b0)
@@ -684,6 +690,21 @@ def video_name(folder, a, b):
 EXTRACT_MAX_BYTES = 2 * 10 ** 9   # frames of one extract (of a 1920 x 1200 camera at 25 frames/s: 23 s on 12 bits packed, 35 s on 8)
 
 
+def _coded(q):
+    """What the query asks of the videos of an extract: {quality, speed} of encode.py. DownloadError: not offered, or not here."""
+    quality = (q.get("quality") or [""])[0]
+    if quality not in encode.QUALITIES:
+        raise extract.DownloadError("quality: %s" % ", ".join(encode.QUALITIES))
+    offered = encode.speeds(quality)
+    speed = (q.get("speed") or [""])[0] or ("superfast" if "superfast" in offered else offered[0])
+    if speed not in offered:
+        raise extract.DownloadError("speed: %s" % ", ".join(offered))
+    why = encode.available() or encode.lacks(quality)
+    if why:
+        raise extract.DownloadError(why)
+    return {"quality": quality, "speed": speed}
+
+
 def replay_extract(q, out=None, tmpdir=None, say=None, most=EXTRACT_MAX_BYTES):
     """The frames a..b of a recorded night in a ZIP (extract.py). out None: what it would be ({first, last, frames, bytes,
     packed: about, once compressed, kept}), without making it. most: its bytes at most, None for no limit. extract.DownloadError: what cannot be made, said."""
@@ -692,8 +713,9 @@ def replay_extract(q, out=None, tmpdir=None, say=None, most=EXTRACT_MAX_BYTES):
         a, b = int(q.get("a", [""])[0]), int(q.get("b", [""])[0])
     except ValueError:
         raise extract.DownloadError("bad parameter")
-    if fmt not in ("bin", "binz", "fits"):
+    if fmt not in ("bin", "binz", "fits", "mkv"):
         raise extract.DownloadError("bad parameter")
+    coded = _coded(q) if fmt == "mkv" else None
     folder = q.get("folder", [""])[0]
     n = get_night(folder)
     if type(n) is not replay.Night:
@@ -703,10 +725,15 @@ def replay_extract(q, out=None, tmpdir=None, say=None, most=EXTRACT_MAX_BYTES):
     if not all(idx.holds(x) for x in _gens(q)):   # (the page chose frames a..b on a timeline of before)
         raise extract.DownloadError(moved)
     a, b, pieces, size, _, f = extract.prepare(n, a, b, fmt, most)
+    why = coded and encode.refusal(f.fmt, coded["quality"])
+    if why:
+        raise extract.DownloadError("not on %d bits: %s" % (encode.QUALITIES[coded["quality"]].bits, why))
     if out is None:
         r = {"first": a, "last": b, "frames": b - a + 1, "bytes": size, "max_bytes": most, "kept": extract.kept_as(f) if f.codec else None}
         if fmt == "binz" and segz.codec_available("zstd")[0]:
             r["packed"] = extract.packed_size(pieces)
+        if coded:
+            r.update(coded, width=f.w, height=f.h, piece=max(k for _, _, k in pieces) * f.fb)
         return r
     label = layout.label(folder)
     name = "night_%s_%d-%d" % (re.sub(r"[^\w.-]", "_", label, flags=re.ASCII), a + 1, b + 1)   # (the numbers the page shows)
@@ -717,8 +744,8 @@ def replay_extract(q, out=None, tmpdir=None, say=None, most=EXTRACT_MAX_BYTES):
 
     def one(k):
         done[0] += k
-        say(done[0], b - a + 1)
-    got = extract.extract(n, a, b, fmt, meta, about, out, tmpdir=tmpdir, max_bytes=most, say=say and one)
+        say(int(done[0] + 1e-6), b - a + 1)
+    got = extract.extract(n, a, b, fmt, meta, about, out, tmpdir=tmpdir, max_bytes=most, say=say and one, coded=coded)
     if n.idx.epoch != idx.epoch:   # the frames changed their numbers while it was made: it may hold other frames
         raise extract.DownloadError(moved)
     return {"name": got[0], "frames": got[1], "bytes": got[2]}

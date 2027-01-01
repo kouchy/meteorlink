@@ -588,6 +588,44 @@ def test_extract(base):
         check("%s, fits: the values of a frame, its rows from the bottom" % what, [v for r in rows for v in r] == flat(s.pixels(a + 4)) and info["name"].endswith("_%d-%d.zip" % (a + 1, b + 1)), info)
         check("... its times, and how it was kept", open(os.path.join(top, "frames.csv")).read().count("\n") == 31 and (b"KEPTAS" in raw[:2880]) == bool(f))
 
+    # the same frames encoded in the ZIP, as the codec of a night does it
+    for q in [q for q in ("lossless", "h264_10_high", "h265_10_lossless", "ffv1_12") if not encode.lacks(q)]:
+        f, out, told = encode.QUALITIES[q], io.BytesIO(), []
+        said = ask(20, 49, "mkv", quality=[q])
+        check("in videos, %s: what it would be" % encode.title(q), (said["quality"], said["frames"], said["piece"], said["width"]) == (q, 30, 30 * FB, W), said)
+        review.replay_extract({"folder": [cam.folder], "a": ["20"], "b": ["49"], "fmt": ["mkv"], "quality": [q]}, out, base, lambda d, t: told.append((d, t)))
+        top = unzipped(out.getvalue(), tempfile.mkdtemp(dir=base))
+        s, files = segments.Reader.open(top), sorted(x.split(".")[-1] for x in os.listdir(top))
+        check("... a night of its own, in a video", s.frames == 30 and s.pixel_format == "Mono%d" % f.bits and files.count("mkv") == 1 and not {"bin", "binz", "part"} & set(files)
+              and all(abs(s.time_of(k) - n.frame_utc(*n.locate(20 + k)[1:])) < 1e-6 for k in (0, 17, 29)), (s.frames, s.pixel_format, files))
+        worst = max(abs(x - (v >> (12 - f.bits))) for x, v in zip(flat(s.pixels(9)), values(29)))
+        check("... the high bits of the camera", worst == 0 if f.lossless else worst <= encode.limits(q)[0], worst)
+        note, sheets = open(os.path.join(top, "README.txt")).read(), json.load(open(os.path.join(top, "videos.json")))
+        check("... what it is, compared, nothing of the machine", encode.title(q) in note and sheets[0]["check"]["level"] == "compare" and base not in note + json.dumps(sheets), sheets)
+        check("... how far it is, to its last frame, never back", told[-1] == (30, 30) and told == sorted(told), told[-3:])
+        check("... nothing is left beside", not glob.glob(os.path.join(base, "catalog_extract_*")))
+
+    def refused(**q):
+        try:
+            ask(q.pop("a", 20), q.pop("b", 49), "mkv", **q)
+        except review.extract.DownloadError as e:
+            return str(e)
+    check("refused, with why: no such quality, no such speed, more bits than these frames have", "quality" in refused() and "speed" in refused(quality=["lossless"], speed=["warp"])
+          and "not on 10 bits" in refused(a=80, b=109, quality=["h264_10_lossless"]), refused(a=80, b=109, quality=["h264_10_lossless"]))
+
+    class Enough(Exception):
+        pass
+
+    def enough(d, t):
+        if d >= 10:
+            raise Enough()
+    try:
+        review.replay_extract({"folder": [cam.folder], "a": ["20"], "b": ["49"], "fmt": ["mkv"], "quality": ["lossless"]}, io.BytesIO(), base, enough)
+        ended = False
+    except Enough:
+        ended = True
+    check("stopped while it encodes: nothing is left", ended and not glob.glob(os.path.join(base, "catalog_extract_*")))
+
     told = []
     review.replay_extract({"folder": [cam.folder], "a": ["72"], "b": ["80"], "fmt": ["fits"]}, io.BytesIO(), None, lambda d, t: told.append((d, t)))
     check("how far an extract is: frame by frame", told == [(k, 9) for k in range(1, 10)], told)

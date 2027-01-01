@@ -74,9 +74,19 @@ def extract_room(size):
 
 
 def zip_need(i, fmt):
-    """The room a ZIP of frames (what replay_extract says of it) takes while it is made: itself, and a segment being compressed beside it."""
+    """The room a ZIP of frames (what replay_extract says of it) takes while it is made: itself, and a segment being compressed or encoded beside it."""
+    if fmt == "mkv":
+        return int(1.3 * i["packed"] + 1.1 * i["piece"])
     size = 1.1 * i["packed"] if i.get("packed") else i["bytes"]
     return int(1.02 * size + (1.2 * min(size, 6e9) if fmt == "binz" else 0))
+
+
+def coded_about(q, i):
+    """Of frames asked in videos (what replay_extract says of them): about how large, how long to make."""
+    if i.get("quality"):
+        size, seconds = making.estimate(q.get("folder", [""])[0], i["frames"], i["width"], i["height"], (i["quality"], i["speed"]))
+        i.update(packed=size, seconds=round(seconds, 1))
+    return i
 
 
 def sweep_extracts():
@@ -485,16 +495,18 @@ class Handler(BaseHTTPRequestHandler):
             if kind == "video":
                 most, night = self.most_frames(), q.get("folder", [""])[0]
                 i = replay_video(q, most=most)
-                size, _ = making.estimate(night, i["frames"], i["width"], i["height"])
+                how = q.get("codec", ["h264"])[0]
+                size, _ = making.estimate(night, i["frames"], i["width"], i["height"], how)
                 if making.room() < size:
                     return self.send_json(507, {"error": NO_ROOM % (size / 1e9, max(0, making.room()) / 1e9)})
                 return self.send_json(200, {"id": making.start(
                     "video", i["frames"], LONG_LOCK if i["frames"] > video.MAX_FRAMES else VIDEO_LOCK,
                     lambda path, _d, say: replay_video(q, path, say, most), "video/mp4",
-                    lambda s, n: making.learn(night, i["frames"], i["width"], i["height"], n, s), size, operator)})
+                    lambda s, n: making.learn(night, i["frames"], i["width"], i["height"], n, s, how), size, operator)})
             if kind == "zip":
                 most = None if operator else EXTRACT_MAX_BYTES
-                i = replay_extract(q, most=most)
+                i = coded_about(q, replay_extract(q, most=most))
+                done = (lambda s, n: making.learn(q["folder"][0], i["frames"], i["width"], i["height"], n, s, (i["quality"], i["speed"]))) if i.get("quality") else None
                 need = zip_need(i, q.get("fmt", [""])[0])
                 if making.room() < need:
                     return self.send_json(507, {"error": NO_ROOM % (need / 1e9, max(0, making.room()) / 1e9)})
@@ -502,7 +514,7 @@ class Handler(BaseHTTPRequestHandler):
                 def make(path, folder, say):
                     with open(path, "wb") as f:
                         return replay_extract(q, f, folder, say, most)
-                return self.send_json(200, {"id": making.start("zip", i["frames"], EXTRACT_LOCK, make, "application/zip", None, need, operator)})
+                return self.send_json(200, {"id": making.start("zip", i["frames"], EXTRACT_LOCK, make, "application/zip", done, need, operator)})
         except making.Refused as e:
             return self.send_json(e.code, {"error": str(e)})
         except (ValueError, OSError) as e:   # VideoError and DownloadError are ValueErrors
@@ -535,7 +547,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if q.get("check") == ["1"]:
                 i = replay_video(q, most=self.most_frames())
-                size, s = making.estimate(q.get("folder", [""])[0], i["frames"], i["width"], i["height"])
+                size, s = making.estimate(q.get("folder", [""])[0], i["frames"], i["width"], i["height"], q.get("codec", ["h264"])[0])
                 return self.send_json(200, dict(i, bytes=size, seconds=round(s, 1), room=making.room() >= size))
         except (ValueError, OSError) as e:   # VideoError is a ValueError
             return self.send_json(400 if isinstance(e, video.VideoError) else 404, {"error": str(e)})
@@ -603,7 +615,7 @@ class Handler(BaseHTTPRequestHandler):
         (extract.py); &check=1: what it would be. One made at a time, at the low priority of the videos while a night runs."""
         try:
             if q.get("check") == ["1"]:   # (what would stop it once asked is said now: a download that fails says nothing)
-                r = replay_extract(q, most=None if self.identify()["operator"] else EXTRACT_MAX_BYTES)
+                r = coded_about(q, replay_extract(q, most=None if self.identify()["operator"] else EXTRACT_MAX_BYTES))
                 need = zip_need(r, q.get("fmt", [""])[0])
                 if making.room() < need:
                     return self.send_json(507, {"error": NO_ROOM % (need / 1e9, max(0, making.room()) / 1e9)})
@@ -612,6 +624,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(400 if isinstance(e, extract.DownloadError) else 404, {"error": str(e)})
         if (self.headers.get("Sec-Fetch-Site") or "") == "cross-site":   # a page of another site cannot make the machine work
             return self.send_json(403, {"error": "from another site"})
+        if q.get("fmt") == ["mkv"]:   # (longer than a browser waits)
+            return self.send_json(400, {"error": "videos of the frames: ask them with /api/replay/make"})
         if not EXTRACT_LOCK.acquire(blocking=False):
             return self.send_json(503, {"error": "another extract is being made: try again in a moment"})
         folder = None

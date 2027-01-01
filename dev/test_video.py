@@ -101,6 +101,10 @@ def test_make():
         check("an MP4 of the 50 frames, even sizes, at the speed of the night", int(st["nb_read_frames"]) == 50 and (st["width"], st["height"]) == (100, 74)
               and st["r_frame_rate"] == "25/1" and r["frames"] == 50 and r["bytes"] == os.path.getsize(out), (p, r))
         check("H.264 when ffmpeg has it", st["codec_name"] == ("h264" if r["codec"] == "libx264" else "mpeg4"), st)
+        if video.hevc():
+            h = video.make(FakeNight(), 10, 59, video.settings({}), os.path.join(tmp, "h.mp4"), h265=True)
+            sh = probe(os.path.join(tmp, "h.mp4"))["streams"][0]
+            check("... or H.265, asked", sh["codec_name"] == "hevc" and h["codec"] == "libx265" and int(sh["nb_read_frames"]) == 50, sh)
         check("what it is, in its metadata (one line each)", p["format"]["tags"].get("title") == "Test, frames 11 to 60"
               and p["format"]["tags"].get("comment") == "first frame UTC next line", p.get("format"))
         check("the levels are those of the middle frame, for every frame", n.read[1] == 34 and r["black"] < r["white"], (n.read[:2], r))
