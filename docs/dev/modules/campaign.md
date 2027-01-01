@@ -289,12 +289,16 @@ makes the warnings, `log_lines()` the text of its journal for Logs (`which=encod
 the disk, which the hours left are counted with: the videos of what is encoded, the files of the driver for what is not. A segment is late
 when it waits more than 10 minutes and more than twice its own length.
 
-### ageing: a look at the nights that asked for it
+### ageing: the old events of the nights that asked for it
 
 `ageing.py` reads what a start asks (`asked`: `age_days`, `age_free_gb`, `age_codec`, `age_speed`; no field of Start sends them yet), and puts the
-rule in the plan, which the night runner writes in the record of the launch. `loop()`, a thread of `campaign.py serve`, asks
-[`recording/ageing.py`](recording.md#ageing-what-becomes-of-the-events-later) every ten minutes, when no camera records, what would be done,
-and `GET /api/ageing` gives the answer. Nothing is done of it.
+rule in the plan, which the night runner writes in the record of the launch.
+
+`loop()`, a thread of `campaign.py serve`, asks [`recording/ageing.py`](recording.md#ageing-what-becomes-of-the-events-later) every ten minutes, when no
+camera records, what is to be done. `work()` then starts `tools/ageing.py --do`, a program of its own at the lowest priority (`nice` 19, `ionice` idle),
+and reads what it says. It is stopped as soon as a camera records or the ageing is paused, killed 10 s later if it has not ended, and ends with
+Campaign. The pause and the totals are in `STATE_DIR/ageing.json`; a file that cannot be read means paused. `GET /api/ageing` says what is to be
+done and what is going on, `POST /api/ageing` pauses it.
 
 ### drivers, presets, fmdt, camera, live, logs
 

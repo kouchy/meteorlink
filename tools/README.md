@@ -4,8 +4,8 @@ Small programs for the files MeteorLink writes, run by hand from a copy of the r
 into the package `meteorlink` (the code and its tests live there), so it runs from anywhere:
 `python3 tools/segz.py ...` from the repository, or `python3 /path/to/meteorlink/tools/segz.py ...`.
 
-None of them deletes or overwrites a file of a night: they write new files next to the old ones, or a journal that
-undoes what they did. They take the folder of a camera (`2026-12-13/East`) or a whole night (every camera of it).
+None of them deletes or overwrites a file of a night, unless its option says so (`logz.py --remove-logs`, `ageing.py --do`): they write new
+files next to the old ones, or a journal that undoes what they did. They take the folder of a camera (`2026-12-13/East`) or a whole night (every camera of it).
 
 On a machine that runs MeteorLink Campaign, none of them writes in a folder of the nights that is read only (Machine →
 Disks and folders, *write* not ticked): the command says so and changes nothing; reading (`info`, `verify`, `cat`,
@@ -20,7 +20,7 @@ Disks and folders, *write* not ticked): the command says so and changes nothing;
 | `segz.py` | compressed raw segments (`.binz`): compress, decompress, verify, recover a file cut by a crash, measure | `meteorlink/recording/segz.py` | [Raw segments](https://kouchy.github.io/meteorlink/segment-format/) |
 | `logz.py` | FMDT per-frame logs in one file (`.logz`): pack a run or a whole night, unpack, verify, print one frame | `meteorlink/recording/logz.py` | [FMDT logs](https://kouchy.github.io/meteorlink/fmdt-log-format/) |
 | `night.py` | the folder of a night: `migrate` moves a night of layout 1 or 2 into layout 3, and back with `--undo` | `meteorlink/recording/layout.py` | [The folder of a night](https://kouchy.github.io/meteorlink/users/night-layout/) |
-| `ageing.py` | which events of the nights that asked for it would be encoded now, and why: printed, nothing is done | `meteorlink/recording/ageing.py` | |
+| `ageing.py` | which events of the nights that asked for it are to be encoded now, and why: printed, nothing is done without `--do` | `meteorlink/recording/ageing.py` | |
 
 Every tool prints its commands with `--help`. The ones used most:
 

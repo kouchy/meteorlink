@@ -547,7 +547,7 @@ class Encoder:
         except encode.Stopped:
             raise NotNow("stopped")
         except (events.EventError, encode.EncodeError, OSError) as e:
-            if host.refusal(folder):
+            if host.refusal(folder) or self.stop():   # (a stop may reach ffmpeg first: it did not fail)
                 raise NotNow(str(e))
             bad = self.failed.setdefault(name, [0, 0.0, ""])
             bad[:] = [bad[0] + 1, time.monotonic(), str(e)[:300]]

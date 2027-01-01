@@ -1,26 +1,37 @@
-"""Ageing, in Campaign: what the start of a night may ask, and the look taken now and then at the nights that asked it.
+"""Ageing, in Campaign: what the start of a night may ask, and the turn taken now and then at the nights that asked it.
 
 What a start sends (not in the form yet): age_days and/or age_free_gb, with age_codec and age_speed (as codec and codec_speed). Only
 with the meteors only, and not with a codec: the events are then videos from the start. The plan holds the rule of
 recording/ageing.py under "ageing", which the night runner writes in the record of each launch.
 
-WITNESS: nothing is encoded. Every EVERY_S, when no camera records, loop() looks at the nights and keeps what would be done
-(GET /api/ageing).
+Every EVERY_S, when no camera records, turn() looks at the nights (recording/ageing.survey) and, when something is to be done, starts a
+program of its own for it, tools/ageing.py --do, at the lowest priority. It is stopped as soon as a camera records, or when the ageing
+is paused (change(), kept in STATE_DIR/ageing.json), and ends with Campaign: what it was at is left as it was, and the next turn goes
+on. state() says it all (GET /api/ageing).
 """
 
+import json
 import os
 import shutil
+import subprocess
+import sys
 import threading
 import time
 
+from meteorlink.core import STATE_DIR, read_json, write_json
 from meteorlink.recording import ageing, encode, encoder
 
 from meteorlink.campaign import codec, disks, keepmode, nightctl
 
 EVERY_S = 600.0
 QUALITY = "h264_10_high"
-_STATE = {"witness": True, "waiting": "not looked at yet"}   # what state() gives
-_LOCK = threading.Lock()
+STOP_S = 10.0          # the program is asked to stop, then killed (what it was at is left whole either way)
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+PROGRAM = os.path.join(ROOT, "tools", "ageing.py")
+THREADS = max(1, (os.cpu_count() or 2) // 2)   # (the other half stays cool, and free for the page)
+_STATE = {"waiting": "not looked at yet"}   # what state() gives, with the file
+_LOCK, _FILE = threading.Lock(), threading.Lock()
+_HOLD, _LAST = threading.Event(), {}   # paused from the page since Campaign started; the totals last read
 
 
 def asked(p, keep=None, codec_asked=None, min_free_gb=None, fmt=None, out=None):
@@ -78,15 +89,60 @@ def codec_min_free(v):
         return 20.0
 
 
+def _file():
+    return os.path.join(STATE_DIR, "ageing.json")
+
+
+def _kept():
+    """{"paused", "done", "raw_bytes", "bytes"}: the choice made, and what was done since ever on this machine. A file that is there and
+    cannot be read: paused (nobody knows what was chosen)."""
+    j = read_json(_file())
+    if not isinstance(j, dict):
+        there = os.path.lexists(_file())
+        return dict(_LAST if there and _LAST else {"done": 0, "raw_bytes": 0, "bytes": 0}, paused=there or _HOLD.is_set())
+    n = lambda k: j[k] if isinstance(j.get(k), int) and not isinstance(j.get(k), bool) else 0
+    _LAST.update(done=n("done"), raw_bytes=n("raw_bytes"), bytes=n("bytes"))
+    return {"paused": j.get("paused") is not False or _HOLD.is_set(), "done": n("done"), "raw_bytes": n("raw_bytes"), "bytes": n("bytes")}
+
+
 def state():
+    k = _kept()
     with _LOCK:
-        return dict(_STATE)
+        return dict(_STATE, paused=k.pop("paused"), total=k)
+
+
+def change(p):
+    """POST /api/ageing {"paused": true or false}: nothing is encoded while it is paused, and what is going on stops."""
+    if not isinstance(p.get("paused"), bool):
+        return 400, {"error": "paused: true or false"}
+    _HOLD.set() if p["paused"] else _HOLD.clear()   # (at once, and even when the file cannot be written)
+    with _FILE:
+        try:
+            write_json(_file(), dict(_kept(), paused=p["paused"]))
+        except OSError as e:
+            return 500, {"error": ("paused now, but this cannot be kept for the next start of Campaign: %s" if p["paused"] else "still paused: this cannot be written: %s") % e}
+    return 200, state()
+
+
+def _count(x):
+    with _FILE:
+        k, j = _kept(), read_json(_file())
+        if not isinstance(j, dict) and os.path.lexists(_file()):
+            return   # (a file that cannot be read is left as it is)
+        # (the choice that is written is the one of the file, or the pause that could not be: never "go on" when it is not known)
+        paused = _HOLD.is_set() or (isinstance(j, dict) and j.get("paused") is not False)
+        write_json(_file(), dict(k, paused=paused, done=k["done"] + 1, raw_bytes=k["raw_bytes"] + x["raw_bytes"], bytes=k["bytes"] + x["bytes"]))
 
 
 def _set(**k):
     with _LOCK:
         _STATE.clear()
-        _STATE.update(k, witness=True)
+        _STATE.update(k)
+
+
+def _put(**k):
+    with _LOCK:
+        _STATE.update(k)
 
 
 def _synced():
@@ -95,19 +151,90 @@ def _synced():
     return c["good"] if "good" in c else True if c.get("ok") else False if c.get("installed") else c.get("system_sync")
 
 
-def turn(clock, synced=_synced, running=None):
-    """One look, unless a camera records (the last answer then stays, with why no newer one comes)."""
-    running = running or nightctl.running
+def command(clock_good):
+    low = (["nice", "-n", "19"] if shutil.which("nice") else []) + (["ionice", "-c", "3"] if shutil.which("ionice") else [])
+    return low + [sys.executable, "-B", PROGRAM, "--do", "--json", "--threads", str(THREADS), "--with-parent", str(os.getpid())] + (["--clock-good"] if clock_good else [])
+
+
+def work(cmd, held):
+    """Runs the program until it ends, or until held() says why it must not go on. Its lines go to state(), under "work"."""
+    env = dict(os.environ, METEORLINK_CAMPAIGN_CONFIG=os.path.abspath(disks.config_path()))
+    if disks.CFG.get("base"):
+        env["METEORLINK_CAMPAIGN_BASE"] = disks.CFG["base"]
+    w = {"since": time.time(), "busy": None, "folder": None, "done": 0, "failed": 0, "raw_bytes": 0, "bytes": 0, "last_failure": None, "ended": None}
+    _put(work=dict(w))
+    p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=ROOT, env=env)
+    said = []
+
+    def lines():
+        for line in p.stdout:
+            try:
+                x = json.loads(line)
+                if "busy" in x:
+                    w.update(busy=x["busy"], folder=x["folder"])
+                elif "done" in x:
+                    w.update(busy=None, folder=None, done=w["done"] + 1, raw_bytes=w["raw_bytes"] + x["raw_bytes"], bytes=w["bytes"] + x["bytes"])
+                    _count(x)
+                elif "failed" in x:
+                    w.update(busy=None, folder=None, failed=w["failed"] + 1, last_failure={"event": x["failed"], "folder": x["folder"], "why": x["why"]})
+                elif "ended" in x:
+                    w.update(ended=x["ended"])
+            except (ValueError, KeyError, TypeError, OSError):
+                continue
+            _put(work=dict(w))
+
+    def errors():
+        for line in p.stderr:
+            said.append(line.decode("utf-8", "replace").strip()[:300])
+            del said[:-5]
+    T = [threading.Thread(target=f, daemon=True) for f in (lines, errors)]
+    why, asked_at = None, None
+    try:
+        for t in T:
+            t.start()
+        while p.poll() is None:
+            if why is None:
+                why = held()
+                if why:
+                    p.terminate()
+                    asked_at = time.monotonic()
+            elif time.monotonic() - asked_at > STOP_S:
+                p.kill()
+            try:
+                p.wait(1.0)
+            except subprocess.TimeoutExpired:
+                pass
+    finally:
+        if p.poll() is None:   # (never left alone, whatever went wrong here)
+            p.kill()
+            p.wait()
+    for t in T:
+        t.join(5)
+    if why or (p.returncode not in (0, 1) and not w["ended"]):
+        w["ended"] = why or "the program ended with %d: %s" % (p.returncode, said[-1] if said else "")
+    w.update(busy=None, folder=None, until=time.time())
+    _put(work=dict(w))
+
+
+def records():
+    """Whether a camera records: a night runner goes on, or a driver does without its runner."""
+    return nightctl.running() or bool(disks.running_outs())
+
+
+def turn(clock, synced=_synced, running=None, cmd=command):
+    """One look and what it asks for, unless a camera records (the last answer then stays, with why no newer one comes)."""
+    running = running or records
     if running():
-        _set(**dict(state(), waiting="a camera records"))
-        return
-    _set(**dict(state(), looking=time.time()))   # (a disk that does not answer: how long it has been waited for)
+        return _put(waiting="a camera records", looking=None)
+    _put(looking=time.time())   # (a disk that does not answer: how long it has been waited for)
     why = clock.good(synced())
     s = ageing.survey(ageing.recordings(disks.night_bases()), ageing.boot_id(), clock=why, stop=running)
     if s is None:
-        _set(**dict(state(), waiting="a camera records", looking=None))
-    else:
-        _set(**dict(ageing.summary(s), waiting=None, looking=None))
+        return _put(waiting="a camera records", looking=None)
+    _set(**dict(ageing.summary(s), waiting=None, looking=None, work=state().get("work")))
+    held = lambda: "a camera records" if running() else "paused" if _kept()["paused"] else None
+    if s["todo"] and not held():
+        work(cmd(why is None and clock.good(synced()) is None), held)   # (asked again: the look may have been long)
 
 
 def loop(every=EVERY_S, first=60.0):
@@ -117,5 +244,5 @@ def loop(every=EVERY_S, first=60.0):
         try:
             turn(clock)
         except Exception as e:   # noqa: BLE001 (never in the way of Campaign)
-            _set(waiting="it failed: %s: %s" % (type(e).__name__, e))
+            _put(waiting="it failed: %s: %s" % (type(e).__name__, e), looking=None)
         time.sleep(every)

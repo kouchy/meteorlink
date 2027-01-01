@@ -91,7 +91,7 @@ def main(argv=None):
     threading.Thread(target=automount_loop, daemon=True).start()   # at boot no desktop session mounts the disks
     codec.sweep()   # (what a measure of the encoder left in RAM when Campaign was stopped under it)
     sweep_extracts()   # (an extract of frames that was being made or sent then)
-    threading.Thread(target=ageing.loop, daemon=True, name="ageing").start()   # what the nights that asked to age would become (nothing is done)
+    threading.Thread(target=ageing.loop, daemon=True, name="ageing").start()   # the old events of the nights that asked for it, encoded between the nights
     threading.Thread(target=diskspeed.watch_loop, daemon=True).start()   # a disk just mounted: its speeds are measured, once
     srv = Server((a.bind, a.port), Handler)
     _, err = config_error()

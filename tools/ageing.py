@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """What the ageing of the nights would do now: which events would be encoded, in which order, and why. Nothing is written
-nor removed. Run with --help for the options.
+nor removed, unless --do is given: Campaign does it by itself between the nights. Run with --help for the options.
 
 The code is in meteorlink/recording/ageing.py.
 """

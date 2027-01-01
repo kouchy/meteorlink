@@ -10,7 +10,7 @@ tools/                    command line tools, thin entry points into the package
   segz.py                 compressed raw segments (.binz)
   logz.py                 FMDT per-frame logs (.logz)
   keeper.py              the keeper of a launch (witness mode removes nothing)
-  ageing.py              what the ageing of the nights would do (prints it, does nothing)
+  ageing.py              what the ageing of the nights has to do (prints it), and the program that does it
   encoder.py             the encoder of a night (the raw file of an event or of a segment replaced by a checked video)
   catchup.py             a second look of FMDT at frames of the segments (removes nothing)
   night.py                the folder of a night: migrate to layout 3
@@ -25,7 +25,7 @@ meteorlink/               the Python package
     encode.py             a file of raw frames encoded in a checked video (docs/video-format.md); removes nothing
     vidseg.py             a segment or an event that is such a video: listed with the others, read frame by frame through ffmpeg
     extract.py            the frames of a passage in a ZIP (bin, binz, FITS), with their times and metadata; those of a video are decoded
-    ageing.py             which events are to be encoded once they are old or the disk short of room (decides only)
+    ageing.py             the events of a night encoded once they are old or the disk short of room
     clips.py              the clip of an object, made when it is opened and kept in the state folder
     metadata.py           what is known of a passage taken away: metadata.json (docs/metadata-format.md)
     fmdtlog.py            the log FMDT writes for each frame, and the options of a run that change what it means
@@ -37,7 +37,7 @@ meteorlink/               the Python package
     fastpix.c  native.py  the slow steps of the decoding, in C (optional)
   campaign/               drives a night: drivers, night runner, FMDT, checks, status
     keepkey.py            the trial key of the keeper: a night recorded in full with a witness keeper
-    ageing.py             what a start asks of the ageing of its events; a look at the nights now and then
+    ageing.py             what a start asks of the ageing of its events; and the turns taken at it between the nights
     codec.py              Codec, as Start asks it: videos in the place of the raw files; the speed of the encoder measured
     keepmode.py           Keep = Meteors only, as Start asks it: its settings, when it is refused
     keepleft.py           the buffer a night of that mode kept when it did not reach its end: the list, its removal

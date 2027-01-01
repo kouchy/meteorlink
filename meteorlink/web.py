@@ -299,7 +299,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json(200, site.state(checks.GPS.get()))
 
     def get_ageing(self, q):
-        """/api/ageing: what the ageing of the nights would do, as last looked at (campaign/ageing.py). Nothing is done of it."""
+        """/api/ageing: what the ageing of the nights has to do, as last looked at, and what it does (campaign/ageing.py)."""
         return self.send_json(200, ageing.state())
 
     def get_schedule(self, q):
@@ -690,7 +690,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/machine/bt/scan": machine.bt_scan, "/api/machine/bt": machine.bt_action,
                   "/api/machine/audio": machine.audio_set, "/api/machine/timesource": timesource.change, "/api/machine/clock": timesource.set_clock, "/api/machine/cpu": cpu.change,
                   "/api/machine/cores": lambda p: cores.change(p, STATE_DIR),
-                  "/api/machine/site": lambda p: site.change(p, checks.GPS.get()), "/api/schedule": schedule.create, "/api/schedule/stop": schedule.stop, "/api/schedule/remove": schedule.remove,
+                  "/api/machine/site": lambda p: site.change(p, checks.GPS.get()), "/api/ageing": ageing.change, "/api/schedule": schedule.create, "/api/schedule/stop": schedule.stop, "/api/schedule/remove": schedule.remove,
                   "/api/machine/net/apply": lambda p: netconf.api_apply(p, self.client_address[0]),
                   "/api/machine/net/confirm": netconf.api_confirm, "/api/machine/net/undo": netconf.api_undo,
                   "/api/machine/net/known": netconf.api_known,

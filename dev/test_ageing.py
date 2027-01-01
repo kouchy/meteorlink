@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""The ageing of the nights, as a witness (recording/ageing.py, campaign/ageing.py): which events would be encoded, which nights are
-never touched, what a wrong clock changes, and that nothing at all is written. Needs no ffmpeg.
+"""The ageing of the nights (recording/ageing.py, campaign/ageing.py): which events are to be encoded, which nights are never touched,
+what a wrong clock changes, and that deciding writes nothing; then the encoding itself, stopped and killed at any moment, and what
+Campaign does of it. The second part needs ffmpeg (else skipped).
 
     python3 dev/test_ageing.py
 """
@@ -9,16 +10,19 @@ import fcntl
 import json
 import os
 import shutil
+import signal
+import subprocess
 import sys
 import tempfile
 import time
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import test_encoder as te  # noqa: E402
 import test_vidseg as tv  # noqa: E402
 from test_vidseg import T0, check  # noqa: E402
 from meteorlink.campaign import ageing as asks, launch, nightctl  # noqa: E402
-from meteorlink.recording import ageing, encoder, events, host, keeper, launches  # noqa: E402
+from meteorlink.recording import ageing, encode, encoder, events, host, keeper, launches  # noqa: E402
 
 RULE = {"quality": "high", "speed": "superfast", "days": 30, "free_gb": None}
 PLACE = lambda folder: {"disk": "ABCD-1234", "path": os.path.realpath(folder)}   # (ageing.place() of a machine that names its disks)
@@ -32,13 +36,15 @@ class Nights(tv.Nights):
         return "marked by the test" if any(path.startswith(c) for c in self.closed) else None
 
 
-def night(base, name, t=T0, count=3, rule=RULE, mode="meteors", closed=True, here=None, **more):
+def night(base, name, t=T0, count=3, rule=RULE, mode="meteors", closed=True, here=None, frames=12, **more):
     """The folder of a camera with `count` raw events and the record of its launch."""
     cam = tv.Cam(os.path.join(base, name))
-    path = cam.seg(t, count * 15, 0)
+    path = cam.seg(t, count * (frames + 3), 0)
     for i in range(count):
-        events.write(cam.p.events, 1, [(path, i * 15, 12)], about={"why": ["meteor"]}, frame_bytes=tv.FB)
-    rec = {"version": 1, "n": 1, "launch": "L1", "mode": mode, "boot_id": "boot-1", "t": keeper.iso(t - 1), "mono": 0.0, "log_size": 0,
+        events.write(cam.p.events, 1, [(path, i * (frames + 3), frames)], about={"why": ["meteor"]}, frame_bytes=tv.FB)
+    if t != T0:   # (what the driver said of its frames, just after its launch)
+        os.rename(os.path.join(cam.p.acquisition, "session_%s.json" % tv.stamp(T0 - 60)), os.path.join(cam.p.acquisition, "session_%s.json" % tv.stamp(t - 60)))
+    rec = {"version": 1, "n": 1, "launch": "L1", "mode": mode, "boot_id": "boot-1", "t": keeper.iso(t - 61), "mono": 0.0, "log_size": 0,
            "index_size": 0, "fmdt": [], "features": []}
     if rule is not None:
         rec["ageing"] = dict(rule, **dict({"clock": True, "place": PLACE(cam.folder)}, **(here or {})))
@@ -156,22 +162,225 @@ def test_turn(base):
     before = tree(root)
     clock = ageing.Clock()
     clock.since = (time.monotonic() - 4000, time.time() - 4000)
+    began = []
     shown = lambda running=lambda: False, clock=clock: (asks.turn(clock, lambda: True, running), asks.state())[1]
+    asks_work, asks.work = asks.work, lambda cmd, held: began.append(cmd)
     with mock.patch.object(asks.disks, "night_bases", lambda: [os.path.join(root, x) for x in ("a", "b", "nowhere")]), mock.patch.object(ageing.time, "time", lambda: NOW):
         clock.since = (time.monotonic() - 4000, NOW - 4000)
         s = shown()
-        check("the look of Campaign: what would be done, and that it is not", s["witness"] is True and s["waiting"] is None and s["raw"] == 6 and s["todo"]["events"] == 3
+        check("the look of Campaign: what is to be done; the program is started for it, and told that the clock is right", len(began) == 1 and began[0][-1] == "--clock-good" and "--do" in began[0] and s["waiting"] is None and s["raw"] == 6 and s["todo"]["events"] == 3
               and {x["folder"] for x in s["first"]} == {a.folder} and s["first"][0]["days"] == 40.0 and json.dumps(s, allow_nan=False), s)
         busy = shown(lambda: True)
         check("no look while a camera records: the last answer stays, and why", busy["waiting"] and busy["todo"] == s["todo"])
+        check("... and no program", len(began) == 1)
         calls = []
         check("... nor once one started meanwhile", shown(lambda: calls.append(1) or len(calls) > 2)["waiting"] == "a camera records")
-        check("a clock that is not steady yet is said, and nothing is old", shown(clock=ageing.Clock())["clock"] and asks.state()["todo"]["events"] == 0)
+        check("a clock that is not steady yet is said, and nothing is old", shown(clock=ageing.Clock())["clock"] and asks.state()["todo"]["events"] == 0 and len(began) == 1)
+        check("paused: kept in a file, nothing is started; then again", asks.change({"paused": True})[1]["paused"] is True and shown()["paused"] is True and len(began) == 1
+              and asks.change({"paused": False})[1]["paused"] is False and shown() and len(began) == 2 and asks.change({"paused": "no"})[0] == 400)
+        with open(asks._file(), "w") as f:
+            f.write("{cut")
+        check("a choice that cannot be read: paused", shown()["paused"] is True and len(began) == 2)
+        os.remove(asks._file())
         out = []
         with mock.patch("builtins.print", lambda *x: out.append(" ".join(map(str, x)))):
             ageing.main([os.path.dirname(a.folder), os.path.dirname(b.folder), "--in-days", "30"])
         check("the program says it too, and as if it were later", "6 would be encoded" in out[-1] and "Nothing was done" in out[-1] and len(out) == 7, out)
+    asks.work = asks_work
     check("nothing was written", tree(root) == before)
+
+
+# ---- the encoding ------------------------------------------------------------------------------------------------------- #
+
+def firsts(cam):
+    return {n: events.read(cam.p.events, n)["first"] for n in events.names(cam.p.events)}
+
+
+def right(cam, first, frames=12):
+    """Every event reads back, and its frames are the ones recorded: the same, or as close as the quality "high" allows."""
+    try:
+        for n, f in first.items():
+            got = te.content(cam, n)
+            if len(got) != frames or max(max(abs(x - y) for x, y in zip(px, tv.high8(f + k))) for k, px in enumerate(got)) > encode.limits("high")[0]:
+                return False
+        return True
+    except (events.EventError, encode.EncodeError) as e:
+        print("        %s" % e)
+        return False
+
+
+def ended(cam, names):
+    return te.files(cam) == sorted(n + e for n in names for e in te.DONE)
+
+
+def test_work(base):
+    root = os.path.join(base, "work")
+    a, b, young, full = night(root, "a"), night(root, "b", t=T0 + 5000), night(root, "young", t=NOW - 86400), night(root, "full", mode="full")
+    F = {c: firsts(c) for c in (a, b)}
+    sheets = {n: [open(os.path.join(a.p.events, n + e), "rb").read() for e in (".csv", ".json")] for n in F[a]}
+    others = tree(young.folder), tree(full.folder)
+    todo = lambda clock=None, **k: ageing.survey([c.folder for c in (a, b, young, full)], "boot-now", NOW, clock)["todo"]
+    told = []
+    w = ageing.Worker("boot-now", tell=told.append)
+    why = w.run(todo())
+    check("the old events of the nights that asked for it are videos, which read back as their frames", why is None and (w.done, w.failed) == (6, 0) and ended(a, F[a]) and ended(b, F[b])
+          and right(a, F[a]) and right(b, F[b]), (why, w.done, te.files(a)))
+    check("... their .csv and their sheets are as they were, and no other night was touched", {n: [open(os.path.join(a.p.events, n + e), "rb").read() for e in (".csv", ".json")] for n in F[a]} == sheets
+          and (tree(young.folder), tree(full.folder)) == others)
+    check("... said one by one, the oldest first, and written in the journal of their night", [x["done"] for x in told if "done" in x] == sorted(F[a]) + sorted(F[b]) and w.raw_bytes > w.bytes > 0
+          and [json.loads(x)["event"] for x in open(os.path.join(a.p.events, encoder.JOURNAL))] == sorted(F[a]), told)
+    check("nothing is left to do", todo() == [])
+
+
+def test_changed(base):
+    """What changed between the decision and the event: it is looked at again."""
+    root = os.path.join(base, "changed")
+    S = lambda cam, clock=None: ageing.survey([cam.folder], "boot-now", NOW, clock)["todo"]
+
+    def same(what, change, undo=lambda: None):
+        cam = night(root, what.replace(" ", ""))
+        first, todo, was = firsts(cam), S(cam), te.files(cam)
+        change(cam)
+        try:
+            w = ageing.Worker("boot-now")
+            w.run(todo)
+        finally:
+            undo()
+        check("%s meanwhile: nothing is encoded" % what, len(todo) == 3 and w.done == 0 and te.files(cam) == was and right(cam, first), (w.done, te.files(cam)))
+
+    def again(cam, **more):
+        rec = launches.read(cam.p.acquisition)[0]
+        launches.write(cam.p.acquisition, dict(rec, **more))
+    same("marked read only", lambda c: setattr(host.HOST[0], "closed", (c.folder,)), lambda: setattr(host.HOST[0], "closed", ()))
+    same("its rule taken away", lambda c: again(c, ageing=None))
+    same("its rule changed", lambda c: again(c, ageing=dict(launches.read(c.p.acquisition)[0]["ageing"], quality="lossless")))
+    same("a launch that may record", lambda c: launches.write(c.p.acquisition, dict(launches.read(c.p.acquisition)[0], n=2, launch="L2", closed=None, boot_id="boot-now", driver={"sid": os.getsid(0)})))
+    locks = []
+
+    def lock(cam, name):
+        f = open(os.path.join(cam.p.events, name), "w")
+        fcntl.flock(f, fcntl.LOCK_EX)
+        locks.append(f)
+    for name in (keeper.LOCK, encoder.LOCK):
+        same("its %s at work" % name.split(".")[0], lambda c: lock(c, name), lambda: locks.pop().close())
+    cam = night(root, "leap")
+    w = ageing.Worker("boot-now")
+    w.t0 = (w.t0[0] - 1000, w.t0[1])
+    check("the clock leapt since the decision: nothing more goes by its age", w.run(S(cam)) == "the clock leapt" and w.done == 0)
+    room = dict(RULE, days=None, free_gb=100)
+    cam = night(root, "room", rule=room)
+    free = [99 * 10 ** 9]
+    with mock.patch.object(ageing.shutil, "disk_usage", lambda p: mock.Mock(free=free[0])):
+        todo = S(cam)
+        w = ageing.Worker("boot-now", tell=lambda x: free.__setitem__(0, 101 * 10 ** 9) if "done" in x else None)
+        w.run(todo)
+    check("by room: no further than needed", len(todo) == 3 and w.done == 1 and right(cam, firsts(cam)), (len(todo), w.done))
+    cam = night(root, "full disk")
+    with mock.patch.object(ageing.shutil, "disk_usage", lambda p: mock.Mock(free=1000)):
+        w = ageing.Worker("boot-now", say=lambda t: locks.append(t))
+        why = w.run(S(cam))
+    check("no room for a video: it waits, nothing is lost and no event is given up", why is None and w.done == w.failed == 0 and right(cam, firsts(cam)) and ageing.put_off(cam.p.events, NOW) == set() and "no room" in str(locks))
+    with mock.patch.object(encode, "encode_file", side_effect=encode.EncodeError("no")):
+        D = lambda day: ageing.survey([cam.folder], "boot-now", NOW + day * 86400)["todo"]
+        n, now = [], keeper.iso
+        for day in (0, 0, 1.1, 2.2, 3.3, 9):
+            with mock.patch.object(keeper, "iso", lambda t=None, day=day: now(NOW + day * 86400 if t is None else t)):
+                todo = D(day)
+                n.append(len(todo))
+                ageing.Worker("boot-now").run(todo)
+    check("events that cannot be encoded: tried again the next day, %d days in all, then left as they are" % encoder.TRIES, n == [3, 0, 3, 3, 0, 0] and right(cam, firsts(cam)), n)
+    cam = night(root, "row", count=5)
+    with mock.patch.object(encode, "encode_file", side_effect=encode.EncodeError("no")):
+        w = ageing.Worker("boot-now")
+        why = w.run(S(cam))
+    check("several in a row: the turn ends, the others are not tried in vain", "in a row" in why and w.failed == ageing.ROW, (why, w.failed))
+    cam = night(root, "noffmpeg")
+    with mock.patch.object(encode, "available", lambda: "ffmpeg is not installed"):
+        w = ageing.Worker("boot-now")
+        why = w.run(S(cam))
+    other = night(root, "othercodec", t=T0 + 9000)
+    with mock.patch.object(encode, "lacks", lambda q, ff=None: "no such codec" if q == "lossless" else None):
+        w2 = ageing.Worker("boot-now")
+        mixed = [a._replace(event=a.event._replace(rule=dict(a.event.rule, quality="lossless"))) for a in S(cam)] + S(other)
+        w2.run(mixed)
+    check("a codec this ffmpeg has not: its events wait, those of another go", w2.done == 3 and len(S(cam)) == 3 and S(other) == [])
+    check("no ffmpeg for a while: nothing is tried, no event is put off", "ffmpeg" in why and w.failed == 0 and len(S(cam)) == 3, why)
+    stop = []
+    with mock.patch.object(encode, "encode_file", side_effect=lambda *a, **k: (stop.append(1), (_ for _ in ()).throw(encode.EncodeError("ffmpeg ended with 255")))[1]):
+        w = ageing.Worker("boot-now", stop=lambda: bool(stop))
+        w.run(S(cam))
+    check("a stop that reaches ffmpeg first is no failure", w.failed == 0 and len(S(cam)) == 3 and not os.path.exists(os.path.join(cam.p.events, encoder.STATE)))
+
+
+def program(root, *args):
+    """The program itself, in a process: the machine names its disks, and time has passed."""
+    code = ("import sys, os, time; sys.path.insert(0, %r); real = time.time; from meteorlink.recording import ageing; ageing.place = lambda d: {'disk': 'ABCD-1234', 'path': os.path.realpath(d)}; "
+            "time.time = lambda: real() + %r; sys.exit(ageing.main(sys.argv[1:], roots=[%r]))" % (tv.ROOT, NOW - time.time(), root))
+    return [sys.executable, "-B", "-c", code, "--do", "--json", *args]
+
+
+def test_killed(base):
+    root = os.path.join(base, "killed")
+    cam = night(root, "a", count=6, frames=30)
+    first = firsts(cam)
+    bad, seen, delay, i, t0 = [], set(), 0.3, 0, time.monotonic()
+    while any(f.endswith(".bin") for f in te.files(cam)) and i < 60:
+        p = subprocess.Popen(program(root, "--clock-good"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(delay)
+        p.send_signal(signal.SIGKILL if i % 3 else signal.SIGTERM)
+        p.wait(60)
+        now = te.files(cam)
+        seen.add(tuple(f.split("_F")[1] for f in now))
+        if events.names(cam.p.events) != sorted(first) or not right(cam, first, 30):
+            bad.append((i, delay, now))
+        delay, i = 0.3 + (delay + 0.041 - 0.3) % 0.7, i + 1
+    r = subprocess.run(program(root, "--clock-good"), capture_output=True, text=True, timeout=120)
+    check("killed %d times at any moment (%d different states left): every event is whole each time, and all are encoded in the end, nothing left over (%.0f s)" % (i, len(seen), time.monotonic() - t0),
+          not bad and len(seen) >= 2 and ended(cam, first) and r.returncode == 0 and not r.stderr, (bad[:2], te.files(cam), r.stderr[-300:]))
+
+
+def test_campaign(base):
+    """The program as Campaign runs it."""
+    root = os.path.join(base, "campaign")
+    cam = night(root, "a", count=6, frames=30)
+    first = firsts(cam)
+    r = subprocess.run(program(root), capture_output=True, text=True, timeout=60)
+    check("without --clock-good nothing goes by its age", r.returncode == 0 and r.stdout == "" and not ended(cam, first), (r.stdout, r.stderr[-300:]))
+    held = lambda: "a camera records" if asks.state().get("work", {}).get("done") else None
+    t0 = time.monotonic()
+    asks.work(program(root, "--clock-good"), held)
+    w, took = asks.state()["work"], time.monotonic() - t0
+    check("a camera starts: the program is stopped soon, what it did is counted, every event is whole", w["ended"] == "a camera records" and 1 <= w["done"] < 6 and took < 20 and w["busy"] is None and right(cam, first, 30), (w, took))
+    asks.work(program(root, "--clock-good"), lambda: None)
+    w, k = asks.state()["work"], asks.state()["total"]
+    check("... the next turn does the rest; the total is kept on the machine", w["ended"] is None and w["failed"] == 0 and ended(cam, first) and right(cam, first, 30) and k["done"] == 6 and k["raw_bytes"] > k["bytes"] > 0, (w, k))
+    asks.work([sys.executable, "-c", "import sys; print('not json'); sys.exit('boom')"], lambda: None)
+    asks.work([sys.executable, "-c", "raise SystemExit(7)"], lambda: None)
+    check("a program that fails is said", "7" in asks.state()["work"]["ended"])
+    procs, popen = [], subprocess.Popen
+    with mock.patch.object(asks.subprocess, "Popen", lambda *a, **k: procs.append(popen(*a, **k)) or procs[-1]):
+        try:
+            asks.work([sys.executable, "-c", "import time; time.sleep(60)"], lambda: 1 / 0)
+        except ZeroDivisionError:
+            pass
+    check("whatever goes wrong in Campaign, the program is not left alone", procs and procs[0].poll() is not None)
+    with mock.patch.object(asks, "write_json", side_effect=OSError("read only")):
+        code = asks.change({"paused": True})[0]
+    check("a pause that cannot be kept holds all the same, and says it", code == 500 and asks.state()["paused"] is True and asks.change({"paused": False})[0] == 200 and asks.state()["paused"] is False
+          and asks.state()["total"]["done"] == 6)
+    asks.change({"paused": True})
+    asks._count({"raw_bytes": 1, "bytes": 1})
+    os.remove(asks._file())
+    asks._count({"raw_bytes": 1, "bytes": 1})
+    asks._HOLD.clear()   # (as after a restart of Campaign)
+    check("what is counted while it is paused never lets it go on", asks.state()["paused"] is True)
+    asks.change({"paused": False})
+    with mock.patch.object(asks, "STOP_S", 1.0):
+        t0 = time.monotonic()
+        asks.work([sys.executable, "-c", "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print('{}', flush=True); time.sleep(60)"], lambda: "paused" if time.monotonic() - t0 > 1 else None)
+    check("... and one that does not stop is killed", time.monotonic() - t0 < 15 and asks.state()["work"]["ended"] == "paused")
+    cmd = asks.command(True)
+    check("the command: the program, its parent, the lowest priority", str(os.getpid()) in cmd and asks.PROGRAM in cmd and os.path.isfile(asks.PROGRAM) and (shutil.which("nice") is None or cmd[:3] == ["nice", "-n", "19"]), cmd)
 
 
 def test_start():
@@ -206,8 +415,18 @@ def main():
         test_who(tmp)
         test_when(tmp)
         test_clock()
+        asks.STATE_DIR = os.path.join(tmp, "state")   # (nothing of this machine is written)
+        os.makedirs(asks.STATE_DIR)
         test_turn(tmp)
         test_start()
+        why = encode.available()
+        if why:
+            print("SKIPPED: the encoding (%s)" % why)
+        else:
+            test_work(tmp)
+            test_changed(tmp)
+            test_killed(tmp)
+            test_campaign(tmp)
     finally:
         host.set_host(kept)
         ageing.place = real

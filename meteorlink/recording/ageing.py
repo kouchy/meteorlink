@@ -1,9 +1,13 @@
-"""Ageing: what is to become of the events of the nights that keep their meteors only, once they are old or the disk is short of room.
+"""Ageing: what becomes of the events of the nights that keep their meteors only, once they are old or the disk is short of room.
 
     the raw file of an event   ->   a checked video (the encoder of a night does it: encoder.convert)
 
-THIS MODULE ONLY DECIDES, AND WRITES NOTHING: it says which events would be encoded, in which order, and why. What does it
-is not written yet; until then the nights that ask for it stay as they are, and what would be done is shown.
+survey() decides, and writes nothing: which events are to be encoded, in which order, and why. work() does it, one event at a
+time, as the encoder of a night does: THE RAW FILE IS REMOVED LAST, once its video was compared with it, written to the disk and read
+again (encoder.py). Everything the decision rests on is looked at again just before each event, with the lock of the encoder of that
+folder held. A stop at any moment leaves an event that reads back; the next turn goes on from there. What was done is in
+events/encoder.jsonl, as for a night that asked for videos from the start. An event that could not be encoded is tried
+again the next day, encoder.TRIES days in all, then left as it is.
 
 A night ages only when it asked for it: the record of its launch (launches.py, written by the night runner) holds
 
@@ -25,10 +29,14 @@ Standard library only.
 
 import argparse
 import collections
+import json
 import math
 import os
 import shutil
+import signal
 import stat
+import sys
+import threading
 import time
 
 from meteorlink.recording import encode, encoder, events, host, keep, keeper, launches, layout, segz
@@ -38,6 +46,7 @@ FREE_GB = (1.0, 1e5)
 DAY = 86400.0
 STEADY_S = 3600.0             # the clock must have gone on without a leap for that long
 LEAP_S = 120.0                # ... a leap: that far from the pace of the machine
+ROW = 3                       # events that fail one after the other end a turn
 SHOWN = 50                    # events named in summary()
 
 Event = collections.namedtuple("Event", "folder name utc size held rule dated")   # held: the room its raw file takes on the disk (blocks); dated: its date can be trusted
@@ -92,9 +101,30 @@ def rule_here(rule, folder, clock):
     return dict(rule, clock=clock is True, place=place(folder))
 
 
-def look(folder, boot):
+def put_off(ev, now):
+    """The events that are not to be tried now, as the journal of this folder says: those that failed within the last day, and those that
+    did on encoder.TRIES days or more (one bad hour of the disk or of ffmpeg gives up nothing). OSError when it cannot be read."""
+    days, out = collections.defaultdict(set), set()
+    try:
+        with open(os.path.join(ev, encoder.JOURNAL), "rb") as f:
+            for line in f:
+                try:
+                    x = json.loads(line)
+                    if x.get("failed") and isinstance(x.get("event"), str):
+                        t = keeper._epoch(x.get("t"))
+                        days[x["event"]].add(int(t // DAY))
+                        if abs(now - t) < DAY:
+                            out.add(x["event"])
+                except (ValueError, TypeError, AttributeError, RecursionError):
+                    continue
+    except FileNotFoundError:
+        pass
+    return out | {k for k, v in days.items() if len(v) >= encoder.TRIES}
+
+
+def look(folder, boot, ours=False, now=None):
     """(the events of the folder of a camera that may age, raw and whole as far as their names tell; None, or why it is left alone)
-    The folder is not asked about when no launch of it has a rule: ([], None)."""
+    The folder is not asked about when no launch of it has a rule: ([], None). ours: the lock of its encoder is held by who asks."""
     paths = layout.Paths(folder)
     recs = launches.read(paths.acquisition)
     rules = {r["n"]: asked(r) for r in recs}
@@ -115,11 +145,11 @@ def look(folder, boot):
     for r in recs:   # (a launch of which nothing can be told may still record here)
         if launches.driver_over(r, boot) is not True:
             return [], "launch %d records, or nothing says that it is over" % r["n"]
-    for lock, who in ((keeper.LOCK, "keeper"), (encoder.LOCK, "encoder")):
+    for lock, who in ((keeper.LOCK, "keeper"),) + (() if ours else ((encoder.LOCK, "encoder"),)):
         if encoder.works(paths.events, lock) is not False:
             return [], "its %s works, or nothing says that it does not" % who
     try:
-        names = set(os.listdir(paths.events))
+        names, failed = set(os.listdir(paths.events)), put_off(paths.events, time.time() if now is None else now)
     except FileNotFoundError:
         return [], None
     except OSError as e:
@@ -129,7 +159,7 @@ def look(folder, boot):
         name, ext = os.path.splitext(f)
         m = events.NAME_RE.fullmatch(name) if ext in (segz.EXT, ".bin") else None
         rule = rules.get(int(m.group(2))) if m else None
-        if rule is None or not {name + ".csv", name + ".json"} <= names:
+        if rule is None or name in failed or not {name + ".csv", name + ".json"} <= names:
             continue
         utc = keep._utc(m.group(1))
         try:
@@ -233,7 +263,7 @@ def survey(folders, boot, now=None, clock=None, stop=None):
         if stop and stop():
             return None
         try:
-            got, why = look(d, boot)
+            got, why = look(d, boot, now=now)
         except (OSError, ValueError) as e:
             got, why = [], "it cannot be read (%s)" % e
         if why:
@@ -247,12 +277,92 @@ def survey(folders, boot, now=None, clock=None, stop=None):
 def summary(s):
     """A survey in plain values, for a page or a file: counts, and the first SHOWN events."""
     todo = s["todo"]
-    return dict({k: s[k] for k in ("t", "clock", "folders", "raw", "raw_bytes", "took_s")}, witness=True,
+    return dict({k: s[k] for k in ("t", "clock", "folders", "raw", "raw_bytes", "took_s")},
                 todo={"events": len(todo), "age": sum(1 for a in todo if a.why == "age"), "room": sum(1 for a in todo if a.why == "room"),
                       "bytes": sum(a.event.held for a in todo), "gain": sum(a.gain for a in todo)},
                 first=[{"folder": a.event.folder, "event": a.event.name, "why": a.why, "days": round((s["t"] - a.event.utc) / DAY, 1),
                         "bytes": a.event.held, "gain": a.gain, "quality": a.event.rule["quality"]} for a in todo[:SHOWN]],
                 left=[{"folder": d, "why": w} for d, w in s["left"][:SHOWN]], left_count=len(s["left"]))
+
+
+class Worker:
+    """Encodes what a survey says, one event at a time. tell(dict): {"busy": event, "folder"}, then {"done": event, "raw_bytes", "bytes"} or
+    {"failed": event, "why"}. stop(): asked often; what is going on is then left as it was."""
+
+    def __init__(self, boot, stop=None, tell=None, say=None, threads=1):
+        self.boot, self.stop, self.threads = boot, stop or (lambda: False), threads
+        self.tell, self.say = tell or (lambda x: None), say or (lambda text: None)
+        self.done = self.failed = self.raw_bytes = self.bytes = 0
+        self.why = None   # of the last failure
+        self.t0 = (time.time(), time.monotonic())
+
+    def leapt(self):
+        return abs((time.time() - self.t0[0]) - (time.monotonic() - self.t0[1])) > LEAP_S
+
+    def run(self, todo):
+        """Goes through [Act]. Returns None, or why it ended before the last one."""
+        row = 0   # failures that follow each other: what is wrong is then not the events
+        for act in todo:
+            if self.stop():
+                return "stopped"
+            if row >= ROW:
+                return "%d events in a row could not be encoded: the last one: %s" % (row, self.why)
+            lack = encode.available()
+            if lack:
+                return "video: %s" % lack
+            lack = encode.lacks(act.event.rule["quality"])
+            if lack:   # (the events of another rule may go)
+                self.say("%s: %s" % (act.event.name, lack))
+                continue
+            if act.why == "age" and self.leapt():
+                return "the clock leapt"
+            try:
+                was = self.failed
+                row = 0 if self.one(act) else row + self.failed - was
+            except encoder.NoRoom as e:   # (a smaller one may have the room, and make some)
+                self.say(str(e))
+            except encoder.NotNow as e:
+                return str(e)
+            except (OSError, events.EventError) as e:   # (the disk, the lock: nothing was begun)
+                self.say("%s: %s" % (act.event.name, e))
+        return None
+
+    def one(self, act):
+        """One event, looked at again under the lock of the encoder of its folder. True when it was encoded."""
+        import fcntl
+        folder, name = act.event.folder, act.event.name
+        paths = layout.Paths(folder)
+        with host.writing(paths.events):
+            events._refuse_read_only(paths.events)
+            fd = os.open(os.path.join(paths.events, encoder.LOCK), os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                self.say("%s: its encoder works" % layout.label(folder))
+                return False
+            now = next((e for e in look(folder, self.boot, ours=True)[0] if e.name == name), None)
+            if now is None or now.rule != act.event.rule or (act.why == "age" and not now.dated):
+                self.say("%s: no longer one to encode" % name)
+                return False
+            if act.why == "room" and shutil.disk_usage(paths.events).free >= now.rule["free_gb"] * 1e9:
+                return False   # (the videos took less than was counted: enough room was made)
+            recs = {r["n"]: r for r in launches.read(paths.acquisition)}
+            n = int(events.NAME_RE.fullmatch(name).group(2))
+            after = next((recs[k] for k in sorted(recs) if k > n and not recs[k].get("unreadable")), None)
+            e = encoder.Encoder(folder, self.say, self.stop, self.threads, boot=self.boot)
+            e.publish = lambda *a, **k: None   # (events/encoder_state.json says what the encoder of a launch did: it is not this one)
+            self.tell({"busy": name, "folder": folder, "why": act.why})
+            got = e.one(name, dict(recs[n], codec={k: now.rule[k] for k in ("quality", "speed")}), after, 1)
+            if got:
+                self.done, self.raw_bytes, self.bytes = self.done + 1, self.raw_bytes + e.raw_bytes, self.bytes + e.bytes
+                self.tell({"done": name, "folder": folder, "raw_bytes": e.raw_bytes, "bytes": e.bytes})
+            else:
+                self.failed, self.why = self.failed + 1, (e.failed.get(name) or (0, 0, "it went meanwhile"))[2]
+                self.tell({"failed": name, "folder": folder, "why": self.why})
+            return got
+        finally:
+            os.close(fd)
 
 
 def boot_id():
@@ -263,16 +373,58 @@ def boot_id():
         return None
 
 
+def _do(a, folders):
+    end = threading.Event()
+    stop = lambda: end.is_set() or (a.with_parent is not None and os.getppid() != a.with_parent)
+    try:
+        signal.signal(signal.SIGTERM, lambda *_: end.set())
+        signal.signal(signal.SIGINT, lambda *_: end.set())
+    except ValueError:   # (not the main thread: the tests)
+        pass
+
+    def tell(x):
+        if a.json:
+            line = json.dumps(x)
+        elif "busy" in x:
+            return
+        elif "done" in x:
+            line = "%s: %.1f MB -> %.1f MB" % (x["done"], x["raw_bytes"] / 1e6, x["bytes"] / 1e6)
+        else:
+            line = "%s: not encoded, its raw file stays: %s" % (x["failed"], x["why"])
+        try:
+            print(line, flush=True)
+        except OSError:   # (nobody listens any more)
+            end.set()
+    w = Worker(boot_id(), stop, tell, lambda text: print("ageing: " + text, file=sys.stderr, flush=True), a.threads)
+    s = survey(folders, w.boot, clock=None if a.clock_good else "--clock-good was not given", stop=stop)
+    why = "stopped" if s is None else w.run(s["todo"])
+    if not a.json:
+        print("%d event(s) encoded, %.2f GB -> %.2f GB; %d could not be%s" % (w.done, w.raw_bytes / 1e9, w.bytes / 1e9, w.failed, "; ended early: " + why if why else ""))
+    elif why:
+        tell({"ended": why})
+    return 1 if why or w.failed else 0
+
+
 def main(argv=None, roots=()):
-    """The program (tools/ageing.py): says what would be done now, and does nothing of it."""
+    """The program (tools/ageing.py): says what would be done now; with --do (Campaign gives it), does it. Exit code: 0; with --do, 1 when
+    it was stopped or something could not be encoded."""
     ap = argparse.ArgumentParser(description="What the ageing of the nights would do now: which events would be encoded, in which order, and why. "
-                                             "Nothing is written nor removed.")
+                                             "Nothing is written nor removed, unless --do is given.")
     ap.add_argument("folder", nargs="*", help="folders of cameras or nights (default: every night of the folders of the nights)")
     ap.add_argument("--in-days", type=float, default=0.0, metavar="N", help="as if it were that many days later")
+    ap.add_argument("--do", action="store_true", help="encode them: each raw file is REMOVED once its video was compared with it. Campaign does it by itself between the nights")
+    ap.add_argument("--clock-good", action="store_true", help="with --do: the clock is right; without it, nothing goes by its age")
+    ap.add_argument("--threads", type=int, default=1, help="with --do: threads of ffmpeg (default 1)")
+    ap.add_argument("--json", action="store_true", help="with --do: a line of JSON for each thing done")
+    ap.add_argument("--with-parent", type=int, metavar="PID", help="with --do: end once this program is no more the child of that process")
     a = ap.parse_args(argv)
-    if not 0 <= a.in_days < 1e5:
-        ap.error("--in-days: 0 or more")
+    if not 0 <= a.in_days < 1e5 or not 1 <= a.threads <= 64:
+        ap.error("--in-days: 0 or more; --threads: 1 to 64")
+    if a.do and a.in_days:
+        ap.error("--in-days only shows")
     folders = [d for x in a.folder for d in layout.recordings_of(os.path.abspath(x))] if a.folder else recordings(roots)
+    if a.do:
+        return _do(a, folders)
     s = survey(folders, boot_id(), time.time() + a.in_days * DAY)
     for d, why in s["left"]:
         print("left alone   %s: %s" % (layout.label(d), why))

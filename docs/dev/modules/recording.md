@@ -617,8 +617,9 @@ beginning of the night (`total`), and that it is over (`ended`).
 
 #### ageing: what becomes of the events later
 
-`ageing.py` says which raw events would be encoded once they are old, or the disk short of room. **It is a witness: it decides, and
-writes nothing.** A launch asks for it in its record, and nowhere else:
+`ageing.py` encodes the raw events of a night once they are old, or the disk short of room. **The raw file of each is removed**, last, once
+its video was compared with it, as the [encoder](#encoder-the-events-and-the-segments-in-videos) of a night does. A launch asks for it in its
+record, and nowhere else:
 
 ```json
 "ageing": {"quality": "h264_10_high", "speed": "ultrafast", "days": 30.0, "free_gb": null,
@@ -631,12 +632,14 @@ where it was recorded; a copy, or a folder moved or renamed since (by `tools/nig
 | Function | What |
 |---|---|
 | `checked(rule)`, `asked(rec)` | the rule of a launch, `None` for a night of before, one recorded in full, one that has a codec already, a record that cannot be read, a value out of its bounds, a codec whose videos are larger than the raw files |
-| `look(folder, boot)` | the raw events of the folder of a camera, or why it is left alone: it is read only, one of its launches is not proven over, its keeper or its encoder works, it is not where it was recorded |
-| `decide(events, free, now, clock)` | what would be done, the oldest first: `age` (older than `days`), then `room`, as many as it takes for the disk to have `free_gb`, what the old ones give counted first, the cameras of one disk together |
+| `look(folder, boot)` | the raw events of the folder of a camera, but those that failed within the last day, or on three days (`put_off`, read in `events/encoder.jsonl`), or why it is left alone: it is read only, one of its launches is not proven over, its keeper or its encoder works, it is not where it was recorded |
+| `decide(events, free, now, clock)` | what is to be done, the oldest first: `age` (older than `days`), then `room`, as many as it takes for the disk to have `free_gb`, what the old ones give counted first, the cameras of one disk together |
 | `Clock.good(synced)` | `None`, or why nothing may be said old: a clock that leaps would make every event old at once, so it must be synchronized and have kept the pace of the machine for an hour |
-| `survey`, `summary` | one look at every night, and its counts for a page |
+| `survey`, `summary` | one look at every night, and its counts for a page: nothing is written |
+| `Worker.run(todo)` | does it, one event at a time; it ends when ffmpeg lacks, or when three events in a row fail. Before each one, the lock of the encoder of its folder is taken and `look` asked again: a folder marked read only, a launch that may record, a keeper, a rule that changed since leave it as it is. By room, it stops as soon as there is enough; by age, as soon as the clock leaps. Stopped or killed at any moment, it leaves events that read back, and the next turn goes on |
 
-`python3 tools/ageing.py` prints it for every night of the machine, or for the folders given; `--in-days 60` as if it were 60 days later.
+`python3 tools/ageing.py` prints what is to be done for every night of the machine, or for the folders given, and does nothing; `--in-days 60` as if
+it were 60 days later. Campaign runs it with `--do --clock-good`. By hand, `--do` alone does what goes by room, never by age.
 
 #### The keeper asks for the second looks
 
