@@ -424,14 +424,14 @@ export function rPause() { R.playing = false; $('#r_play').textContent = '▶ Pl
 // that comes late is shown at once, and the next ones asked further on: the playback keeps the speed of the night.
 const PIPE = 4, HELD = 10;   // the frames on their way at most, and those on their way or waiting for their moment
 const SPARE = 200, LATE = 150;   // ms: asked this much earlier than needed (one that is slow is not seen); shown late up to this before any is skipped
-async function rPlayLoop() {
+async function rPlayLoop(going) {   // going: the playback runs already, nothing is waited for
   const run = R.playRun = (R.playRun || 0) + 1, on = () => R.playing && R.playRun === run && $('#tab-replay').classList.contains('active');
   const rate = () => rFps() * parseFloat($('#r_speed').value) / 1000;                                    // frames per ms
   const due = g => R.t0 + (g - R.g0) / rate(), at = t => R.g0 + (t - R.t0) * rate();
   const step = () => Math.max(1, Math.round(rPeriod() * rate()));   // "refresh": frames from one image shown to the next (1: every frame)
   const ahead = [];   // {g, p, t, took}: the frames asked, in the order they are shown; took: ms, once it came
   rPrepStop();
-  if (step() <= 25) { await rReady(Math.round(R.g0), on, PLAY_MAX, PLAY_STILL); if (R.playRun === run) rBar(1); }
+  if (!going && step() <= 25) { await rReady(Math.round(R.g0), on, PLAY_MAX, PLAY_STILL); if (R.playRun === run) rBar(1); }
   if (R.playRun !== run) return;   // (another playback started meanwhile)
   R.t0 = performance.now();
   let lat = 150, next = Math.round(R.g0), end = false;   // lat: how long a frame takes to come (ms), measured
@@ -703,7 +703,7 @@ export function init() {
     [...s.options].forEach(o => { o.hidden = o.disabled = std() && !o.selected && !['0.5', '1', '2'].includes(o.value); });   // (the one in use stays)
   };
   speeds(); document.addEventListener('ui-level', speeds);
-  $('#r_speed').addEventListener('change', () => { if (R.playing) { R.t0 = performance.now(); R.g0 = R.g; } });
+  $('#r_speed').addEventListener('change', () => { if (R.playing) { R.g0 = R.g; rPlayLoop(true); } });   // (from here, with a loop of its own: the frames the other one holds are too far apart)
   $('#r_live').onclick = () => { rPause(); R.follow = true; $('#r_live').className = 'btn danger';
     // (the part shown goes to the end of the night with the zoom it has)
     if (R.v1 < rTotal() - 1) { const s = R.v1 - R.v0; R.v1 = rTotal(); R.v0 = Math.max(0, R.v1 - s); }
