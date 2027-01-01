@@ -1,26 +1,30 @@
 import {$, api, esc, fmtDur, placePop} from './base/core.js';
 import {std} from './base/level.js';
 import {every} from './base/refresh.js';
-import {pvOf} from './availability.js';
 import {MON} from './monitor/status.js';
-import {schedules} from './schedule.js';
 import {logHtml, parseLog} from './logfmt.js';
 
 // ---------------- logs ----------------
+// Which log is shown, LOG.sel: {unit: the line of the table it was opened from, what: its name, log: a kind of logs.log_view
+// ('unit': the journal of the service), runner, camera}. Advanced: a line of the table of the services, or one of the
+// programs under it. Standard, where the table is not shown: one of the three logs of the list (EASY), none being chosen
+const EASY_UNIT = 'meteorlink-campaign.service';
+const EASY = {console: {log: 'console', what: 'the night'}, acq: {log: 'acq', what: 'the camera'}, unit: {log: 'unit', unit: EASY_UNIT, what: 'the dashboard'}};
+const target = () => LOG.sel || (std() ? EASY[$('#logWhich').value] : null);
 export async function loadLog() {
   const asked = LOG.asked = (LOG.asked || 0) + 1;
-  let which = $('#logWhich').value, unit = LOG.unit;
-  const run = $('#logRun').selectedIndex > 0 ? $('#logRun').value : '';   // first entry = always the newest run
-  if (which === 'schedule') {   // the scheduler of the nights of the camera of Monitor: the journal of its service
-    const v = MON.rid ? schedules().find(x => x.runner === MON.rid) : schedules()[0];
-    if (!v) { $('#logPath').textContent = 'the camera shown in Monitor has no schedule (Start, Multiple nights)'; LOG.lines = []; drawLog(''); $('#logState').textContent = ''; $('#logRunL').style.display = 'none'; return; }
-    if (v.systemd) { which = 'unit'; unit = v.unit; }
-    LOG.rid = v.runner;
+  if (!target()) {
+    const ok = UNITS.all.length || await loadUnits();
+    if (asked !== LOG.asked || !ok) return;   // (another log was chosen, or the mode changed, meanwhile; no answer: asked again at the next refresh)
+    LOG.sel = firstLog();
   }
-  if (which === 'unit' && !unit) { $('#logPath').textContent = 'click a service of the table above'; LOG.lines = []; drawLog(''); $('#logState').textContent = ''; $('#logRunL').style.display = 'none'; return; }
-  const r = await api(`/api/log?which=${which}&n=${std() ? 2000 : $('#logN').value}&run=${encodeURIComponent(run)}` + (which === 'unit' ? `&unit=${encodeURIComponent(unit)}` : '') +
-    (which === 'schedule' ? `&runner=${encodeURIComponent(LOG.rid || '')}` : MON.rid && which !== 'preview' ? `&runner=${encodeURIComponent(MON.rid)}` : '') +   // the camera shown in Monitor
-    (which === 'preview' && pvOf($('#c_cam').value) ? `&camera=${encodeURIComponent($('#c_cam').value)}` : ''));   // that of the Viewer
+  const s = target();
+  logHead(s);
+  if (!s) { $('#logPath').textContent = 'no log yet: no service and no night on this machine'; LOG.lines = []; drawLog(''); $('#logState').textContent = ''; $('#logRunL').style.display = 'none'; return; }
+  const which = s.log, runner = s.runner || (s.unit ? '' : MON.rid);   // (Standard: the camera shown in Monitor)
+  const run = $('#logRun').selectedIndex > 0 ? $('#logRun').value : '';   // first entry = always the newest run
+  const r = await api(`/api/log?which=${which}&n=${std() ? 2000 : $('#logN').value}&run=${encodeURIComponent(run)}` + (which === 'unit' ? `&unit=${encodeURIComponent(s.unit)}` : '') +
+    (which !== 'unit' && which !== 'preview' && runner ? `&runner=${encodeURIComponent(runner)}` : '') + (which === 'preview' && s.camera ? `&camera=${encodeURIComponent(s.camera)}` : ''));
   if (asked !== LOG.asked || r.offline) return;   // (another log was chosen since; no answer: what is shown stays)
   $('#logRunL').style.display = which.startsWith('fmdt') ? '' : 'none';
   if (which.startsWith('fmdt')) {   // FMDT runs of the night, newest selected by default
@@ -29,9 +33,9 @@ export async function loadLog() {
   }
   $('#logPath').toggleAttribute('data-changed', !!r.error);   // (Standard: only when it says why there is nothing)
   $('#logPath').textContent = (r.path || '') + (r.error ? (r.path ? ' · ' : '') + r.error : '') || '(no file)';
-  $('#logState').innerHTML = which === 'unit' ? `<b class="mono">${esc(unit)}</b>` + (r.active ? ` · ${esc(r.active)}` : '') : !which.startsWith('fmdt') || r.error ? '' : (r.running ? '<span class="lvl ok">● FMDT is running</span>' : 'this FMDT run is over') + (r.stdout_pending && which === 'fmdt' ? ' · no stdout yet' : '');
+  $('#logState').innerHTML = which === 'unit' ? `<b class="mono">${esc(s.unit)}</b>` + (r.active ? ` · ${esc(r.active)}` : '') : !which.startsWith('fmdt') || r.error ? '' : (r.running ? '<span class="lvl ok">● FMDT is running</span>' : 'this FMDT run is over') + (r.stdout_pending && which === 'fmdt' ? ' · no stdout yet' : '');
   LOG.lines = r.lines || [];
-  drawLog(`${which}|${unit}|${r.run || run}|${LOG.rid}|${MON.rid}`);
+  drawLog(`${which}|${s.unit}|${r.run || run}|${runner}|${s.camera}`);
 }
 // The log laid out (logfmt.js): a line per entry, with its time, its program and its message; or its text as it is, for a
 // text of another form (the console of FMDT) and for who wants it so (Raw text). key: which log this is
@@ -56,24 +60,40 @@ function drawLog(key) {
   if (other || was !== false) box.scrollTop = box.scrollHeight;
 }
 
-// Standard (base/level.js): three logs, each by what it tells, always laid out and followed. Advanced: all of them
-const EASY = [['console', 'the night: what was started, what ended'], ['acq', 'the camera: its rates, its messages'], ['unit', 'the dashboard: its own messages']];
-const EASY_UNIT = 'meteorlink-campaign.service';
-let ALL = null;   // the options of the list, as the page has them
-export function logLevel() {
-  const w = $('#logWhich'), v = w.value;
-  if (!ALL) ALL = [...w.options].map(o => [o.value, o.textContent]);
-  if (w.dataset.level === String(std())) return;
-  w.dataset.level = String(std());
-  w.innerHTML = (std() ? EASY : ALL).map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join('');
-  if (std()) LOG.unit = EASY_UNIT;
-  w.value = [...w.options].some(o => o.value === v) ? v : w.options[0].value;
-  if ($('#tab-logs').classList.contains('active')) loadLog();
+// The title of the log: the line of the table it comes from, and its program. A night says in which of its two logs it is
+// read: that of its night runner (the last night, and the works after it), or the journal of its service (every night,
+// with what kept one from starting)
+function logHead(s) {
+  const u = s && s.unit ? UNITS.all.find(x => x.unit === s.unit) : null, both = !!(u && u.log && u.journal && (s.log === u.log || s.log === 'unit'));
+  $('#logTitle').textContent = !s ? 'Log' : [u ? u.what : s.top, s.sub || !(u || s.top) ? s.what : ''].filter(Boolean).join(' › ');
+  $('#logTitle').hidden = !LOG.sel && std();   // (Standard: its list says it)
+  $('#logScope').hidden = !both;
+  if (both) $('#logScope').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.scope === 'all') === (s.log === 'unit'))));
+}
+// What a click on a line opens: the log it says, else its journal; null for a line that has none
+const openOf = u => u.log ? {unit: u.unit, top: u.what, what: u.what, log: u.log, runner: u.runner} : u.journal ? {unit: u.unit, top: u.what, what: u.what, log: 'unit'} : null;
+// The log shown until one is chosen: the last night (that of the camera of Monitor), else the dashboard, else what there is
+function firstLog() {
+  const L = UNITS.all.filter(openOf), N = L.filter(u => u.last && u.log);
+  const u = N.find(x => x.runner === MON.rid) || N[0] || L.find(x => x.unit === EASY_UNIT) || L[0];
+  return u ? openOf(u) : null;
+}
+function showLog(s) {   // chosen by hand: shown, and brought on the screen when it is under it (a phone, a long table)
+  LOG.sel = s;
+  if (std()) $('#logWhich').selectedIndex = -1;   // (none of its three: any of them can be chosen again)
+  if (s.log === 'fmdt') $('#logRun').innerHTML = '';   // (another night: its newest run)
+  loadLog(); drawUnits();
+  if ($('#logTitle').getBoundingClientRect().top > innerHeight * .7) $('#logTitle').scrollIntoView({block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+}
+export function logLevel() {   // Standard or Advanced: each starts again from its own choice
+  LOG.sel = null;
+  if ($('#logWhich').selectedIndex < 0) $('#logWhich').selectedIndex = 0;
+  if ($('#tab-logs').classList.contains('active')) loadLog().then(drawUnits);
 }
 let LOG_BUSY = false;
-const LOG = {unit: '', rid: '', key: null, sig: '', lines: [], open: new Set(), prog: ''};   // unit: the service whose journal is shown (Log: journal of a systemd service); open: the entries whose lines are shown
+const LOG = {sel: null, key: null, sig: '', lines: [], open: new Set(), prog: ''};   // sel: the log chosen (target); open: the entries whose lines are shown
 const live = () => (std() || $('#logAuto').checked) && $('#tab-logs').classList.contains('active');
-const fmdtShown = () => $('#logWhich').value.startsWith('fmdt');
+const fmdtShown = () => (target() || {}).log === 'fmdt';
 
 // The units of systemd the campaign relies on: the dashboard, the night runner of each camera, the clock, the network
 const fmtMem = b => b == null ? '—' : b >= 1073741824 ? (b / 1073741824).toFixed(2) + ' GB' : Math.round(b / 1048576) + ' MB';
@@ -91,20 +111,25 @@ const COLS = [   // v: what a column is sorted by (null: last, both ways); desc:
   {k: 'boot', name: 'started at boot', v: u => u.enabled || null},
   {k: 'unit', name: 'unit', v: u => u.unit},
 ];
-const UNITS = {all: [], hide: new Set(), sort: '', dir: 1, boxes: null, order: null, open: new Set()};   // order: the services as last drawn; open: the nights whose programs are shown
-// A night that runs says its programs (the runner, the camera driver, FMDT, the keeper, the GPS log): a line each
-// under its own, shown or not by the triangle before its name
-const foldBtn = u => !(u.procs && u.procs.length) ? '' :
-  `<button type="button" class="fold" data-fold="${esc(u.unit)}" aria-expanded="${UNITS.open.has(u.unit)}" title="Show / hide the programs of this night, one by one" aria-label="The programs of this night"></button>`;
-const procRows = u => !(u.procs && u.procs.length && UNITS.open.has(u.unit)) ? '' : u.procs.map(p =>
-  `<tr class="procrow" title="A program of this night: process ${p.pid}"><td>${esc(p.what)}</td><td class="lvl ok">running</td>` +
-  `<td class="n">${p.since ? fmtDur(Math.max(0, Date.now() / 1000 - p.since)) : '—'}</td><td class="n">${fmtCpu(p.cpu)}</td><td class="n">${fmtMem(p.mem)}</td><td></td>` +
-  `<td class="mono">pid ${p.pid}</td></tr>`).join('');
+const UNITS = {all: [], hide: new Set(), sort: '', dir: 1, boxes: null, order: null, fold: {}};   // order: the services as last drawn; fold: {unit: its programs are shown or not}, as chosen
+// The lines under a service: the programs of a night (the runner, the camera driver, FMDT, the keeper, the GPS log) while
+// it runs, and the logs they wrote, kept after its end; the previews, under the dashboard. Shown or not by the triangle
+// before its name: until it is clicked, those of the last night and of the previews are
+const subsOf = u => [...(u.procs || []), ...(u.logs || []).filter(l => l.log === 'preview' || !(u.procs || []).some(p => p.log === l.log))];
+const unfolded = u => UNITS.fold[u.unit] ?? !!(u.last || (u.logs || []).some(l => l.log === 'preview'));
+const foldBtn = u => !subsOf(u).length ? '' :
+  `<button type="button" class="fold" data-fold="${esc(u.unit)}" aria-expanded="${unfolded(u)}" title="Show / hide the programs, one by one" aria-label="The programs of ${esc(u.what || u.unit)}"></button>`;
+const isSel = (u, l) => { const s = target(); return !!s && s.unit === u.unit && (l ? s.log === l.log && s.log !== u.log && (s.camera || '') === (l.camera || '') : s.log === 'unit' || s.log === u.log); };
+const procRows = u => !unfolded(u) ? '' : subsOf(u).map((p, i) =>
+  `<tr class="procrow${p.log ? ' unitrow' : ''}${p.log && isSel(u, p) ? ' sel' : ''}"${p.log ? ` tabindex="0" data-unit="${esc(u.unit)}" data-sub="${i}" data-key="${esc(p.pid || p.log + (p.camera || ''))}"` : ''} title="${p.pid ? `A program of this line: process ${p.pid}. ` : ''}${p.log ? p.log === u.log ? 'Click: the log of the night, where it writes' : 'Click: its log' : 'It writes no log'}">` +
+  `<td>${esc(p.what)}</td>${p.pid ? '<td class="lvl ok">running</td>' : '<td></td>'}` +
+  `<td class="n">${p.since ? fmtDur(Math.max(0, Date.now() / 1000 - p.since)) : ''}</td><td class="n">${p.pid ? fmtCpu(p.cpu) : ''}</td><td class="n">${p.pid ? fmtMem(p.mem) : ''}</td><td></td>` +
+  `<td class="mono">${p.pid ? 'pid ' + p.pid : ''}</td></tr>`).join('');
 const cmp = (a, b) => typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b), undefined, {numeric: true});
 
 function drawUnits() {
   const all = UNITS.all, col = COLS.find(c => c.k === UNITS.sort);
-  const shown = all.filter(u => !UNITS.hide.has(stateOf(u)));
+  const shown = all.filter(u => u.last || !UNITS.hide.has(stateOf(u)));   // (the last night always: its logs are chosen there)
   // Sorted by a number that changes (CPU, memory), the lines would change places at each refresh: under the pointer
   // they stay where they are, so that a click opens the journal of the service aimed at
   const held = col && UNITS.order && $('#logUnits tbody').matches(':hover') ? new Map(UNITS.order.map((u, i) => [u, i])) : null;
@@ -134,32 +159,34 @@ function drawUnits() {
     const mine = col && th.dataset.col === col.k, want = mine ? (UNITS.dir > 0 ? 'ascending' : 'descending') : null;
     if (th.getAttribute('aria-sort') !== want) { want ? th.setAttribute('aria-sort', want) : th.removeAttribute('aria-sort'); }   // (the arrow: monitor.css)
   });
-  const fold = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.fold : null;   // (the table is drawn again: the triangle keeps the focus)
+  const at = document.activeElement, focus = at && $('#logUnits tbody').contains(at) ? {...at.dataset} : null;   // (the table is drawn again: what had the focus keeps it)
+  const say = u => u.log === 'console' ? u.journal ? 'Click: the log of its last night' : 'Click: the log of its night' : u.log ? 'Click: its log' : u.journal ? 'Click: the journal of this service' : /^meteorlink-(keep|encode|pack|keepleft)-/.test(u.unit) ? 'A work of the end of a night: what it says is in the log of its night' : 'Its journal is not shown here: read it on the machine (journalctl)';
   $('#logUnits tbody').innerHTML = shown.map(u =>
-    `<tr class="${u.journal ? 'unitrow' : ''}${$('#logWhich').value === 'unit' && LOG.unit === u.unit ? ' sel' : ''}" ${u.journal ? `data-unit="${esc(u.unit)}" title="Click: the journal of this service"` : (/^meteorlink-(keep|pack|keepleft)-/.test(u.unit) ? 'title="A work of the end of a night: what it says is in the log of the night runner"' : 'title="Its journal is not shown here: read it on the machine (journalctl)"')}><td>${foldBtn(u)}${esc(u.what || '')}</td><td class="lvl ${u.level}">${esc(u.active)} (${esc(u.sub)})${u.result && u.result !== 'success' ? ' · ' + esc(u.result) : ''}${u.restarts ? ` · restarted ${u.restarts}×` : ''}</td>` +
+    `<tr class="${openOf(u) ? 'unitrow' : ''}${openOf(u) && isSel(u) ? ' sel' : ''}"${openOf(u) ? ` tabindex="0" data-unit="${esc(u.unit)}"` : ''} title="${u.systemd === false && !openOf(u) ? 'It was not started by systemd: it has no journal' : say(u)}"><td>${foldBtn(u)}${esc(u.what || '')}</td><td class="lvl ${u.level}">${esc(stateOf(u))}${u.result && u.result !== 'success' ? ' · ' + esc(u.result) : ''}${u.restarts ? ` · restarted ${u.restarts}×` : ''}</td>` +
     `<td class="n">${u.since ? fmtDur(Date.now() / 1000 - u.since) : '—'}</td><td class="n">${fmtCpu(u.cpu)}</td><td class="n">${fmtMem(u.mem)}</td><td>${esc(u.enabled || '—')}</td>` +
-    `<td class="mono" title="journalctl ${u.user ? '--user ' : ''}-u '${esc(u.unit)}'">${esc(u.unit)}</td></tr>` + procRows(u)).join('') ||
+    (u.systemd === false ? '<td class="note">not a service</td></tr>' : `<td class="mono" title="journalctl ${u.user ? '--user ' : ''}-u '${esc(u.unit)}'">${esc(u.unit)}</td></tr>`) + procRows(u)).join('') ||
     `<tr><td colspan="${COLS.length}" class="note">${all.length ? 'No service is in a state ticked in Show' : 'No service'}</td></tr>`;
-  if (fold != null) [...$('#logUnits tbody').querySelectorAll('[data-fold]')].find(b => b.dataset.fold === fold)?.focus({preventScroll: true});
+  if (focus) [...$('#logUnits tbody').querySelectorAll('[data-fold], [data-unit]')].find(x => ['fold', 'unit', 'key'].every(k => x.dataset[k] === focus[k]))?.focus({preventScroll: true});
+  logHead(target());
 }
 
 export async function loadUnits() {
   const r = await api('/api/units', undefined, {quiet: true}), box = $('#logUnitsBox');
-  if (r.error) return;
-  box.style.display = r.systemd ? '' : 'none';
+  if (r.error || !r.units) return false;
+  box.style.display = r.systemd || r.units.length ? '' : 'none';
   UNITS.all = r.units;
   drawUnits();
+  return true;
 }
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
 export function init() {
-  logLevel();
   $('#logBtn').onclick = () => { getSelection().removeAllRanges(); loadLog(); loadUnits(); };   // (a text being selected holds the drawing back)
   const ub = $('#logUnitsBox');   // the table of the services, above the log: folded or not as it was left
   ub.open = localStorage.getItem('logUnitsOpen') !== '0';
   ub.addEventListener('toggle', () => localStorage.setItem('logUnitsOpen', ub.open ? '1' : '0'));
   try { UNITS.hide = new Set(JSON.parse(localStorage.getItem('logUnitsHide') || '[]')); } catch (e) { UNITS.hide = new Set(); }
-  try { UNITS.open = new Set(JSON.parse(localStorage.getItem('logUnitsProcs') || '[]')); } catch (e) { UNITS.open = new Set(); }
+  try { UNITS.fold = JSON.parse(localStorage.getItem('logUnitsFold') || '{}') || {}; } catch (e) { UNITS.fold = {}; }
   const [sk, sd] = (localStorage.getItem('logUnitsSort') || '').split(':');
   if (COLS.some(c => c.k === sk)) { UNITS.sort = sk; UNITS.dir = sd === '-1' ? -1 : 1; }
   $('#logUnits thead').innerHTML = '<tr>' + COLS.map(c =>   // the head of a column sorts by it
@@ -197,7 +224,11 @@ export function init() {
     localStorage.setItem('logUnitsHide', JSON.stringify([...UNITS.hide]));
     drawUnits();
   });
-  $('#logWhich').onchange = () => { if (std()) LOG.unit = EASY_UNIT; loadLog(); };
+  $('#logWhich').onchange = () => { LOG.sel = null; loadLog(); drawUnits(); };
+  $('#logScope').addEventListener('click', e => {   // a night: its last one, or the journal of every one
+    const b = e.target.closest('[data-scope]'), u = b && LOG.sel && UNITS.all.find(x => x.unit === LOG.sel.unit);
+    if (u) { LOG.sel = b.dataset.scope === 'all' ? {...openOf(u), log: 'unit'} : openOf(u); loadLog(); }
+  });
   $('#logRaw').checked = localStorage.getItem('logRaw') === '1';
   $('#logRaw').onchange = e => { localStorage.setItem('logRaw', e.target.checked ? '1' : '0'); drawLog(); };
   $('#logFind').oninput = $('#logBad').onchange = () => drawLog();
@@ -206,18 +237,22 @@ export function init() {
     LOG.prog = LOG.prog === b.dataset.prog ? '' : b.dataset.prog; drawLog();
   });
   $('#logList').addEventListener('toggle', e => { const k = e.target.dataset && e.target.dataset.key; if (k != null) e.target.open ? LOG.open.add(k) : LOG.open.delete(k); }, true);
-  $('#logUnits').addEventListener('click', e => {   // a service of the table: its journal
+  const pick = e => {   // a line of the table: its log
     const f = e.target.closest('[data-fold]');
-    if (f) {   // the triangle of a night: its programs, and not its journal
-      const u = f.dataset.fold; UNITS.open.has(u) ? UNITS.open.delete(u) : UNITS.open.add(u);
-      localStorage.setItem('logUnitsProcs', JSON.stringify([...UNITS.open]));
+    if (f) {   // the triangle: the programs of this line, and not its log
+      const u = UNITS.all.find(x => x.unit === f.dataset.fold); if (!u) return;
+      UNITS.fold[u.unit] = !unfolded(u);
+      localStorage.setItem('logUnitsFold', JSON.stringify(UNITS.fold));
       drawUnits();
       return;
     }
-    const tr = e.target.closest('tr[data-unit]'); if (!tr) return;
-    LOG.unit = tr.dataset.unit; $('#logWhich').value = 'unit';
-    loadLog(); loadUnits();
-  });
+    const tr = e.target.closest('tr[data-unit]'), u = tr && UNITS.all.find(x => x.unit === tr.dataset.unit); if (!u) return;
+    const p = tr.dataset.sub != null ? subsOf(u)[tr.dataset.sub] : null;
+    if (p && p.log !== u.log) showLog({unit: u.unit, top: u.what, what: p.what.replace(/ \(run \d+\)$/, ''), sub: true, log: p.log, runner: u.runner, camera: p.camera});
+    else if (openOf(u)) showLog(openOf(u));
+  };
+  $('#logUnits').addEventListener('click', pick);
+  $('#logUnits').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('tr[data-unit]')) { e.preventDefault(); pick(e); } });
   $('#logRun').onchange = loadLog;
   const again = async () => { if (LOG_BUSY) return; LOG_BUSY = true; try { await loadLog(); } finally { LOG_BUSY = false; } };
   setInterval(() => { if (live() && fmdtShown()) again(); }, 1000);   // FMDT: its progress line moves at each frame

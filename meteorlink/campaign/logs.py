@@ -29,7 +29,7 @@ def journal(unit, n):
 
 
 def log_view(which, n, run="", runner=None, camera=None, unit=None):
-    """runner: the camera of Monitor ("" the runner of before); None: the one that records. camera: the preview of
+    """runner: whose night it is ("-": the one runner of before, which has no id); None: the one that records. camera: the preview of
     this camera key (which=preview; None: the oldest preview). unit: the service whose journal is asked (which=unit)."""
     if which == "unit":
         return journal(unit, n)
@@ -37,9 +37,10 @@ def log_view(which, n, run="", runner=None, camera=None, unit=None):
         rid = runner if runner and re.fullmatch(nightrun.RUNNER_RE, runner) and os.path.isdir(nightctl.files(runner)["dir"]) else None
         path = os.path.join(nightctl.files(rid)["dir"], "schedule_console.log") if rid else None
         return {"path": path, "runs": [], "lines": terminal_lines(tail_lines(path, n, 4 * 1024 * 1024)) if path and os.path.exists(path) else []}
-    if runner and runner not in nightctl.runner_ids():
+    rid = None if runner == "-" else runner
+    if runner and rid not in nightctl.runner_ids():
         return {"path": None, "lines": [], "runs": [], "error": "no night of the runner %s" % runner}
-    night, procs, _ = current_night(runner or None) if runner else current_night()
+    night, procs, _ = current_night(rid) if runner else current_night()
     res = {"path": None, "lines": [], "runs": []}
     out = night.get("out")
     if which == "acq" and out:

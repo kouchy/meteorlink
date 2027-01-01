@@ -260,10 +260,22 @@ writes its results, and the summary appears in Monitor.
 
 The **Logs** tab shows what each program writes, and the state of the services the night relies on.
 
-![The Logs tab: the state of the systemd services, the choice of the log, then the text of the log](../../assets/screens/campaign-logs.webp){ width="100%" }
+![The Logs tab: the state of the systemd services, then the text of a log](../../assets/screens/campaign-logs.webp){ width="100%" }
 
-Choose the log in the **Log** list: the console of FMDT, the log of the acquisition, the log of the night runner. With
-*live* ticked, it follows what is written.
+**Click a line of the table to read its log** under it; the title above the text says which one is shown.
+
+| The line | What it opens |
+|---|---|
+| **night of** a camera | the log of its night runner: what was started, what ended, why. **This night** is its last night, with the works that follow its end; **All nights** is the journal of its service, where a night that could not start says why |
+| under it: **camera driver** | the log of the acquisition: a status every 10 s, the messages of the camera |
+| under it: **FMDT** | its console, as in a terminal. A night has several runs of FMDT: choose one in **FMDT run**, the newest first |
+| under it: **encoder** | file by file, what was encoded in an 8-bit video, in how much time and how much smaller; only for a night that has one |
+| **schedule of** a camera | the journal of the scheduler of its nights |
+| **dashboard** | its journal. While a camera preview runs, a line under it opens the log of the preview |
+| the other services | their journal. Not that of the network, which names the Wi-Fi networks around |
+
+With *live* ticked, the log follows what is written. In the **Standard** mode the table is not shown, unless a service failed: the **Log** list gives three
+logs, the night, the camera (those of the camera shown in Monitor) and the dashboard.
 
 The journals of the services, the log of the night runner, that of the acquisition and that of the encoder are **laid out**: a line per
 entry, with its time (UTC), the program that wrote it and its message; the date is written once, above its lines. Rest the
@@ -288,24 +300,23 @@ the files the system keeps in memory. A memory that grows night after night is w
 [reporting](https://github.com/kouchy/meteorlink/issues).
 
 FMDT, the camera driver, the keeper and the encoder are not services of their own: the night starts them, so they live inside the
-service of the night. The line of a night that runs has a **triangle** before its name: a click shows its programs, a
-line each (night runner, camera driver, FMDT with the number of its run, GPS log, keeper, encoder), with how long each has
-run, its CPU and its memory. The choice is kept by the browser. The works a night leaves behind when it ends (the
+service of the night. The line of a night has a **triangle** before its name, which shows or hides its programs, a
+line each: while it runs, all of them (night runner, camera driver, FMDT with the number of its run, GPS log, keeper, encoder), with how long each has
+run, its CPU and its memory; once it is over, those that wrote a log. The programs of the last night are shown until you close
+them, and the browser keeps that choice. The works a night leaves behind when it ends (the
 last pass of the keeper, the end of the encoder, the packing of the logs of FMDT, a buffer removed from Monitor) are services of a moment:
-each has a line while it runs, and leaves the table when it is done. What they say is in the log of the night runner.
+each has a line while it runs, and leaves the table when it is done. What they say is in the log of the night runner, but for the encoder, which has its own.
+
+On a machine without systemd, the table lists the nights, their programs, the schedules and the previews: their logs are read the same way.
 
 In the top right corner of the section, **Show** opens a menu with a box per state (*active (running)*,
-*active (exited)*, *inactive (dead)*, *failed*...), which shows or hides the services in it, with their number; the title of the
+*active (exited)*, *inactive (dead)*, *failed*...), which shows or hides the services in it, with their number (the last night is always listed); the title of the
 section says how many are not shown, and still counts
 the failed ones. **Click the head of a column** to sort by it: once one way, once more the other way, a third time
 the order of the list again. Sorted by CPU or memory, the lines stay where they are
 while the pointer is on them. The browser remembers both choices. On a phone the table scrolls sideways in its own frame.
 
-*encoder*, in the **Log** list of the **Advanced** mode, says file by file what was encoded, in how much time and how much smaller.
-
-**Click a service** to read its journal in place of the log (not that of the network, which names the Wi-Fi networks
-around); *scheduler
-of the nights of this camera*, in the **Log** list, opens the journal of the scheduler of the camera shown in Monitor. Attach the logs when
+Attach the logs when
 you [report a problem](https://github.com/kouchy/meteorlink/issues).
 
 Next, the night over: [Review it](review.md).

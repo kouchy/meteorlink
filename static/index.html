@@ -571,20 +571,17 @@
 <!-- ============================== LOGS ============================== -->
 <section class="tab" id="tab-logs">
   <p class="intro" data-std>What the programs said, line by line: warnings in yellow, errors in red. Useful when an alert is not clear, or to report a problem.</p>
-  <p class="intro" data-adv="only">Raw log files for troubleshooting: acquisition.log (status every 10 s, errors), the night runner's log (night_runner.log: what it started, FMDT runs, waits), FMDT messages of the current run, the journal of the encoder of the 8-bit videos, the preview log, and the journal of each systemd service of the campaign (the dashboard, the night runners, the schedulers of the nights): click a service of the table.</p>
+  <p class="intro" data-adv="only">What each program writes, for troubleshooting. <b>Click a line of the table</b>: a service opens its journal, a night the log of its night runner. The lines under a night are its programs (the camera driver, FMDT, the encoder of the 8-bit videos), each with its own log, kept after the night.</p>
   <details class="adv" id="logUnitsBox" data-adv="state" open><summary>systemd services <span class="note" id="logUnitsNote"></span></summary>
     <span class="setw" id="logUnitsShowW"><button class="btn" type="button" id="logUnitsShowBtn" title="Which services are listed, by their state">Show ▾</button>
       <div class="pop" id="logUnitsShow" hidden role="group" aria-label="States of the services shown"></div></span>
     <label id="logUnitsSortL">Sort by<select id="logUnitsSort"></select></label>
     <table id="logUnits"><thead></thead><tbody></tbody></table></details>
+  <h3 id="logTitle">Log</h3>
   <div class="row">
-    <label>Log<select id="logWhich"><option value="fmdt">FMDT console (command + stdout + stderr, live, as in a terminal)</option>
-      <option value="acq">acquisition.log</option><option value="console">night runner (night_runner.log)</option>
-      <option value="encoder">encoder (8-bit videos: what was encoded, how late it is)</option>
-      <option value="fmdt_err">FMDT stderr (progress)</option>
-      <option value="fmdt_out">FMDT stdout (tracks.txt)</option><option value="preview">preview acquisition.log</option>
-      <option value="schedule">scheduler of the nights of this camera (journal of its service)</option>
-      <option value="unit">journal of a systemd service (click one in the table above)</option></select></label>
+    <label data-std>Log<select id="logWhich"><option value="console">the night: what was started, what ended</option>
+      <option value="acq">the camera: its rates, its messages</option><option value="unit">the dashboard: its own messages</option></select></label>
+    <span class="seg" id="logScope" role="group" aria-label="Which nights of this camera" hidden><button type="button" data-scope="night" title="The log of the night runner (night_runner.log): the last night of this camera, and the works that follow its end">This night</button><button type="button" data-scope="all" title="The journal of its service: every night of this camera, and what kept one from starting">All nights</button></span>
     <label id="logRunL" style="display:none">FMDT run<select id="logRun"></select></label>
     <label data-adv="only">Lines<input id="logN" type="number" value="2000" size="5"></label>
     <button class="btn" id="logBtn">Refresh</button>

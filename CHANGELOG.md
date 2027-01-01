@@ -12,6 +12,10 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
   Standard: fewer tiles in Monitor, fewer fields in Start, a simpler Viewer, three logs, six sections in Machine. It hides
   and changes nothing: a night is recorded the same way, what warns is always shown, and so is a setting that is not at its
   default. **Who used the page before finds everything again with Advanced**, asked once at the top of the page.
+- **Logs: a log is chosen in the table of the services**, and the **Log** list is gone from the Advanced mode. A click on a night
+  opens the log of its night runner (**This night**) or the journal of its service (**All nights**); the lines under it, kept
+  after the night, open those of the camera driver, of FMDT and of the encoder. Each camera has its own: the list showed the
+  one of Monitor without saying it. The separate stdout and stderr of FMDT are no longer shown: its console holds both.
 - **Logs: the journals and the logs are laid out, a line per entry**: the time, the program in its colour, the
   message with its paths, values and numbers marked; warnings in yellow, errors in red. **Find** and **problems only**
   leave out the rest, a line repeated is counted, the trace of an error of Python folds into one entry. **raw text**

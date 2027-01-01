@@ -303,8 +303,8 @@ when it waits more than 10 minutes and more than twice its own length.
 - `camera`: `<driver> configure`, and the preview, a short acquisition in `/dev/shm` of a camera that does not
   record (one per camera, several at once). `live`: the latest frame being written, pixels at 0, black level, estimate
   of the compression.
-- `logs`: the Logs tab (acquisition, night runner, preview, FMDT runs). `units`: the systemd units shown there
-  (`GET /api/units`), read only with `systemctl show`.
+- `logs`: the text of a log of the Logs tab (acquisition, night runner, encoder, preview, FMDT runs, journals). `units`: the table
+  it is chosen in (`GET /api/units`): the systemd units, read only with `systemctl show`, and under a night the logs of its programs.
 - `recordinghost`: `install()`, called by `campaign.py`, gives `recording` a `CampaignHost` (the nights are on the
   disks, one may be running) and lets it follow the per-frame logs of FMDT.
 

@@ -55,6 +55,7 @@ from meteorlink.machine import machine      # noqa: E402  (standard library only
 from meteorlink.machine import netconf      # noqa: E402  (the real checks of a change of the network)
 from meteorlink.machine import timesource   # noqa: E402  (the real check of the server addresses and the names of the states)
 from meteorlink.campaign import codec       # noqa: E402  (the real texts and choices of the codec; no video is made)
+from meteorlink.campaign import units       # noqa: E402  (which log each program of a night writes)
 from meteorlink.campaign import drivers     # noqa: E402  (the real manifests of drivers/: their settings, rates, codecs; no driver is run)
 from meteorlink.campaign import presets     # noqa: E402  (the real check of an FMDT preset; the presets of the user stay in memory)
 sys.path.insert(0, HERE)
@@ -1738,15 +1739,22 @@ def tracks_table(tracks, n):
 def units_view(w, now):
     u = lambda unit, what, active, sub, since, user=True, enabled="enabled": {
         "unit": unit, "user": user, "what": what, "active": active, "sub": sub, "result": "success", "enabled": enabled,
-        "restarts": 0, "level": "ok" if active == "active" else "", "since": now - since, "journal": unit != "NetworkManager.service"}
+        "restarts": 2 if w.scenario == "problems" and unit == "gpsd.service" else 0, "level": "ok" if active == "active" else "", "since": now - since, "journal": unit != "NetworkManager.service"}
     on = bool(w.run)
     night = u("meteorlink-night@demo.service", "night of the demo camera", *(("active", "running", 8000) if on else ("inactive", "dead", 30000)))
     if on:   # a night that runs says its programs
-        night["procs"] = [{"pid": 4100 + i, "what": what, "since": now - 8000 + late, "cpu": cpu, "mem": mem}
+        night["procs"] = [{"pid": 4100 + i, "what": what, "log": units.LOG_OF.get(what.split(" (")[0]), "since": now - 8000 + late, "cpu": cpu, "mem": mem}
                           for i, (what, late, cpu, mem) in enumerate((("night runner", 0, 1.2, 38 << 20), ("camera driver", 3, 41.0, 310 << 20),
                                                                       ("FMDT (run 1)", 5, 163.0, 980 << 20), ("GPS log", 2, 0.0, 3 << 20)))]
+    n, run = w.last if w.last else (None, None)
+    if n:   # the logs of the last night, its end come or not (units.night_logs)
+        night.update(runner="demo", last=True, log="console" if run else None, logs=[
+            {"log": units.LOG_OF[x], "what": x} for x in ("camera driver", "FMDT") + (("encoder",) if run and run.get("codec") else ())])
+    dash = u("meteorlink-campaign.service", "dashboard", "active", "running", 86400)
+    if w.preview:
+        dash["logs"] = [{"log": "preview", "camera": w.preview.get("camera"), "what": "preview of the demo camera"}]
     return {"systemd": True, "units": [
-        u("meteorlink-campaign.service", "dashboard", "active", "running", 86400), night,
+        dash, night,
         u("gpsd.service", "GPS receiver", "active", "running", 90000, False), u("chrony.service", "clock", "active", "running", 90000, False),
         u("NetworkManager.service", "network", "active", "running", 90000, False)]}
 

@@ -252,6 +252,66 @@ class Units(unittest.TestCase):
         self.assertNotIn("meteorlink-night@a.service#77", units.SAMPLES)
 
 
+    def test_logs(self):
+        """Each line says the log it opens; a night those of its programs that are on the disk, after its end too; what
+        systemd does not know has a line as well."""
+        d = tempfile.mkdtemp()
+        try:
+            out = os.path.join(d, "night", "East")
+            p = units.layout.Paths(out, layout=2)
+            for x in (p.acquisition, p.recording, p.events, os.path.join(p.runs, "20270101_200000_run_1")):
+                os.makedirs(x)
+            for x in (os.path.join(p.acquisition, "acquisition.log"), os.path.join(p.acquisition, "night_runner.log")):
+                open(x, "w").close()
+            plan = {"camera_name": "East", "out": out, "night": "2027-01-01", "created": 5}
+            state = {"console_log": os.path.join(p.acquisition, "night_runner.log"), "status": "finished"}
+            both = [{"log": "acq", "what": "camera driver"}, {"log": "fmdt", "what": "FMDT"}]
+            self.assertEqual(units.night_logs(plan, state), ("console", both))
+            open(os.path.join(p.events, units.encoder.JOURNAL), "w").close()
+            self.assertEqual(units.night_logs(plan, state)[1], both + [{"log": "encoder", "what": "encoder"}])
+            self.assertEqual(units.night_logs(plan, dict(state, console_log=os.path.join(d, "gone"))), (None, both + [{"log": "encoder", "what": "encoder"}]))
+            self.assertEqual(units.night_logs({}, {}), (None, []))
+            from meteorlink.campaign import camera, schedule
+            unit = lambda name, active, sub: "Id=%s\nLoadState=loaded\nActiveState=%s\nSubState=%s\nResult=success\nNRestarts=0\n" % (name, active, sub)
+
+            def read(systemctl, answers, rids, views=(), pv=(), st=state, run=False):
+                with mock.patch.object(units, "run", side_effect=answers), mock.patch.object(units.shutil, "which", return_value=systemctl), \
+                        mock.patch.object(units.nightctl, "runner_ids", return_value=rids), mock.patch.object(units.nightctl, "plan", return_value=plan), \
+                        mock.patch.object(units.nightctl, "state", return_value=st), mock.patch.object(units.nightctl, "running", return_value=run), \
+                        mock.patch.object(camera, "previews", return_value=list(pv)), mock.patch.object(schedule, "views", return_value={"schedules": list(views)}):
+                    return units._read()
+            # with systemd: a night that is over keeps its logs; its last works open the log that tells them; the previews are of the dashboard
+            listed = "".join("meteorlink-%s-east-20270101_200000.service loaded active running x\n" % x for x in ("encode", "pack"))
+            show = "\n".join([unit("meteorlink-campaign.service", "active", "running"), unit("meteorlink-night@east.service", "inactive", "dead"),
+                              unit("meteorlink-encode-east-20270101_200000.service", "active", "running"), unit("meteorlink-pack-east-20270101_200000.service", "active", "running")])
+            r = read("/usr/bin/systemctl", [(0, listed), (0, show), (0, "")], ["east"], pv=[{"camera": "demo:a", "camera_name": "A"}])["units"]
+            self.assertEqual([(u["what"], u.get("log"), u.get("runner")) for u in r], [
+                ("dashboard", None, None), ("night of East", "console", "east"), ("encoder, last pass (East)", "encoder", "east"), ("logs of FMDT, packing (East)", "console", "east")])
+            self.assertEqual(r[0]["logs"], [{"log": "preview", "camera": "demo:a", "what": "preview of A"}])
+            self.assertEqual(([x["log"] for x in r[1]["logs"]], r[1]["last"], "procs" in r[1]), (["acq", "fmdt", "encoder"], True, False))
+            # without: the nights, the schedules and the previews still have a line, without a journal
+            r = read(None, [], ["east", None], views=[{"unit": "s.service", "runner": "east", "camera_name": "East", "systemd": False, "scheduler_alive": True}], pv=[{"camera": "demo:a"}])
+            self.assertFalse(r["systemd"])
+            self.assertEqual([(u["what"], u["active"], u["journal"], u.get("log"), u.get("runner")) for u in r["units"]], [
+                ("dashboard", "active", False, None, None), ("night of East", "inactive", False, "console", "east"), ("night of East", "inactive", False, "console", units.OLD_RUNNER),
+                ("schedule of East", "active", False, "schedule", "east")])
+            self.assertEqual(read(None, [], ["east"], st={}, run=False)["units"][0]["log"], None)   # planned again, not started yet: no log of the runner
+            with mock.patch.object(units, "programs", return_value=[{"pid": 5, "what": "FMDT", "log": "fmdt"}]) as programs:
+                u = read(None, [], ["east"], st=dict(state, launch="20270101_200000", pids={"runner": 4, "fmdt": 5, "gps": None}), run=True)["units"][0]
+            self.assertEqual((u["active"], u["since"], u["procs"][0]["pid"], programs.call_args[0][1]), ("active", 1798833600.0, 5, [4, 5]))
+            # the one runner of before has no id: the page names it, and it is that one that is read
+            from meteorlink.campaign import logs
+            with mock.patch.object(logs.nightctl, "runner_ids", return_value=["east", None]), \
+                    mock.patch.object(logs, "current_night", return_value=({"console_log": state["console_log"]}, {}, {})) as night:
+                self.assertEqual(logs.log_view("console", 5, runner=units.OLD_RUNNER)["path"], state["console_log"])
+                self.assertEqual(night.call_args[0], (None,))
+                logs.log_view("console", 5, runner="east")
+                self.assertEqual(night.call_args[0], ("east",))
+                self.assertIn("no night of the runner", logs.log_view("console", 5, runner="west")["error"])
+        finally:
+            shutil.rmtree(d)
+
+
 class DiskMissing(unittest.TestCase):
     def missing(self, path, at, mount=None, fstab="/"):
         with mock.patch.object(nightrun, "mount_of", return_value=at), \

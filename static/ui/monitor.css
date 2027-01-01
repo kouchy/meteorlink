@@ -101,8 +101,12 @@ h3.pathsH .sub { font-size: var(--fs-sm); font-weight: 400; color: var(--text-mu
 #logUnitsShow label.cb { font-size: var(--fs-md); gap: var(--sp-2); white-space: nowrap; }
 #logUnitsSortL { display: none; }   /* (the heads sort, on a phone too: the list is not shown) */
 #logUnits tr.unitrow { cursor: pointer; }
+#logUnits tr.unitrow:hover td { background: var(--surface-2); }
 #logUnits tr.unitrow.sel td { background: var(--accent-bg); }
-/* a night that runs: a triangle before its name shows its programs, a line each, set back under it */
+#logUnits tr.unitrow:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+#logUnits tr.procrow.sel td { color: var(--text); }
+#logTitle { margin: var(--sp-3) 0 0; overflow-wrap: anywhere; }
+/* a night, the dashboard with a preview: a triangle before its name shows its programs, a line each, set back under it */
 #logUnits .fold { all: unset; cursor: pointer; display: inline-block; width: 1.3em; margin-left: -.2em; color: var(--text-muted); text-align: center; font-size: 1.15em; line-height: 1; }
 #logUnits .fold::before { content: '▸'; }
 #logUnits .fold[aria-expanded=true]::before { content: '▾'; }

@@ -5,15 +5,21 @@ the memory each one takes (its control group: every process it started). Read-on
 
 A night that runs also says its programs, one by one (`procs`: the runner, the camera driver, FMDT, the keeper, the encoder, the GPS
 log), and the works a night leaves behind when it ends are listed while they run (the last pass of the keeper, the
-packing of the logs of FMDT, a buffer removed from Monitor): units of their own, made by systemd-run."""
+packing of the logs of FMDT, a buffer removed from Monitor): units of their own, made by systemd-run.
+
+The table of Logs is also where a log is chosen: each line says the log it opens (`log`, a kind of logs.log_view, of the
+runner `runner`), and a night the logs of its programs (`logs`), kept after its end: those of the last night of its camera.
+A night, a schedule, a preview that systemd does not know (a machine without it) have a line too."""
 
 import os
 import re
 import shutil
+import sys
 import time
 
 from meteorlink.campaign import nightctl
 from meteorlink.core import Cached, run
+from meteorlink.recording import encoder, layout
 
 PROPS = ("Id", "Description", "LoadState", "ActiveState", "SubState", "Result", "NRestarts", "UnitFileState",
          "ActiveEnterTimestamp", "InactiveEnterTimestamp", "ControlGroup", "CPUUsageNSec", "MemoryCurrent")
@@ -26,16 +32,19 @@ SYSTEM = (("meteorlink-power.service", "power meter"), ("meteorlink-cpu.service"
           ("gpsd.service", "GPS receiver"), ("chrony.service", "clock"), ("NetworkManager.service", "network"))
 # the works that outlive the night that started them (nightrun.py, keepleft.py): units made by systemd-run --collect,
 # which systemd forgets when they end
-AFTER = (("meteorlink-keep-", "keeper, last pass", True), ("meteorlink-encode-", "encoder, last pass", True),
-         ("meteorlink-pack-", "logs of FMDT, packing", True),
-         ("meteorlink-keepleft-", "buffer left, removal", False))   # True: named after the runner of its night
+AFTER = (("meteorlink-keep-", "keeper, last pass", "console"), ("meteorlink-encode-", "encoder, last pass", "encoder"),
+         ("meteorlink-pack-", "logs of FMDT, packing", "console"),
+         ("meteorlink-keepleft-", "buffer left, removal", None))   # the log that tells it; None: not named after the runner of its night
 MEMBERS = (("runner", "night runner"), ("driver", "camera driver"), ("fmdt", "FMDT"), ("gps", "GPS log"), ("keeper", "keeper"), ("encoder", "encoder"))
+LOG_OF = {"night runner": "console", "keeper": "console", "camera driver": "acq", "FMDT": "fmdt", "encoder": "encoder"}   # the log a program writes in
 SCRIPTS = {"nightrun.py": "night runner", "keeper.py": "keeper", "encoder.py": "encoder", "logz.py": "logs of FMDT, packing", "gpspipe": "GPS log"}
 try:
     CLK_TCK = os.sysconf("SC_CLK_TCK")
 except (OSError, ValueError, AttributeError):
     CLK_TCK = 100
 PROC = "/proc"
+SAID = set()       # what _quiet() told already
+OLD_RUNNER = "-"   # how the page names the one runner of before, which has no id (logs.log_view)
 JOURNAL = ("chrony", "gpsd", "meteorlink-")   # the system services whose journal the page shows: not the network's,
                                               # which names the Wi-Fi networks around
 
@@ -175,7 +184,17 @@ def members(d, state, now):
             pids = [int(x) for x in f.read().split()]
     except (OSError, ValueError):
         return []
-    known = dict((state or {}).get("pids") or {}, **{k: ((state or {}).get(k) or {}).get("pid") for k in ("keeper", "encoder")})
+    return programs(d["Id"], pids, state, now)
+
+
+def _known(state):
+    """The processes the runner says it started, and itself: {what: pid}."""
+    return dict((state or {}).get("pids") or {}, **{k: ((state or {}).get(k) or {}).get("pid") for k in ("keeper", "encoder")})
+
+
+def programs(unit, pids, state, now):
+    """These processes of a night, as members() gives them."""
+    known = _known(state)
     by_pid = {known.get(k): what for k, what in MEMBERS if known.get(k)}
     out, boot = [], _btime()
     for pid in pids:
@@ -187,25 +206,41 @@ def members(d, state, now):
         if pid not in by_pid and what == MEMBERS[0][1] and known.get("runner") in pids:
             continue   # a child of the runner about to become another program: it still has its command line
         n = re.search(r"_run_(\d+)(?:/|$)", " ".join(argv)) if what == "FMDT" else None   # the folder of its logs
-        out.append({"pid": pid, "what": what + (" (run %s)" % n.group(1) if n else ""), "since": int(start) if boot else None,
-                    "cpu": rate("%s#%d" % (d["Id"], pid), cpu, now), "mem": mem})
+        out.append({"pid": pid, "log": LOG_OF.get(what), "what": what + (" (run %s)" % n.group(1) if n else ""), "since": int(start) if boot else None,
+                    "cpu": rate("%s#%d" % (unit, pid), cpu, now), "mem": mem})
     rank = {what: i for i, (_, what) in enumerate(MEMBERS)}
     return sorted(out, key=lambda m: (rank.get(m["what"].split(" (")[0], len(rank)), m["since"] or 0, m["pid"]))
 
 
+def night_logs(plan, state):
+    """The logs of the last night of a runner that are on the disk: (the one of the runner: "console", or None when it
+    wrote none, those of its programs: [{"log", "what"}])."""
+    out, path, L = plan.get("out"), state.get("console_log"), []
+    if out:
+        p = layout.Paths(out)
+        if os.path.exists(os.path.join(p.acquisition, "acquisition.log")):
+            L.append("camera driver")
+        if p.run_dirs():
+            L.append("FMDT")
+        if os.path.exists(os.path.join(p.events, encoder.JOURNAL)):
+            L.append("encoder")
+    return "console" if path and os.path.exists(path) else None, [{"log": LOG_OF[w], "what": w} for w in L]
+
+
 def _after(rids):
-    """The works of the end of a night that run now: {unit: what}. Units of a moment, found by their name."""
+    """The works of the end of a night that run now: {unit: (what, its runner or None, the log that tells it or None)}.
+    Units of a moment, found by their name."""
     patterns = [a[0] + "*" for a in AFTER]
     text = run(["systemctl", "--user", "list-units", "--all", "--plain", "--no-legend", "--"] + patterns, timeout=8)[1]
     out = {}
     for line in (text or "").splitlines():
         unit = (line.split() or [""])[0]
-        for prefix, what, named in AFTER:
+        for prefix, what, log in AFTER:
             if unit.startswith(prefix) and unit.endswith(".service"):
                 rest = unit[len(prefix):]
-                rid = next((r for r in sorted(filter(None, rids), key=len, reverse=True) if rest.startswith(r + "-")), None) if named else None
+                rid = next((r for r in sorted(filter(None, rids), key=len, reverse=True) if rest.startswith(r + "-")), None) if log else None
                 cam = (nightctl.plan(rid) or {}).get("camera_name") if rid else None
-                out[unit] = "%s%s" % (what, " (%s)" % cam if cam else "")
+                out[unit] = ("%s%s" % (what, " (%s)" % cam if cam else ""), rid, log if rid else None)
     return out
 
 
@@ -214,25 +249,46 @@ def _show(names, user):
     return parse_show(run(cmd + ["--"] + list(names), timeout=8)[1])
 
 
-def _read():
-    if not shutil.which("systemctl"):
-        return {"systemd": False, "units": []}
-    what = {u: "dashboard" for u in DASHBOARD}
-    rids, nights = nightctl.runner_ids(), {}
-    for rid in rids:
-        cam = (nightctl.plan(rid) or {}).get("camera_name")
-        what[nightctl.unit_of(rid)] = "night of %s" % cam if cam else "night"
-        nights[nightctl.unit_of(rid)] = rid
+def _plain(unit, what, on, **more):
+    """A line for what systemd does not know: the same fields as a unit, `systemd` False."""
+    return dict({"unit": unit, "user": True, "systemd": False, "what": what, "active": "active" if on else "inactive", "sub": "running" if on else "dead",
+                 "result": None, "enabled": None, "restarts": 0, "level": "ok" if on else "", "journal": False, "cpu": None, "mem": None, "since": None}, **more)
+
+
+def _quiet(f, other):
+    """f(), or `other` when it fails: a detail that cannot be read never takes the table away. Said once in the journal."""
     try:
-        after = _after(rids)
-    except Exception:   # (never the table for the works of the end)
-        after = {}
-    what.update(after)
+        return f()
+    except Exception as e:
+        said = "%s: %s" % (type(e).__name__, e)
+        if said not in SAID and len(SAID) < 50:
+            SAID.add(said)
+            print("(WW) the table of the services (Logs): a detail cannot be read: %s" % said, file=sys.stderr, flush=True)
+        return other
+
+
+def _read():
     from meteorlink.campaign import schedule
-    for v in schedule.views()["schedules"]:   # the scheduler of the nights of each camera that has a schedule
+    from meteorlink.campaign.camera import previews
+    from meteorlink.campaign.night import nights_shown, tag_time
+    systemd, now = bool(shutil.which("systemctl")), time.monotonic()
+    what = {u: "dashboard" for u in DASHBOARD}
+    rids, nights, names = nightctl.runner_ids(), {}, {}
+    for rid in rids:
+        unit, cam = nightctl.unit_of(rid), (nightctl.plan(rid) or {}).get("camera_name")
+        names[unit] = what[unit] = "night of %s" % cam if cam else "night"
+        nights[unit] = rid
+    after = _quiet(lambda: _after(rids), {}) if systemd else {}
+    what.update({u: a[0] for u, a in after.items()})
+    plans = {}   # unit -> the schedule of a camera
+    for v in _quiet(lambda: schedule.views()["schedules"], []):   # the scheduler of the nights of each camera that has a schedule
+        plans[v["unit"]] = v
         what[v["unit"]] = "schedule of %s" % (v.get("camera_name") or v["runner"])
-    units, now = [], time.monotonic()
-    for user, wanted in ((True, what), (False, dict(SYSTEM))):
+    last = {r for r, _, _ in _quiet(nights_shown, [])}   # the cameras of the last night
+    seen_by = [{"log": "preview", "camera": p.get("camera"), "what": "preview of %s" % (p.get("camera_name") or p.get("camera_label") or "the camera")}
+               for p in _quiet(previews, [])]
+    units = []
+    for user, wanted in ((True, what), (False, dict(SYSTEM))) if systemd else ():
         for d in _show(wanted, user):
             if d.get("LoadState") != "loaded":
                 continue   # not installed on this machine
@@ -247,15 +303,36 @@ def _read():
                           "journal": (user or d["Id"].startswith(JOURNAL)) and d["Id"] not in after,
                           "cpu": rate(d["Id"], cpu, now), "mem": mem,
                           "since": stamp(d.get("ActiveEnterTimestamp" if on else "InactiveEnterTimestamp"))})
-            if on and d["Id"] in nights:   # a night that runs: its programs, one by one
-                try:
-                    units[-1]["procs"] = members(d, nightctl.state(nights[d["Id"]]), now)
-                except Exception:   # (never the table for a program that left meanwhile)
-                    units[-1]["procs"] = []
+            if on and d["Id"] in nights:   # a night that runs: its programs, one by one (a program may leave meanwhile)
+                units[-1]["procs"] = _quiet(lambda: members(d, nightctl.state(nights[d["Id"]]), now), [])
+            if d["Id"] in after:
+                units[-1].update(runner=after[d["Id"]][1], log=after[d["Id"]][2])
+    told = {u["unit"]: u for u in units}
+    for unit, rid in nights.items():   # the logs of the last night of each camera, and a line for one systemd does not know
+        plan = nightctl.plan(rid) or {}
+        state = _quiet(lambda: nightctl.state(rid, plan), {}) or {}
+        log, logs = _quiet(lambda: night_logs(plan, state), (None, []))
+        if unit not in told:
+            on = nightctl.running(state)
+            if not (on or log or logs):
+                continue
+            told[unit] = _plain(unit, names[unit], on, since=tag_time(state.get("launch")) if on else None)
+            units.append(told[unit])
+            if on:
+                told[unit]["procs"] = _quiet(lambda: programs(unit, [p for p in _known(state).values() if p], state, now), [])
+        told[unit].update(runner=rid or OLD_RUNNER, log=log, logs=logs, last=rid in last)
+    for unit, v in plans.items():
+        if unit not in told and not v.get("systemd"):
+            units.append(_plain(unit, what[unit], bool(v.get("scheduler_alive")), runner=v["runner"], log="schedule"))
+    if seen_by:   # the previews: programs of the dashboard
+        if DASHBOARD[0] not in told:
+            told[DASHBOARD[0]] = _plain(DASHBOARD[0], what[DASHBOARD[0]], True)
+            units.insert(0, told[DASHBOARD[0]])
+        told[DASHBOARD[0]]["logs"] = seen_by
     seen = {u["unit"] for u in units} | {"%s#%d" % (u["unit"], m["pid"]) for u in units for m in u.get("procs", ())}
     for gone in set(SAMPLES) - seen:   # a camera removed, a program that ended: its reading does not stay for ever
         del SAMPLES[gone]
-    return {"systemd": True, "units": units}
+    return {"systemd": systemd, "units": units}
 
 
 UNITS = Cached(1, _read)   # several pages may ask it every second

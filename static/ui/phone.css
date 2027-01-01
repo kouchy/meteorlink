@@ -84,6 +84,7 @@
   #askBody .pft td:first-child { flex: 1; width: auto; } #askBody .pft td:last-child { flex-basis: 100%; }
   /* the services stay a table, which scrolls sideways in its frame: a line each, read across */
   #logUnits td, #logUnits th { white-space: nowrap; }
+  #logUnits tr.procrow.unitrow td { padding-top: var(--sp-2); padding-bottom: var(--sp-2); }   /* (a log is chosen there with a finger) */
   #logUnits .fold { width: 2.2em; margin-left: -.5em; line-height: 1.6; }   /* (the triangle of a night: wide enough for a finger) */
   table.stack tr.warn, table.stack tr.error { padding-inline: var(--sp-2); border-radius: var(--r-sm); }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; }
