@@ -161,6 +161,7 @@ export function rSrcDraw() {   // the button says the source chosen; the sheet f
   if (!$('#r_srcPop').hidden) srcList();
 }
 
+export let rAim = () => null;   // what is under the mouse in the timeline (init)
 export function init() {
   const srcShut = () => { $('#r_srcPop').hidden = true; $('#r_srcBtn').setAttribute('aria-expanded', 'false'); SRC.held = SRC.late = false; };
   $('#r_srcBtn').onclick = e => {   // (the click goes on to the page: the other bubbles of the tab shut on it)
@@ -252,23 +253,30 @@ export function init() {
       const ly = lane === 'sn' ? Math.max(0, Math.min(0.999, (y - snY) / snH)) : (y - 4 - (lane === 'dm' ? 0 : L)) / L;   // 0..1 inside the lane
       const lst = lane === 'gt' ? tlList('gt') : lane === 'sn' ? rOthers() : lane ? tlList('dm') : [];
       const row = lane === 'gt' ? rRows(lst) : lane ? rRowsM(lst) : null, inRow = t => { const [r, n] = row(t); return Math.floor(ly * n) === r; };
-      const over = lst.filter(t => g >= t.gbeg - 4 * fpp && g <= t.gend + 1 + 4 * fpp);
-      const o = over.find(inRow) || over[0];   // markers stacked in the lane: the one of the row under the mouse first
+      const near = lst.filter(t => g >= t.gbeg - 4 * fpp && g <= t.gend + 1 + 4 * fpp);
+      const o = near.find(inRow) || near[0];   // markers stacked in the lane: the one of the row under the mouse first
       const s = lane === 'gt' && !rReadOnly() ? GT.sel : null;   // (read only: the ends of a label are not dragged)
       const held = s && g >= s.gbeg - 6 * fpp && g <= s.gend + 1 + 6 * fpp;
-      const cut = held || (o && GT.arm === 'link') || (y >= 6 && over.some(t => g >= t.gbeg - fpp && g <= t.gend + 1 + fpp)) ? null
+      const cut = held || (o && GT.arm === 'link') || (y >= 6 && near.some(t => g >= t.gbeg - fpp && g <= t.gend + 1 + fpp)) ? null
         : rHoles().filter(h => Math.abs(h[0] - g) <= 4 * fpp && (h[1] >= 0.05 || h[2])).sort((a, b) => Math.abs(a[0] - g) - Math.abs(b[0] - g))[0];
       if (cut) return {kind: 'cut', o: cut};
       if (held && (row(s)[1] === 1 || inRow(s))) return {kind: 'edge', o: s, which: g < (s.gbeg + s.gend + 1) / 2 ? 'beg' : 'end'};
       if (o) return {kind: lane, o};
-      const m = rMeteors().filter(t => g >= t.gbeg - 4 * fpp && g <= t.gend + 4 * fpp).sort((a, b) => (a.gend - a.gbeg) - (b.gend - b.gbeg))[0];
+      const hid = $('#r_hidefp').checked;   // (the false positives are not drawn: not aimed at)
+      const m = rMeteors().filter(t => !(hid && (t.class || (gtOf(t) || {}).class) === 'false positive') && g >= t.gbeg - 4 * fpp && g <= t.gend + 4 * fpp).sort((a, b) => (a.gend - a.gbeg) - (b.gend - b.gbeg))[0];
       return m ? {kind: 'near', o: m} : null;
     };
-    const light = h => {   // drawn again only when it changes
-      const was = R.hover; if (h ? was && was.o === h.o && was.kind === h.kind && was.which === h.which : !was) return;
-      R.hover = h; c.style.cursor = h && h.kind === 'edge' ? 'ew-resize' : 'pointer'; rDrawTimeline();
+    // over: where the mouse is, null when it is elsewhere or a button is held. Each drawing asks again what is there
+    // (rAim): the view or the lists may have changed under a mouse that did not move.
+    let over = null;
+    rAim = () => { const h = over && !R.playing ? aim(over) : null; c.style.cursor = h && h.kind === 'edge' ? 'ew-resize' : 'pointer'; return h; };
+    const light = e => {   // drawn again only when it changes
+      over = e && {clientX: e.clientX, clientY: e.clientY};
+      const h = rAim(), was = R.hover; if (h ? was && was.o === h.o && was.kind === h.kind && was.which === h.which : !was) return;
+      R.hover = h; rDrawTimeline();
     };
-    c.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') light(e.buttons ? null : aim(e)); });   // (a finger has no pointer to show)
+    c.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') light(e.buttons ? null : e); });   // (a finger has no pointer to show)
+    c.addEventListener('pointerup', e => { if (e.pointerType === 'mouse') light(e); });
     c.addEventListener('pointerleave', () => light(null));
     c.onmousedown = e => {
       if (!R.info) return;
@@ -306,12 +314,12 @@ export function init() {
     c.addEventListener('wheel', e => {
       if (!R.info || !rWheelOn()) return;   // wheel zoom off: the page scrolls as usual
       e.preventDefault();
-      rZoom(at(e), e.deltaY > 0 ? 1.4 : 1 / 1.4); light(aim(e));
+      rZoom(at(e), e.deltaY > 0 ? 1.4 : 1 / 1.4);
     }, {passive: false});
     c.ondblclick = rZoomAll;
     c.onmousemove = e => {
       if (!R.info) return;
-      const g = Math.round(at(e)), a = aim(e), hl = a && a.kind === 'cut' ? a.o : null;
+      const g = Math.round(at(e)), hl = R.hover && R.hover.kind === 'cut' ? R.hover.o : null;
       c.title = `frame ${g}` + (rGone(g) ? ' · not kept' : '') +
         (hl ? ` · before frame ${hl[0]}: ` + (hl[1] >= 0.05 ? `nothing recorded for ${rSpan(hl[1])}` : 'no time missing') + (hl[2] ? ', the recording was started again' : '') + ' (click: this frame, the first after it)' : '');
     };

@@ -310,6 +310,8 @@ function rFailed(f) {   // a frame that did not come: said, and the playback sto
     const [a, b] = rGone(f.g) || [f.g, f.g];
     R.img = null; R.meta = null; R.gone = f.g; R.g = f.g; R.shownG = null; rMeteorNav();
     if ($('#r_note')) $('#r_note').hidden = true;
+    if (R.cut && R.cut[0] === f.g) rSayHoles([R.cut], true);
+    R.cut = null;
     rDrawImage(); rDrawTimeline();
     $('#r_info').classList.remove('err');
     $('#r_info').setAttribute('data-changed', '');   // (Standard shows it: why there is no image)

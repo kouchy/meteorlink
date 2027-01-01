@@ -2,7 +2,7 @@ import {$, fmtDur, OV} from '../base/core.js';
 import {up} from '../base/hooks.js';
 import {FKC, GTC, PAL, US} from '../base/theme.js';
 import {GT, gtEntries, gtHas, gtName, gtOf, gtPairs, gtSame, gtTracks, rRows} from './groundtruth.js';
-import {rMeteorNav} from './navigate.js';
+import {rAim, rMeteorNav} from './navigate.js';
 import {ovAlphaOf, ovSelAlpha, ovTxtSize, ovTypeOf, rFitCanvas, rPaint, rShownW} from './overlays.js';
 import {R, rDet, rDetected, rExpected, rHoles, rRowsM, rSecs, tlList, utcStr} from './source.js';
 
@@ -143,8 +143,8 @@ function rDrawTimelineNow() {
   }
   up.timelineOver(x, X, h);
   // what a click would take, under the pointer (navigate.js aim): its marker framed, in each lane that shows it, or its cut
-  const H = R.hover;
-  if (H && !R.playing) {
+  const H = R.hover = rAim();
+  if (H) {
     x.save(); x.strokeStyle = x.fillStyle = x.shadowColor = PAL.playhead; x.shadowBlur = 6; x.lineWidth = 2;
     const frame = (y, hh, rw) => {
       hh = hh / rw[1]; y += rw[0] * hh; hh = Math.max(2, hh - (rw[1] > 1 ? 1 : 0));
