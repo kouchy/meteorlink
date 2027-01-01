@@ -267,8 +267,7 @@
   #r_pvBox.folded b, #gt_bar.folded b, #ol_bar.folded b, #tl_bar.folded b { font-weight: 600; }
   #tl_bar.folded .tl-head > b { flex: 0 0 auto; }
   #tl_bar:not(.notl) { padding: var(--sp-2) !important; }
-  #r_below { gap: var(--sp-2); margin: 0 0 var(--sp-2); } .bsplit { display: none; }   /* (the same space between the blocks) */
-  #tab-replay:has(#r_pvBox.folded) #r_below { margin-top: var(--sp-2); }
+  #r_below { gap: var(--sp-2); margin: var(--sp-2) 0; } .bsplit { display: none; }   /* (the same space between the blocks) */
   #tl_bar .tl-head > b { flex: 1 1 auto; min-width: max-content; margin-right: 0; white-space: nowrap; }
   #tl_bar:not(.notl):not([data-det="1"]) :is(#r_legend, #r_info:not(.err)) { display: none !important; }   /* (the details: asked for, on a phone) */
   #tab-replay #r_view:has(#r_pvBox.folded) { position: static; }   /* (it scrolls with the page; the colour of the preview stays) */
@@ -323,7 +322,7 @@
   #tab-replay.active { display: grid; grid-template-columns: minmax(0, var(--ls-w, 58%)) minmax(0, 1fr); column-gap: var(--sp-2); align-items: start; padding-top: var(--sp-3); padding-bottom: var(--sp-1); }   /* (some air under the tabs; the sides: as the other tabs) */
   /* the same space between two blocks, whatever the columns: the block above brings it (the margins of the children of a grid
      do not collapse as they do upright, so the one a block has above itself would come on top) */
-  #tab-replay:has(#r_pvBox.folded) #r_below { margin-top: 0; }
+  #r_below { margin-top: 0; }
   #tab-replay.active > * { grid-column: 2; min-width: 0; }
   #r_view { --one-column: 1; }   /* (read by the page, whatever the tab shown: static/app/replay/panels.js) */
   .keyhint { display: none; }   /* (the key of a button: no keyboard here) */
