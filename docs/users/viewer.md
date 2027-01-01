@@ -30,13 +30,14 @@ objects listed, **Columns ▾** the columns.
 ## The timeline
 
 The timeline (4) shows the whole night, then as little of it as you wish. It is a block of its own, always under the
-image, with three buttons beside its title:
+image, with its buttons beside its title:
 
 | Button | What it does |
 |---|---|
 | **↕ Low** | a lower timeline, to leave room for the rest; again: as high as before |
 | **Details** | shows or hides what is under the timeline: its legend, and the line that describes the image shown (time, segment, frame, levels). Shown on a computer and hidden on a phone until you choose; your browser remembers |
 | **Wheel zoom** | switches the zoom of the timeline with the wheel off, when it zooms while you scroll the page |
+| **⟦ Start**, **End ⟧** | choose the [passage to download](#choose-the-passage) |
 
 | To | Do |
 |---|---|
@@ -189,12 +190,28 @@ images are asked ahead, a few at once, so one image may take longer than the per
 The panels can be moved: drag their grip ⠿ to the left or to the right of the image, or use the buttons ◧ ⬓ ◨ of
 their title. Drag a bar between two panels to resize them. Your browser remembers the layout.
 
+## Choose the passage
+
+What you download (a video, the frames, their metadata) is a passage of the night. Choose it with two marks in the timeline:
+
+1. Go to the first frame you want and click **⟦ Start** (or ++i++).
+2. Go to the last one and click **End ⟧** (or ++o++). Both frames are in the passage.
+
+The passage is coloured in the timeline, and its frames and its duration are written beside the buttons. Drag a flag, at the
+bottom of a mark, to move it: the frame under it is shown meanwhile. **✕** removes the two marks. They go too when you open
+another night.
+
+The passage turns to the colour of the warnings when it is plain that something cannot be made of it, and the line says what: in
+Campaign, no video goes through a stop of the recording; no video has more than 1500 frames; a ZIP of raw frames holds 2 GB at
+most. The download window checks the rest, as the format or the limits of the site.
+
+Without marks, the passage is the object selected with a second before and after, or else two seconds around the frame shown.
+
 ## Make a video
 
-**Video…** (6; in the Catalog, in the **Download** menu) makes an MP4 of the object selected, with a second before and
-after, or of two seconds around the frame shown. You choose:
+**Video…** (6; in the Catalog, in the **Download** menu) makes an MP4 of [the passage](#choose-the-passage). You choose:
 
-- the frames, from one number to another: 1500 at most (one minute at 25 images per second). A video plays its frames
+- the frames, when you want others, from one number to another: 1500 at most (one minute at 25 images per second). A video plays its frames
   at a steady rate, so it never goes through a hole of one second or more, nor over frames that were not kept: the second
   before and the second after stop there, and frames chosen across one are refused, with the time missing;
 - the whole image, or the part around the object;
@@ -212,8 +229,7 @@ it in, for a triangulation: it is private, and is not there otherwise.
 ## Take the frames
 
 **Frames…** (beside *Video…*; in the Catalog, in the **Download** menu) gives the frames of the same passage in a ZIP, to
-measure and to keep: the object selected with a second before and after, two seconds around the frame shown, or the
-frames you type, 2 GB at most.
+measure and to keep: [the passage](#choose-the-passage), or the frames you type, 2 GB at most.
 
 | Format | What is in the ZIP |
 |---|---|

@@ -11,7 +11,7 @@ export function palLoad() {
   Object.assign(PAL, {missed: tok('--c-missed'), expected: tok('--c-expected'), expectedDim: tok('--c-expected-dim'), select: tok('--c-select'),
     aim: tok('--c-aim'), bandA: tok('--tl-band-a'), bandB: tok('--tl-band-b'), sep: tok('--tl-sep'), tlText: tok('--tl-text'), tlName: tok('--tl-name'),
     tlHole: tok('--tl-hole'), tlHoleBg: tok('--tl-hole-bg'), tlGone: tok('--tl-gone'),
-    playhead: tok('--tl-playhead'), live: tok('--tl-live'), onMark: tok('--tl-on-mark'), chAxis: tok('--ch-axis')});
+    playhead: tok('--tl-playhead'), mark: tok('--accent'), markBad: tok('--warn'), live: tok('--tl-live'), onMark: tok('--tl-on-mark'), chAxis: tok('--ch-axis')});
   // categories of the list (filter checkboxes, counts): what the object really is when it is labelled, else what FMDT says
   RCATS.splice(0, RCATS.length, ['meteor', 'meteors', GTC.meteor, 'FMDT meteors labelled meteor (true positives)'],
     ['fp', 'false positives', GTC['false positive'], 'FMDT meteors labelled false positive'],

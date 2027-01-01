@@ -32,6 +32,7 @@ const KEYS = [
   ['Timeline', [['↑ / ↓', 'zoom in / out (after a click in the list: row above / below)'], ['Shift + ↑ / ↓', 'zoom, always'],
     ['d / double-click', 'the whole timeline', 'km'], ['wheel', 'zoom at the pointer, unless “Wheel zoom” is off', 'm'],
     ['left\u00a0click', 'go to this frame; on a marker: select the object', 'm'], ['left\u00a0click + drag', 'hold the button and move: travel along the night', 'm'],
+    ['i / o', 'start / end of the passage to download = this frame (drag their flags to move them)', 'km'],
     ['drag\u00a0the\u00a0strip', 'under a zoomed timeline: move the part shown along the night', 'm']]],
   ['Objects and ground truth', [['u', 'next FMDT meteor to review (without a verdict)'], ['Shift + u', 'previous one to review'], ['1 … 6', 'class of the selected object (meteor, false positive, plane, satellite, star, other)'], ['a', 'add an object at this frame'],
     ['left\u00a0click', 'on an object of the image: select it; while aiming (s, e, k): place the point or pick the track', 'm'],

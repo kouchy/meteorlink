@@ -2,6 +2,7 @@ import {$, fmtDur, OV} from '../base/core.js';
 import {up} from '../base/hooks.js';
 import {FKC, GTC, PAL, US} from '../base/theme.js';
 import {GT, gtEntries, gtHas, gtName, gtOf, gtPairs, gtSame, gtTracks, rRows} from './groundtruth.js';
+import {marks, marksDraw} from './marks.js';
 import {rAim, rMeteorNav} from './navigate.js';
 import {ovAlphaOf, ovSelAlpha, ovTxtSize, ovTypeOf, rFitCanvas, rPaint, rShownW} from './overlays.js';
 import {R, rDet, rDetected, rExpected, rHoles, rRowsM, rSecs, tlList, utcStr} from './source.js';
@@ -144,7 +145,8 @@ function rDrawTimelineNow() {
   up.timelineOver(x, X, h);
   // what a click would take, under the pointer (navigate.js aim): its marker framed, in each lane that shows it, or its cut
   const H = R.hover = rAim();
-  if (H) {
+  marksDraw(x, X, w, h, H && H.kind === 'mark' ? H.which : null);
+  if (H && H.kind !== 'mark') {
     x.save(); x.strokeStyle = x.fillStyle = x.shadowColor = PAL.playhead; x.shadowBlur = 6; x.lineWidth = 2;
     const frame = (y, hh, rw) => {
       hh = hh / rw[1]; y += rw[0] * hh; hh = Math.max(2, hh - (rw[1] > 1 ? 1 : 0));
@@ -185,6 +187,10 @@ function rDrawMap(I, DM, TG) {
   const X = g => g / total * w, half = Math.floor(h / 2);
   x.fillStyle = FKC.meteor; DM.forEach(t => x.fillRect(X(t.gbeg), 1, Math.max(1.5, X(t.gend + 1) - X(t.gbeg)), half - 1));
   TG.forEach(e => { x.fillStyle = GTC[e.class] || GTC.plane; x.fillRect(X(e.gbeg), half, Math.max(1.5, X(e.gend + 1) - X(e.gbeg)), h - half - 1); });
+  const M = marks();
+  x.fillStyle = PAL.mark;
+  if (M.a != null && M.b != null) { x.globalAlpha = 0.45; x.fillRect(X(M.a), 0, Math.max(2, X(M.b + 1) - X(M.a)), h); x.globalAlpha = 1; }
+  else if (M.a != null || M.b != null) x.fillRect(X(M.a != null ? M.a : M.b) - 1, 0, 2, h);
   x.fillStyle = PAL.playhead; x.fillRect(X(R.g) - 0.75, 0, 1.5, h);
   const [x0, ww] = mapWin(w, total);
   x.fillStyle = 'rgba(128, 160, 255, .22)'; x.fillRect(x0, 0, ww, h);

@@ -4,10 +4,9 @@
 
 import {$, ask, esc, notify} from './base/core.js';
 import {store} from './base/theme.js';
-import {GT} from './replay/groundtruth.js';
 import {R, rFps, rRecorded, rWhere} from './replay/source.js';
 import {rPause} from './replay/overlays.js';
-import {download, videoRange} from './replay/video.js';
+import {download, rangeNote, videoRange} from './replay/video.js';
 
 const URL_ = '/api/replay/extract.zip';
 const FORMATS = [['bin', 'Raw (.bin)', 'A session folder: the frames one after the other, read by meteorlink.recording.formats.open_session'],
@@ -28,11 +27,11 @@ export async function placeKnown(sel) {   // the box can be ticked when the nigh
 async function open() {
   if (!R.info || !rRecorded()) { notify('warn', 'Frames are taken from a recorded night: open one in Source.'); return; }
   rPause();
-  const [a, b] = videoRange(), o = GT.sel || GT.trk, gen = R.info.gen, where = rWhere();   // (the numbers shown in the box are of that state, of that night)
+  const [a, b] = videoRange(), gen = R.info.gen, where = rWhere();   // (the numbers shown in the box are of that state, of that night)
   const fmt = FORMATS.some(f => f[0] === store('extract_fmt')) ? store('extract_fmt') : 'bin';
   const ok = ask({title: 'Frames of this passage', yes: 'Download the frames', html: `
     <p class="note">A ZIP of the frames themselves, to measure and to keep, with the UTC time of each one, and metadata.json: the camera, the objects labelled and detected.
-      ${o ? 'The object selected, with a second before and after.' : 'Two seconds around the frame shown; select an object to take it.'}</p>
+      ${rangeNote()}</p>
     <div class="row" style="gap:12px; flex-wrap:wrap">
       <label>From <input type="number" id="xt_a" min="1" max="${R.info.total}" value="${a + 1}" style="width:9em"></label>
       <label>to <input type="number" id="xt_b" min="1" max="${R.info.total}" value="${b + 1}" style="width:9em"></label></div>
@@ -78,7 +77,7 @@ async function open() {
 export function init() {
   const b = document.createElement('button');
   b.className = 'btn'; b.id = 'gt_frames'; b.type = 'button';
-  b.title = 'The frames themselves, in a ZIP with their times and labels, to measure: the object selected, or around the frame shown';
+  b.title = 'The frames themselves, in a ZIP with their times and metadata, to measure: between the two marks of the timeline, or the object selected, or around the frame shown';
   b.innerHTML = '<ui-icon name="download" size="sm"></ui-icon> Frames…';
   $('#gt_video').after(b);
   b.onclick = open;

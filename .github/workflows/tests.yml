@@ -77,6 +77,7 @@ jobs:
           suite dev/test_install.sh bash dev/test_install.sh
           suite dev/test_layer.mjs node dev/test_layer.mjs
           suite dev/test_logfmt.mjs node dev/test_logfmt.mjs
+          suite dev/test_passage.mjs node dev/test_passage.mjs
           if [ -n "$failed" ]; then
             set +e +o pipefail   # (what follows describes the machine, for a failure that is seen on no other one)
             m="failed:$failed%0Apython $(python -c 'import platform; print(platform.python_version(), platform.machine())'), kernel $(uname -r), $(nproc) processors"

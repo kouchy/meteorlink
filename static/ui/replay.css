@@ -414,6 +414,9 @@ button.btn.primary.kflash { background: var(--accent); border-color: var(--accen
 #tl_bar .tl-head .btn { height: var(--ctl-h-sm); padding: 0 var(--sp-2); font-size: var(--fs-sm); background: transparent; }
 #tl_bar .tl-head .btn:hover:not(:disabled) { background: var(--surface-3); border-color: var(--border-strong); }
 #tl_bar .tl-head .btn.primary { border-color: var(--accent); background: var(--accent-bg); color: var(--text-strong); }
+#tl_bar .tl-marks { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin-left: var(--sp-2); }
+#tl_bar .tl-marks .btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-strong); }
+#tl_bar .tl-marks .note { margin: 0 0 0 var(--sp-1); } #tl_bar .tl-marks .note.warn { color: var(--warn); }
 #tl_bar #r_tl { margin-top: 0 !important; }
 #tl_bar #r_info { margin-bottom: 0; }
 #r_tl.folded { height: calc(1rem + 28px) !important; }

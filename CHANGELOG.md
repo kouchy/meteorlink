@@ -8,6 +8,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **Viewer: two marks in the timeline choose what you download**: **Start** and **End** (keys `i` and `o`), dragged to adjust them.
+  The video, the frames and the metadata are of that passage, and the timeline warns of a passage too long, or cut by a stop.
 - **A metadata file for what you take from the Viewer** ([its form](docs/metadata-format.md)): the UTC time of each frame, the camera,
   how the frames were kept, the objects labelled and detected and where they are. A button of its own for a video; `metadata.json`
   in the ZIP of the frames, in the place of `labels.json`. The position of the camera is in it only when you tick it, in Campaign.

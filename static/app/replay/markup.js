@@ -134,6 +134,12 @@ const HTML = `
     <button class="btn" type="button" data-adv="state" data-fold="tl" aria-pressed="false" title="A lower timeline: more room for the rest (again: as high as before)">↕ Low</button>
     <button class="btn" type="button" data-adv="only" id="tl_det" aria-pressed="true" title="Show or hide the details under the timeline: its legend, and the line that says which frame is shown (time, segment, frame, levels...)">Details</button>
     <button class="btn" type="button" data-adv="state" id="r_wheel" title="Zoom of the timeline with the mouse wheel: on / off (off: the wheel scrolls the page as usual; the ↑ ↓ keys still zoom, with Shift after a click on a row of the list)">Wheel zoom: on</button>
+    <span class="tl-marks rnav" role="group" aria-label="Passage to download">
+      <button class="btn" type="button" id="tl_ma" aria-pressed="false" title="Start of the passage to download: the frame shown (i)">⟦ Start</button>
+      <button class="btn" type="button" id="tl_mb" aria-pressed="false" title="End of the passage to download: the frame shown (o). Video, frames and metadata are then of this passage">End ⟧</button>
+      <button class="btn" type="button" id="tl_mx" hidden title="Remove the two marks" aria-label="Remove the two marks">✕</button>
+      <span id="tl_passage" class="note mono" role="status"></span>
+    </span>
   </div>
   <canvas id="r_tl" style="width:100%; height:84px; display:block; margin-top:6px; cursor:pointer; border:1px solid var(--line); border-radius:4px"></canvas>
   <canvas id="r_map" hidden title="The whole night, with the part the timeline shows: drag it to move along the night, or click where to go"></canvas>

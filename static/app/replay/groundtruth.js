@@ -4,6 +4,7 @@ import {FKC, GTC, PAL, store} from '../base/theme.js';
 import {rDrawImage, rDrawTimeline} from './draw.js';
 import {rList, rListSel} from './list.js';
 import {rLoadInfo} from './load.js';
+import {marksClear} from './marks.js';
 import {rMeteorNav} from './navigate.js';
 import {rForget, rPause, rSeek} from './overlays.js';
 import {R, rDet, rDetected, rDurOf, rExpected, rFixedRO, rLeadOf, rReadOnly, rRecorded, rSrcKey, rStillOn, rTotal, rWait, rWaiting, rWhere, utcStr} from './source.js';
@@ -148,7 +149,7 @@ export function gtRenumbered() {
   R.era = (R.era || 0) + 1;   // what was read before (a frame on its way, a label held by a field or a list) is not taken any more
   rPause();
   GT.data = null; GT.raw = ''; GT.gen = null; GT.sel = null; GT.trk = null; GT.arm = null; GT.draft = null;
-  rForget(); R.img = null; R.meta = null; R.gone = null; R.shownG = null; gtBar();
+  marksClear(); rForget(); R.img = null; R.meta = null; R.gone = null; R.shownG = null; gtBar();
   const cv = $('#r_img');   // (the image of before is not left on the screen under numbers that are not its own)
   if (cv && cv.getContext) cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
   GT.lost = true;   // (navigate.js: the labels are asked again even if the night could not be read again at once)
@@ -511,7 +512,7 @@ export async function rOpen(src) {   // show this source (see R.src in source.js
   rPause();
   for (const w of ['info', 'gt']) rWait(w, src.kind !== 'preview');
   R.src = src;
-  R.info = null; R.img = null; R.meta = null; R.gone = null; R.shownG = null;   // (gone, shownG: what overlays.js showed last)
+  marksClear(); R.info = null; R.img = null; R.meta = null; R.gone = null; R.shownG = null;   // (gone, shownG: what overlays.js showed last)
   R.era = (R.era || 0) + 1;   // (an answer on its way for the source of before is not taken for this one)
   rForget();   // (the frames kept are of the time before: a night opened again would be shown none of them, and nothing asked)
   GT.data = null; GT.raw = ''; GT.gen = null; GT.sel = null; GT.trk = null; GT.arm = null; GT.undo = []; GT.redo = []; gtBar();   // another ground truth file

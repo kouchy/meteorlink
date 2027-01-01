@@ -3,6 +3,7 @@ import {up} from '../base/hooks.js';
 import {rDrawImage, rDrawTimeline} from './draw.js';
 import {GT, gtBar, gtKey, gtLoad, gtRenumbered, rActions, rNightTxt} from './groundtruth.js';
 import {rList, rWantOthers} from './list.js';
+import {marksClear, marksShow} from './marks.js';
 import {rHeld, rMerge} from './merge.js';
 import {rFetch} from './overlays.js';
 import {R, rDurOf, rQuery, rRecorded, rWait} from './source.js';
@@ -59,6 +60,7 @@ export async function rLoadInfo(reset) {
     const k = gtKey(GT.trk), L = I.detected || [];
     GT.trk = L.find(t => gtKey(t) === k && Math.abs(t.gbeg - GT.trk.gbeg) < 300) || GT.trk;
   }
+  if (reset) marksClear(); else marksShow();   // (a hole may have come inside the passage)
   if (reset) {
     R.v0 = 0; R.v1 = Math.max(1, I.total); R.follow = !!I.live; R.g = I.live ? I.total - 1 : 0;
   } else if (R.v1 >= was - 1) {

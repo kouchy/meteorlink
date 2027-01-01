@@ -6,7 +6,7 @@ import {$, ask, notify} from './base/core.js';
 import {R, rRecorded} from './replay/source.js';
 import {rPause} from './replay/overlays.js';
 import {placeBox, placeKnown} from './frames.js';
-import {download, META_URL, VIDEO_OVERLAYS, VIDEO_SPEEDS, VIDEO_URL, videoCheck, videoNote, videoObject, videoParams, videoRange} from './replay/video.js';
+import {download, META_URL, rangeNote, VIDEO_OVERLAYS, VIDEO_SPEEDS, VIDEO_URL, videoCheck, videoNote, videoObject, videoParams, videoRange} from './replay/video.js';
 
 let seq = 0;
 
@@ -16,7 +16,7 @@ async function open() {
   const [a, b] = videoRange(), o = videoObject(), gen = R.info.gen;   // (the numbers shown in the box are of that state)
   const ok = ask({title: 'Video of these frames', yes: 'Download the video', html: `
     <p class="note">The frames as they are shown (gain, levels and curve of <b>Image</b>), in MP4: to look at and to show, not to measure.
-      ${GT_NOTE(o)}</p>
+      ${rangeNote()}</p>
     <div class="row" style="gap:12px; flex-wrap:wrap">
       <label>From <input type="number" id="vd_a" min="1" max="${R.info.total}" value="${a + 1}" style="width:9em"></label>
       <label>to <input type="number" id="vd_b" min="1" max="${R.info.total}" value="${b + 1}" style="width:9em"></label></div>
@@ -52,12 +52,10 @@ async function open() {
   notify('info', 'The video is being made: the download starts when it is ready (a few seconds).', 5000);
 }
 
-const GT_NOTE = o => o ? 'The object selected, with a second before and after.' : 'Two seconds around the frame shown; select an object to take it.';
-
 export function init() {
   const b = document.createElement('button');
   b.className = 'btn'; b.id = 'gt_video'; b.type = 'button';
-  b.title = 'A video (MP4) of these frames as they are shown: the object selected, or around the frame shown';
+  b.title = 'A video (MP4) of these frames as they are shown: between the two marks of the timeline, or the object selected, or around the frame shown';
   b.innerHTML = '<ui-icon name="film" size="sm"></ui-icon> Video…';
   $('#gt_export').after(b);
   b.onclick = open;

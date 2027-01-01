@@ -6,6 +6,7 @@
 
 import {$} from '../base/core.js';
 import {GT} from './groundtruth.js';
+import {markedRange} from './marks.js';
 import {R, rFps, rGoneIn, rHolesIn, rWhere} from './source.js';
 
 export const VIDEO_SPEEDS = [['1', '×1'], ['0.5', '×½'], ['0.25', '×¼']];
@@ -28,8 +29,13 @@ export function videoObject() {
   return o && o.xbeg != null && o.xend != null && o.ybeg != null && o.yend != null ? o : null;
 }
 
-// [first, last] frames: the object selected with a second before and after, else two seconds around the frame shown
+// [first, last] frames: between the two marks of the timeline, else the object selected with a second before and after,
+// else two seconds around the frame shown. rangeNote: which one, in words
+export const rangeNote = () => markedRange() ? 'The passage between the two marks of the timeline.'
+  : GT.sel || GT.trk ? 'The object selected, with a second before and after. Start and End, above the timeline, choose another passage.'
+    : 'Two seconds around the frame shown. Select an object, or put Start and End in the timeline, to take another passage.';
 export function videoRange() {
+  const p = markedRange(); if (p) return p;   // (as it was chosen: the server says what it refuses)
   const f = Math.round(rFps()), total = R.info ? R.info.total : 0, o = GT.sel || GT.trk;
   let [a, b] = o ? [o.gbeg - f, o.gend + f] : [R.g - f, R.g + f];
   a = Math.max(0, a); b = Math.max(0, Math.min(total - 1, b));

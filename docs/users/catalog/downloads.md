@@ -17,7 +17,7 @@ The menu has four parts. Take the one that fits what you want to do:
 ## Frames: an extract
 
 1. Select an object in the viewer: the extract takes it with one second before and after. Without an object, it takes
-   two seconds around the frame shown. Or type the first and the last frame in **From** and **to**.
+   two seconds around the frame shown. Or put [two marks](../viewer.md#choose-the-passage) in the timeline before you open the menu, or type the first and the last frame in **From** and **to**.
 2. Choose the format:
 
     | Button | For | What is in the ZIP |

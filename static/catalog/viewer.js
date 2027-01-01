@@ -24,8 +24,9 @@ import { rLoadInfo } from '/app/replay/load.js';
 import { rList } from '/app/replay/list.js';
 import { rDrawImage, rDrawTimeline } from '/app/replay/draw.js';
 import { init as overlays, ovRows, rFitCanvas, rPause, rSeek } from '/app/replay/overlays.js';
+import { init as marksInit } from '/app/replay/marks.js';
 import { init as navigate } from '/app/replay/navigate.js';
-import {META_URL, VIDEO_OVERLAYS, VIDEO_SPEEDS, videoCheck, videoNote, videoObject, videoParams, videoRange} from '/app/replay/video.js';
+import {META_URL, rangeNote, VIDEO_OVERLAYS, VIDEO_SPEEDS, videoCheck, videoNote, videoObject, videoParams, videoRange} from '/app/replay/video.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -45,7 +46,7 @@ function start() {
   up.infoQuery = () => runShown() ? '&run=' + encodeURIComponent(RUN.id) : '';
   NET.server = 'the site';   // in the messages of the viewer (MeteorLink Campaign says 'the dashboard')
   mountReplay($('#r_mount'));
-  core(); palLoad(); panels(); groundtruth(); overlays(); navigate();
+  core(); palLoad(); panels(); groundtruth(); overlays(); navigate(); marksInit();
   // the panels of the team go where the panels of the viewer go (app/replay/panels.js)
   dockAdd('fm', {bar: '#v_fmdt', home: '#v_fmdtB', key: 'fm_dock', w: 360});
   dockAdd('th', {bar: '#v_thumb', home: '#v_thumbB', key: 'th_dock', w: 340});
@@ -410,13 +411,9 @@ const size = b => b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b >= 1e6 ? (b / 1e6)
 const DL = {fmt: 'bin', t: 0, seq: 0, crop: 'whole', speed: '1', vseq: 0, vt: 0, job: null, poll: 0,
   ov: []};   // ov: what is drawn over a video, nothing unless it is asked
 
-function dlRange() {   // the object selected, with a second before and after; else two seconds around the frame shown
-  return [...videoRange(), GT.sel || GT.trk];
-}
-
 function dlFill() {
   if (!CTX || !R.info) return;
-  const [a, b, o] = dlRange(), q = `d=${encodeURIComponent(CTX.d)}&s=${encodeURIComponent(CTX.s)}`, origin = location.origin;
+  const [a, b] = videoRange(), q = `d=${encodeURIComponent(CTX.d)}&s=${encodeURIComponent(CTX.s)}`, origin = location.origin;
   const link = (href, ic, text, title) => `<a class="btn small" href="${href}" download title="${esc(title)}">${icon(ic, 'sm')}${text}</a>`;
   // the command of this system: wget, else curl.exe on Windows (10 and 11 have it; in PowerShell 5 "curl" is another
   // command); the tool chosen on the page of the dataset, when one was (catalog_dltool)
@@ -425,7 +422,7 @@ function dlFill() {
   const wget = exe ? `${exe} -s "${origin}/api/manifest?${q}&fmt=curl" | ${exe} -K -` : `wget -x -nH --cut-dirs=1 -c -i "${origin}/api/manifest?${q}"`;
   const toolName = exe ? 'curl' : 'wget', toolFor = tool === 'windows' ? ' (Windows: PowerShell or the command prompt)' : '';
   $('#v_dlPop').innerHTML = `<div class="setgrp"><span class="t">Frames</span>
-      <p class="note">${o ? 'The object selected, with a second before and after.' : 'Two seconds around the frame shown; select an object to take it.'}
+      <p class="note">${rangeNote()}
         ${CTX.extract === false ? 'The frames of this recording are its own files (below): no extract is made of them; the range is the one of the video.'
           : 'A ZIP: a session folder as the camera gave the frames (read by <span class="mono">formats.open_session</span>), a FITS cube, or the FF files and FTPdetectinfo of RMS.'}</p>
       <div class="dlrow"><label>From <input type="number" id="dl_a" min="1" max="${R.info.total}" value="${a + 1}"></label>

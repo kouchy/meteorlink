@@ -8,6 +8,7 @@ import {
   gtPick, gtSelect, gtSelectTrack, gtSetFrame, gtStep, gtToggleLink, rActions, rLoadSources, rRows, rSelect, rSrcValue,
 } from './groundtruth.js';
 import {rLoadInfo} from './load.js';
+import {markAt, markDrag, markSet} from './marks.js';
 import {keysHelp, LIVE_PIPE, ovHide, rFetch, rLive, rNote, rPause, rPeriod, rRate, rSeek, rSeekCut} from './overlays.js';
 import {
   R, rDetected, rExpected, rFixedRO, rGone, rHoles,
@@ -105,7 +106,7 @@ function rUnselect() { if (GT.arm) { GT.arm = null; gtBar(); } else { GT.trk = n
 // that can do nothing lights nothing); keys without a button (b, d, the zoom) light nothing.
 const KEY_BTN = {' ': '#r_play', ArrowLeft: '#r_back', ArrowRight: '#r_fwd', n: '#r_nextm', p: '#r_prevm', l: '#r_live', h: '#r_ovhide',
   a: '#gt_add', u: '#gt_next', k: '#gt_link', '[': '#gt_f0', ']': '#gt_f1', s: '#gt_p0', e: '#gt_p1', Delete: '#gt_del', Backspace: '#gt_del',
-  Escape: '#gt_close', q: '#gt_close', '?': '#r_keysBtn'};
+  Escape: '#gt_close', q: '#gt_close', '?': '#r_keysBtn', i: '#tl_ma', o: '#tl_mb'};
 function keyFlash(sel, probe) {   // probe: only says whether the button can be lit now; else lights it (after the action: it may have been redrawn)
   const b = sel && $(sel); if (!b || b.disabled || !b.offsetParent) return false;
   if (probe) return true;
@@ -236,9 +237,11 @@ export function init() {
   (() => {   // timeline: click/drag = move, wheel = zoom, double-click = everything
     const c = $('#r_tl'); let drag = false, downX = null;   // downX: where the button was pressed, until the mouse really moves (a click that trembles stays where it went)
     const at = e => { const r = c.getBoundingClientRect(); return R.v0 + (e.clientX - r.left) / r.width * (R.v1 - R.v0); };
+    let flag = null, held = 0;   // the mark being dragged, and how far from its line it was caught (px)
     let edge = null;   // 'beg' / 'end' of the selected ground truth label being dragged
     // What a press at this place takes: {kind, o}, null for the bare timeline. The same answer lights it under the
     // pointer (draw.js, R.hover) and is obeyed by the click, so that what is lit is what one gets. kind:
+    //   mark   a mark of the passage to download (which: 'a' or 'b'), by its flag: dragged
     //   cut    a moment with no frame (o: the hole), 4 px on each side: the first frame after it. An object right under
     //          the pointer comes first, but on the arrow at the top of the cut
     //   edge   an end of the selected label (which: 'beg' or 'end'), to resize it
@@ -248,7 +251,10 @@ export function init() {
     const aim = ev => {
       if (!R.info) return null;
       const e = {clientX: Math.floor(ev.clientX), clientY: Math.floor(ev.clientY)};   // (a press is told in whole pixels, a move is not)
-      const g = at(e), y = e.clientY - c.getBoundingClientRect().top, {L, sn, snY, snH} = tlGeo(c), fpp = (R.v1 - R.v0) / Math.max(1, c.clientWidth);
+      const box = c.getBoundingClientRect();
+      const flag = markAt(e.clientX - box.left, e.clientY - box.top, box.height, g => (g - R.v0) / (R.v1 - R.v0) * box.width);
+      if (flag) return {kind: 'mark', o: null, which: flag};
+      const g = at(e), y = e.clientY - box.top, {L, sn, snY, snH} = tlGeo(c), fpp = (R.v1 - R.v0) / Math.max(1, c.clientWidth);
       const lane = y < 4 + L ? 'dm' : y < 4 + 2 * L ? 'gt' : sn && y >= snY - 2 && y < snY + snH ? 'sn' : '';
       const ly = lane === 'sn' ? Math.max(0, Math.min(0.999, (y - snY) / snH)) : (y - 4 - (lane === 'dm' ? 0 : L)) / L;   // 0..1 inside the lane
       const lst = lane === 'gt' ? tlList('gt') : lane === 'sn' ? rOthers() : lane ? tlList('dm') : [];
@@ -269,7 +275,7 @@ export function init() {
     // over: where the mouse is, null when it is elsewhere or a button is held. Each drawing asks again what is there
     // (rAim): the view or the lists may have changed under a mouse that did not move.
     let over = null;
-    rAim = () => { const h = over && !R.playing ? aim(over) : null; c.style.cursor = h && h.kind === 'edge' ? 'ew-resize' : 'pointer'; return h; };
+    rAim = () => { const h = over && !R.playing ? aim(over) : null; c.style.cursor = h && (h.kind === 'edge' || h.kind === 'mark') ? 'ew-resize' : 'pointer'; return h; };
     const light = e => {   // drawn again only when it changes
       over = e && {clientX: e.clientX, clientY: e.clientY};
       const h = rAim(), was = R.hover; if (h ? was && was.o === h.o && was.kind === h.kind && was.which === h.which : !was) return;
@@ -283,6 +289,7 @@ export function init() {
       downX = e.clientX;
       const g = at(e), a = aim(e), k = a && a.kind, o = a && a.o;
       light(null);
+      if (k === 'mark') { const b = c.getBoundingClientRect(); flag = a.which; held = e.clientX - b.left - (R.marks[flag] + (flag === 'b' ? 1 : 0) - R.v0) / (R.v1 - R.v0) * b.width; rPause(); R.follow = false; $('#r_live').className = 'btn'; e.preventDefault(); return; }
       if (k === 'edge') { edge = a.which; rPause(); R.follow = false; e.preventDefault(); return; }
       if (k === 'gt') { const arm = GT.arm === 'link' && gtSame(o, GT.sel); gtSelect(o, true); if (arm) { GT.arm = 'link'; gtBar(); } return; }
       if ((k === 'dm' || k === 'sn') && GT.arm === 'link' && GT.sel && !rReadOnly()) { gtToggleLink(o); return; }
@@ -294,6 +301,11 @@ export function init() {
     window.addEventListener('mousemove', e => {
       if (!edge && downX != null && Math.abs(e.clientX - downX) < 3) return;
       downX = null;
+      if (flag) {   // the frame under the mark is shown, as for the end of a label (the last frame of the passage is the one before its line)
+        if (!R.info || !R.marks || R.marks[flag] == null) { flag = null; return; }   // (the night was numbered again meanwhile)
+        markDrag(flag, Math.round(at({clientX: e.clientX - held})) - (flag === 'b' ? 1 : 0)); R.g = R.marks[flag]; rDrawTimeline(); if (!R.loading) rFetch(R.g);
+        return;
+      }
       if (edge && GT.sel) {
         const s = GT.sel, g = Math.max(0, Math.min(rTotal() - 1, Math.round(at(e))));
         if (edge === 'beg') s.gbeg = Math.min(g, s.gend); else s.gend = Math.max(g, s.gbeg);
@@ -304,6 +316,7 @@ export function init() {
     });
     window.addEventListener('mouseup', () => {
       downX = null;
+      if (flag) { const g = R.marks && R.marks[flag]; flag = null; if (R.info && g != null) { R.g = g; rFetch(g); } return; }
       if (edge) {   // (always let go: with no label selected any more, the next move of the mouse would change another one)
         edge = null;
         if (GT.sel) { const near = GT.sel.gbeg; rFetch(R.g); gtSave({...GT.sel}, near); }
@@ -359,7 +372,7 @@ export function init() {
    
       h: () => ovHide(!OV.hide), k: () => GT.sel && gtArm('link'), a: gtAdd, '[': () => gtSetFrame('beg'), ']': () => gtSetFrame('end'), s: () => GT.sel && gtArm('start'), e: () => GT.sel && gtArm('end'),
       // q = Esc: in full screen the browser keeps Esc to leave the full screen, q works everywhere
-      Escape: () => rUnselect(), q: () => rUnselect(), d: () => rZoomAll(), b: () => R.info && rTotal() && rSeek(0),   // b = begin: the first frame
+      Escape: () => rUnselect(), q: () => rUnselect(), d: () => rZoomAll(), i: () => markSet('a'), o: () => markSet('b'), b: () => R.info && rTotal() && rSeek(0),   // b = begin: the first frame
       u: () => gtReviewNext(1), U: () => gtReviewNext(-1), '?': () => keysHelp(),
       Delete: gtDelete, Backspace: gtDelete}[e.key] || (() => {
         const cl = GT.data && GT.data.classes[+e.key - 1];   // 1-6: class of the selected label, or verdict on the selected detection

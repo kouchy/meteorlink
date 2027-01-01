@@ -49,6 +49,8 @@ The five keys to know first:
 | wheel | zoom at the pointer, unless **Wheel zoom** is off (then the wheel scrolls the page) |
 | left click | go to this frame; on a marker: select the object |
 | left click + drag | travel along the night |
+| ++i++ / ++o++ | start / end of the [passage to download](viewer.md#choose-the-passage) = this frame |
+| drag the flag of a mark, at the bottom of the timeline | move the start or the end of the passage |
 | drag the frame of the strip under a zoomed timeline | move the part shown along the night (a click on the strip: go there) |
 
 ### Objects and ground truth
