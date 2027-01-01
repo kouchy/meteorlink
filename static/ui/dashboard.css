@@ -19,8 +19,7 @@ nav button { background: none; border: 1px solid var(--line); border-bottom: non
   padding: 0.429rem 1rem; border-radius: 0.429rem 0.429rem 0 0; cursor: pointer; font-size: 1rem; }
 nav button.active { background: var(--panel); color: var(--text); }
 main { padding: 0 1.143rem 0.571rem; }   /* no empty band under the page */
-#r_info { margin-bottom: 0; } #gt_dockB > :first-child, #gt_dockB:not(:has(> *)) ~ * #ol_dockB > #ol_bar,
-#gt_dockB:has(> #gt_bar:only-child:is([style*="display: none"], [style*="display:none"])) ~ * #ol_dockB > #ol_bar { margin-top: 0.857rem; }   /* the gap only when a panel follows; the panel of the labels there but not shown (no label read yet, or their file not read): the list brings the gap */
+#r_info { margin-bottom: 0; }
 section.tab { display: none; background: var(--panel); border: 1px solid var(--line); border-radius: 0 0.429rem 0.429rem 0.429rem;
   padding: 1rem; }
 section.tab.active { display: block; }

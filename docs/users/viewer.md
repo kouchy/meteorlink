@@ -194,6 +194,11 @@ images are asked ahead, a few at once, so one image may take longer than the per
 The panels, the timeline included, can be moved on a computer: drag their grip ⠿ to the left or to the right of the image, or use the buttons ◧ ⬓ ◨ of
 their title. Drag a bar between two panels to resize them. Your browser remembers the layout.
 
+Under the image, the blocks are one above the other:
+
+- **Their order**: drag the grip of a block before or after another one. A line shows where it goes; the page scrolls when you come near its top or its bottom.
+- **Their height**: drag the space under a block (a small bar shows under the pointer). A double-click gives back the usual height.
+
 ## Play a clip
 
 In Campaign, **▶ clip** in the list of the objects (5), and the list of the last meteors in

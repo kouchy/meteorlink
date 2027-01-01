@@ -48,8 +48,8 @@ function start() {
   mountReplay($('#r_mount'));
   core(); palLoad(); panels(); groundtruth(); overlays(); navigate(); marksInit();
   // the panels of the team go where the panels of the viewer go (app/replay/panels.js)
-  dockAdd('fm', {bar: '#v_fmdt', home: '#v_fmdtB', key: 'fm_dock', w: 360});
-  dockAdd('th', {bar: '#v_thumb', home: '#v_thumbB', key: 'th_dock', w: 340});
+  dockAdd('fm', {bar: '#v_fmdt', home: '#v_fmdtB', key: 'fm_dock', w: 360, stack: true});
+  dockAdd('th', {bar: '#v_thumb', home: '#v_thumbB', key: 'th_dock', w: 340, stack: true});
   setInterval(livePoll, LIVE_EVERY);
   cropPointer();
   let theme = document.documentElement.dataset.theme, scale = US(1);

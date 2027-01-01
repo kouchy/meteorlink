@@ -126,10 +126,11 @@ const HTML = `
   <div id="gt_dropHint"></div>
   </div>
   <div class="hsplit" id="r_splitH" title="Drag: height of the preview and of the panels beside it (double-click: default height)"></div>
-  <div id="tl_dockB">
+  <div id="r_below">
+  <div class="below" data-b="tb"><div id="tl_dockB">
   <div id="tl_bar">
   <div class="tl-head">
-    <span class="gt-grip" title="Drag the timeline to the left or the right of the image, or back under it; with two panels at the same side, drop it in the upper or the lower half to put it above or below the other.">⠿</span>
+    <span class="gt-grip" title="Drag the timeline to the left or the right of the image, or under it, before or after another block; with two panels at the same side, drop it in the upper or the lower half to put it above or below the other.">⠿</span>
     <b>Timeline</b><span class="fold-sum" data-sum="tb"></span><button class="btn foldbtn" type="button" data-fold="tb" aria-expanded="true" title="Fold the timeline to one line, or unfold it (or click the title)" aria-label="Fold or unfold the timeline"><ui-icon name="chevron-up"></ui-icon></button>
     <button class="btn" type="button" data-adv="state" data-fold="tl" aria-pressed="false" title="A lower timeline: more room for the rest (again: as high as before)">↕ Low</button>
     <button class="btn" type="button" data-adv="only" id="tl_det" aria-pressed="true" title="Show or hide the details under the timeline: its legend, and the line that says which frame is shown (time, segment, frame, levels...)">Details</button>
@@ -159,12 +160,12 @@ const HTML = `
   </div>
   <p class="note mono" id="r_info" data-adv="state">—</p>
   </div>
-  </div>
-  <div id="dl_dockB"></div>
-  <div id="gt_dockB">
+  </div><div class="hsplit bsplit" title="Drag: height of the block above (double-click: the usual height)"></div></div>
+  <div class="below" data-b="dl"><div id="dl_dockB"></div><div class="hsplit bsplit" title="Drag: height of the block above (double-click: the usual height)"></div></div>
+  <div class="below" data-b="gt"><div id="gt_dockB">
   <div id="gt_bar" style="display:none; border:1px solid var(--line); border-radius:6px; padding:8px 10px; margin-bottom:10px">
     <div class="row gt-head" style="align-items:center; margin-bottom:6px">
-      <span class="gt-grip" id="gt_grip" title="Drag this panel to the left or the right of the image (or back under the timeline); with two panels at the same side, drop it in the upper or the lower half to put it above or below the other. The bars between the panels resize them.">⠿</span>
+      <span class="gt-grip" id="gt_grip" title="Drag this panel to the left or the right of the image (or under it, before or after another block); with two panels at the same side, drop it in the upper or the lower half to put it above or below the other. The bars between the panels resize them.">⠿</span>
       <b>Ground truth</b><span class="fold-sum" data-sum="gt"></span><button class="btn foldbtn" type="button" data-fold="gt" aria-expanded="true" title="Fold the ground truth to one line, or unfold it (or click the title)" aria-label="Fold or unfold the ground truth"><ui-icon name="chevron-up"></ui-icon></button>
       <span class="gt-docks" title="Where this panel goes (stored in this browser)"><button class="btn" type="button" data-dock="left" title="left of the image">◧</button><button class="btn" type="button" data-dock="below" title="under the timeline">⬓</button><button class="btn" type="button" data-dock="right" title="right of the image">◨</button></span>
       <button class="btn" id="gt_add" data-op title="Add an object FMDT did not detect, starting at the current frame (a)">＋ Add object here</button>
@@ -179,13 +180,12 @@ const HTML = `
     <details class="gtmore" data-adv="only"><summary>Files</summary><div class="note mono" id="gt_file"></div></details>
     </div>
   </div>
-  </div>
-  <div>
-    <div id="r_left">
+  </div><div class="hsplit bsplit" title="Drag: height of the block above (double-click: the usual height)"></div></div>
+    <div id="r_left" class="below" data-b="ol">
       <div id="ol_dockB">
       <div id="ol_bar">
         <div class="ol-head">
-          <span class="gt-grip" title="Drag this panel to the left or the right of the preview (or back under the timeline); with two panels at the same side, drop it in the upper or the lower half to put it above or below the other. The bars between the panels resize them.">⠿</span>
+          <span class="gt-grip" title="Drag this panel to the left or the right of the preview (or under it, before or after another block); with two panels at the same side, drop it in the upper or the lower half to put it above or below the other. The bars between the panels resize them.">⠿</span>
           <b>Objects list</b><span class="fold-sum" data-sum="ol"></span><button class="btn foldbtn" type="button" data-fold="ol" aria-expanded="true" title="Fold the list to one line, or unfold it (or click the title)" aria-label="Fold or unfold the list"><ui-icon name="chevron-up"></ui-icon></button>
           <span class="ol-tools">
           <span class="setw"><button class="btn" type="button" id="ol_showBtn" title="Which kinds of objects are listed">Show ▾</button>
@@ -200,10 +200,10 @@ const HTML = `
         <p class="note" id="r_listNote"></p>
         <div id="r_listBox"><table id="r_list"></table></div>
       </div>
-      </div>
+      </div><div class="hsplit bsplit" title="Drag: height of the block above (double-click: the usual height)"></div>
     </div>
-    <div id="cs_dockB"><div id="r_right" data-r-slot style="display:none"></div></div>
   </div>
+  <div id="cs_dockB"><div id="r_right" data-r-slot style="display:none"></div></div>
 `;
 
 // What runs once when the page starts: the page has an element #r_mount where the viewer goes, and its slots in #r_slots.

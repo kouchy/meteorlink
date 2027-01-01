@@ -10,6 +10,36 @@ import {rFitCanvas, rPause} from './overlays.js';
 // (.gt-grip) and the same three buttons (.gt-docks [data-dock]).
 const DOCK = {gt: {bar: '#gt_bar', home: '#gt_dockB', key: 'gt_dock', size: 'gt_size', w: 340},
   ol: {bar: '#ol_bar', home: '#ol_dockB', key: 'ol_dock', size: 'ol_size', w: 460}, tb: {bar: '#tl_bar', home: '#tl_dockB', key: 'tl_dock', w: 340}};
+// Under the preview, the blocks are one above the other (#r_below): each in its place (.below, data-b), in the order chosen by dragging
+// one (r_below: their keys), with a bar under it to drag: the height of what it holds (LAY.b; double-click: the usual one).
+const BELOW = ['tb', 'dl', 'gt', 'ol'];
+const places = () => [...$('#r_below').children], placeOf = k => places().find(u => u.dataset.b === k);
+const TALL = {tb: '#r_tl', dl: '.dl-body', gt: '.gt-body', ol: '#r_listBox'};   // what the bar makes higher or lower
+function orderSet(keys) {   // those not named (a block that is new) go after the one they follow by default
+  const have = places().map(u => u.dataset.b), K = keys.filter((k, i) => have.includes(k) && keys.indexOf(k) === i);
+  const first = [...BELOW, ...have.filter(k => !BELOW.includes(k))];
+  first.forEach((k, i) => { if (have.includes(k) && !K.includes(k)) K.splice(K.indexOf(first.slice(0, i).reverse().find(x => K.includes(x))) + 1, 0, k); });
+  if (K.join() === have.join()) return;
+  const box = $('#r_listBox'), at = box.scrollTop;
+  K.forEach(k => $('#r_below').append(placeOf(k)));
+  box.scrollTop = at;   // (moved in the document, the list would begin again at its top)
+}
+const orderKept = () => (store('r_below') || '').split(',').filter(Boolean);
+// the places that hold nothing take no room; the heights chosen, on a wide screen
+function belowLayout() {
+  for (const u of places()) {
+    const k = u.dataset.b, bar = DOCK[k] && $(DOCK[k].bar), here = bar && u.contains(bar) && bar.style.display !== 'none' && !bar.hidden;
+    u.classList.toggle('empty', !here); if (!bar) continue;
+    const h = !small() && here && (LAY.b || {})[k]; bar.classList.toggle('sized', !!h);
+    if (h) bar.style.setProperty('--below-h', h + 'px'); else bar.style.removeProperty('--below-h');
+    u.querySelector(':scope > .bsplit').classList.toggle('idle', folded(k) || !TALL[k] || bar.classList.contains('notl') || (k === 'tb' && folded('tl')));
+  }
+}
+function belowDrag(k) {
+  splitDrag(placeOf(k).querySelector(':scope > .bsplit'), () => $(DOCK[k].bar).querySelector(TALL[k]).offsetHeight,
+    (h, dx, dy) => { LAY.b = {...LAY.b, [k]: Math.round(Math.max(US(k === 'tb' ? 44 : 80), Math.min(4000, h + dy)))}; },
+    () => { LAY.b = {...LAY.b}; delete LAY.b[k]; });
+}
 // Layout of the view (this browser): one row, [panels at the left] | preview | [panels at the right], resized by bars
 // to drag, never by a corner: a vertical bar between the preview and a column of panels (width of the column: its
 // panels always have the same width), a horizontal bar between two stacked panels (share of the height; three
@@ -102,6 +132,7 @@ function dockSet(id, where, init) {
 const asHigh = k => folded(k) || k === 'tb';
 const gtDock = where => dockSet('gt', where);
 export function dockLayout() {
+  belowLayout();
   const view = $('#r_view'); view.style.height = LAY.h && !small() ? LAY.h + 'px' : '';
   const W = {}, shown = [];
   Object.keys(SIDES).forEach(side => { const S = SIDES[side], d = $(S.dock), ids = dockIds(side), top = dockTop(ids);
@@ -197,24 +228,43 @@ function wire(id) {
   // timeline and under it) = back under the timeline;
   // at a side that already holds other panels, the upper / lower half says whether it goes above them or under
   let drag = null;
+  // the other blocks under the preview, from the top
+  const under = () => places().map(u => u.dataset.b).filter(k => k !== id && DOCK[k] && !placeOf(k).classList.contains('empty') && placeOf(k).contains($(DOCK[k].bar)));
   const others = z => z === 'below' ? [] : dockIds(z).filter(k => k !== id);
   const zone = e => { const r = $('#r_view').getBoundingClientRect();
-    const z = e.clientY > r.bottom ? 'below' : e.clientX < r.left + r.width / 2 ? 'left' : 'right';
+    if (e.clientY > r.bottom) {   // under the preview: before the first block whose upper part is under the pointer
+      const L = under(), at = L.findIndex(k => { const b = $(DOCK[k].bar).getBoundingClientRect(); return e.clientY < b.top + Math.min(b.height / 2, US(70)); });
+      return {z: 'below', at: at < 0 ? L.length : at};
+    }
+    const z = e.clientX < r.left + r.width / 2 ? 'left' : 'right';
     return {z, two: others(z).length > 0, up: e.clientY < r.top + r.height / 2}; };
   const rect = t => { const v = $('#r_view'), ids = t.z === 'below' ? [] : dockIds(t.z);
     const w = t.z === 'below' ? 0 : ids.length ? $(SIDES[t.z].dock).offsetWidth : colWidth(t.z, [id]);
+    if (t.z === 'below' && placeOf(id) && under().length) {   // a line between two blocks, where it would go
+      const L = under(), vr = v.getBoundingClientRect(), b = k => $(DOCK[k].bar).getBoundingClientRect(), at = t.at ?? L.length;
+      const y = at < L.length ? b(L[at]).top - US(6) : b(L[L.length - 1]).bottom + US(6);
+      return {top: y - vr.top - US(3) + 'px', height: US(6) + 'px', left: '0', width: '100%'};
+    }
     if (t.z === 'below') {   // where the panel lands, under the timeline and its legend; kept in the window when that is lower than its bottom edge
       const vr = v.getBoundingClientRect(), hr = (bar.dataset.dock === 'below' ? bar : $(DOCK[id].home)).getBoundingClientRect(), H = Math.max(US(72), Math.min(hr.height, US(160)));
       return {top: Math.max(vr.height + US(8), Math.min(hr.top, innerHeight - H - US(8)) - vr.top) + 'px', height: H + 'px', left: '0', width: '100%', label: id === 'tb' ? 'under the image' : 'under the timeline'};
     }
     return {top: t.two && !t.up ? '50%' : '0', bottom: t.two && t.up ? '50%' : '0', left: t.z === 'right' ? (v.clientWidth - w) + 'px' : '0', width: w + 'px'}; };
   // every place the panel can go to (faint), the one under the pointer brighter
-  const hint = t => { const all = ['left', 'right'].flatMap(z => others(z).length ? [{z, two: true, up: true}, {z, two: true, up: false}] : [{z, two: false}]).concat({z: 'below'});
+  const hint = t => { const all = ['left', 'right'].flatMap(z => others(z).length ? [{z, two: true, up: true}, {z, two: true, up: false}] : [{z, two: false}]).concat({z: 'below', at: t.at});
     dropShow(all.map(rect), all.findIndex(a => a.z === t.z && (!a.two || a.up === t.up))); };
   bar.querySelector('.gt-grip').addEventListener('mousedown', e => { e.preventDefault(); drag = zone(e); hint(drag); document.body.style.cursor = 'grabbing'; });
-  window.addEventListener('mousemove', e => { if (drag) { drag = zone(e); hint(drag); } });
-  window.addEventListener('mouseup', () => { if (!drag) return; const t = drag; drag = null;
+  // (near the top or the bottom of the window, the page scrolls: the blocks are often higher than it)
+  let last = null, roll = 0;
+  const rolling = () => { const d = !drag || !last ? 0 : last.clientY > innerHeight - US(50) ? 1 : last.clientY < US(90) ? -1 : 0; if (d) { scrollBy(0, d * US(14)); drag = zone(last); hint(drag); } };
+  window.addEventListener('mousemove', e => { if (!drag) return; last = e; drag = zone(e); hint(drag); if (!roll) roll = setInterval(rolling, 30); });
+  window.addEventListener('mouseup', () => { clearInterval(roll); roll = 0; last = null; if (!drag) return; const t = drag; drag = null;
     dropHide(); document.body.style.cursor = '';
+    if (t.z === 'below' && placeOf(id)) {
+      const L = under(), K = places().map(u => u.dataset.b).filter(k => k !== id);
+      if (L.length) K.splice(t.at < L.length ? K.indexOf(L[t.at]) : K.indexOf(L[L.length - 1]) + 1, 0, id); else K.push(id);
+      orderSet(K); store('r_below', K.join());
+    }
     if (t.two) { LAY.top = t.up ? id : others(t.z).includes(LAY.top) ? LAY.top : others(t.z)[0]; laySave(); }
     dockSet(id, t.z); });
   // a panel shown / hidden (no ground truth yet, camera preview): the side docks and the shares of height follow
@@ -232,6 +282,11 @@ function wire(id) {
 export function dockAdd(id, spec) {
   if (DOCK[id]) return;
   DOCK[id] = spec;
+  if (spec.stack && !placeOf(id)) {   // (a page with a block of its own under the preview)
+    const u = Object.assign(document.createElement('div'), {className: 'below', innerHTML: '<div class="hsplit bsplit idle"></div>'});
+    u.dataset.b = id; u.prepend($(spec.home)); $('#r_below').append(u);
+  }
+  if (placeOf(id)) { orderSet(orderKept()); if (TALL[id]) belowDrag(id); }
   wire(id);
   dockSet(id, store(spec.key), true);
 }
@@ -243,6 +298,7 @@ export function init() {
     const sw = v.sw && typeof v.sw === 'object' ? v.sw : {};   // the weights of three panels or more, per side
     v.sw = Object.fromEntries(['left', 'right'].map(z => [z, Object.fromEntries(Object.entries(sw[z] && typeof sw[z] === 'object' ? sw[z] : {})
       .filter(([k, x]) => typeof x === 'number' && x > 0 && x < 1e3))]));
+    v.b = Object.fromEntries(Object.entries(v.b && typeof v.b === 'object' ? v.b : {}).filter(([k, x]) => TALL[k] && typeof x === 'number' && x >= 20 && x <= 4000));   // the heights under the preview
     return v; })();
   ['gt_size', 'ol_size', 'r_box'].forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });   // sizes of the former corner handles
   Object.keys(SIDES).forEach(side => { const S = SIDES[side], d = $(S.dock), other = SIDES[side === 'left' ? 'right' : 'left'], sx = side === 'left' ? 1 : -1;
@@ -268,6 +324,7 @@ export function init() {
   })();
   window.addEventListener('resize', dockLayout);
   new ResizeObserver(dockLayout).observe($('#r_view'));   // its width changes without a resize of the window too (tab shown, scroll bar)
+  orderSet(orderKept()); Object.keys(DOCK).forEach(belowDrag);
   Object.keys(DOCK).forEach(wire);
   Object.keys(DOCK).forEach(id => dockSet(id, store(DOCK[id].key), true));
   if (store('r_tp') === 'top') tpSet('top', true);
