@@ -19,7 +19,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from meteorlink import web  # noqa: E402
-from meteorlink.campaign import making  # noqa: E402
+from meteorlink.campaign import disks, making  # noqa: E402
 from meteorlink.recording import video  # noqa: E402
 
 FAILS, N = [], [0]
@@ -74,7 +74,7 @@ def test_jobs():
     go.set()
     until(lambda: st(c)["state"] == "stopped")
     check("one being made is stopped, nothing of it is left, the next one goes", st(c)["state"] == "stopped" and os.listdir(making.folder()) == [first] and not lock.locked(), os.listdir(making.folder()))
-    with mock.patch.object(making, "free", lambda: 1000):
+    with mock.patch.object(making, "free", lambda *a: 1000):
         d = making.start("video", 100, lock, make, "video/mp4")
         until(lambda: st(d)["state"] == "failed")
     check("no room left meanwhile: it ends, and says so", "no room" in (st(d)["error"] or "") and not os.path.exists(os.path.join(making.folder(), d)), st(d))
@@ -108,7 +108,7 @@ def test_jobs():
     except making.Refused as x:
         why = x.code
     mine = making.start("video", 100, lock, make, "video/mp4", need=5 * 10 ** 6)
-    with mock.patch.object(making, "free", lambda: 10 ** 10):
+    with mock.patch.object(making, "free", lambda *a: 10 ** 10):
         left = making.room()
     check("the observers have fewer places: an operator still has one", why == 503 and st(mine)["state"] == "waiting")
     check("the room of those that wait is kept", abs(left - (10 ** 10 - making.ROOM - 4 * 10 ** 6 - 5 * 10 ** 6)) < 10 ** 5, left)
@@ -142,6 +142,95 @@ def test_jobs():
     os.makedirs(os.path.join(making.folder(), "left"))
     making.sweep()
     check("what a Campaign that was stopped left goes when it starts", not os.path.exists(making.folder()))
+
+
+def test_nights(tmp):
+    """Made on the disk of the nights, never in what is read only, nor where a night records."""
+    conf, a, b = os.path.join(tmp, "campaign.toml"), os.path.join(tmp, "a"), os.path.join(tmp, "b")
+    for d in (a, b):
+        os.makedirs(os.path.join(d, "2026-12-13"))
+
+    def marks(wa, wb):
+        with open(conf, "w") as f:
+            f.write("".join('[[folders]]\npath = "%s"\nwrite = %s\ndefault = %s\n' % (os.path.realpath(p), str(w).lower(), str(p == b).lower()) for p, w in ((a, wa), (b, wb))))
+    marks(False, True)
+    lock, go, outs, free = threading.Lock(), threading.Event(), [], {}
+
+    def make(path, folder, say):
+        with open(path, "wb") as f:
+            f.write(b"x")
+            say(1, 2)
+            go.wait(10)
+            say(2, 2)
+        return {"name": "a.zip"}
+    st, files = lambda i: making.state(i)["state"], lambda d: sorted(os.path.relpath(os.path.join(r, n), d) for r, D, F in os.walk(d) for n in D + F)
+    clean = ["2026-12-13"]
+    room = lambda root: next((v for k, v in free.items() if os.path.realpath(root).startswith(k)), 10 ** 12)
+    with mock.patch.dict(disks.CFG, {"config": conf, "base": None}), mock.patch.dict(making.ON, {"nights": False}), mock.patch.object(disks, "LEAVE", []), \
+            mock.patch.object(disks, "running_outs", lambda: outs), mock.patch.object(making, "free", room), mock.patch.object(making, "NIGHT_S", 0):
+        making.on_nights()
+        key = next(f["key"] for f in disks.folders() if f["write"])
+        i = making.start("zip", 2, lock, make, "application/zip", need=10 ** 9)
+        until(lambda: st(i) == "making")
+        d = making.JOBS[i]["dir"]
+        check("made in the folder of the nights that is marked for writing, hidden", d.startswith(os.path.realpath(b)) and making.SUB in d and files(a) == clean, d)
+        r = disks.set_folder({"action": "write", "key": key, "value": False})
+        check("... which cannot be marked read only meanwhile (409)", r[0] == 409 and "download" in r[1]["error"] and any(f["write"] for f in disks.folders()), r)
+        making.sweep_nights()
+        check("... nor is it swept", os.path.exists(os.path.join(d, "file")))
+        go.set()
+        until(lambda: st(i) == "made")
+        r = disks.set_folder({"action": "write", "key": key, "value": False})
+        check("a file that only waits does not hold the mark: it goes", r[0] == 200 and st(i) == "stopped" and files(b) == clean and disks.MAKING == [], (r, files(b)))
+        i = making.start("zip", 2, lock, make, "application/zip", need=10 ** 9)
+        until(lambda: st(i) == "made")
+        check("every folder read only: made in the state folder, nothing in them", making.JOBS[i]["dir"].startswith(making.folder()) and files(a) == clean and files(b) == clean)
+        making.stop(i)
+        marks(False, True)
+        marks(True, True)
+        free[os.path.realpath(b)] = making.NIGHTS_ROOM + 10
+        i = making.start("zip", 2, lock, make, "application/zip", need=10 ** 9)
+        until(lambda: st(i) == "made")
+        check("no room in the default folder: in the state folder, not in another one of the nights", files(a) == clean and making.JOBS[i]["dir"].startswith(making.folder()) and making.room() > 10 ** 11)
+        making.stop(i)
+        free.clear()
+        outs.append(os.path.join(b, "2026-12-13"))
+        check("a night records on that disk: not there", [n for _, n, _ in making.roots()] == [False])
+        outs.clear()
+        go.clear()
+        i = making.start("zip", 2, lock, make, "application/zip", need=10 ** 9)
+        until(lambda: st(i) == "making")
+        there = making.JOBS[i]["night"]
+        outs.append(os.path.join(b, "2026-12-13"))
+        go.set()
+        until(lambda: st(i) == "failed")
+        check("a night begins there: it ends, says so, and leaves nothing", there and "night began" in making.state(i)["error"] and files(b) == clean and disks.MAKING == [], (making.state(i), files(b)))
+        outs.clear()
+        i = making.start("zip", 2, lock, make, "application/zip", need=10 ** 9)
+        until(lambda: st(i) == "made")
+        making._make_room()
+        kept = st(i) == "made"
+        outs.append(os.path.join(b, "2026-12-13"))
+        making._make_room()
+        check("a file that only waits gives its room to a night that begins there", kept and st(i) == "stopped" and files(b) == clean and disks.MAKING == [])
+        outs.clear()
+        free[os.path.realpath(b)] = free[os.path.realpath(tmp)] = 10 ** 9
+        try:
+            making.start("zip", 2, lock, make, "application/zip", need=10 ** 10)
+            code = None
+        except making.Refused as x:
+            code = x.code
+        check("no room anywhere: refused (507), nothing is begun", code == 507 and files(b) == clean)
+        free.clear()
+        mine, other = os.path.join(b, making.SUB, making._own(), "0" * 24), os.path.join(b, making.SUB, "another", "0" * 24)
+        os.makedirs(mine)
+        os.makedirs(other)
+        marks(False, False)
+        making.sweep_nights()
+        held = os.path.exists(mine)
+        marks(False, True)
+        making.sweep_nights()
+        check("what a Campaign that ended left goes, its own only, and not from a folder read only", held and not os.path.exists(mine) and os.path.exists(other))
 
 
 def test_routes(tmp):
@@ -197,7 +286,7 @@ def test_routes(tmp):
         check("... and the one of before for an observer", get("make?kind=zip&folder=/n&a=0&b=5")[0] == 200 and asked[-1] == web.EXTRACT_MAX_BYTES)
         check("an observer: one minute at most, asked or only checked (400)", get("make?kind=video&folder=/n&a=0&b=99999")[0] == 400 and get("video.mp4?folder=/n&a=0&b=99999&check=1")[0] == 400
               and get("make?kind=video&folder=/n&a=0&b=99")[0] == 200)
-        with mock.patch.object(making, "free", lambda: making.ROOM + 10):
+        with mock.patch.object(making, "free", lambda *a: making.ROOM + 10):
             code, _, b = get("make?kind=video&folder=/n&a=0&b=99")
             check("no room for it: refused before it begins (507), and told when it is checked", code == 507 and b"room" in b and J("video.mp4?folder=/n&a=0&b=99&check=1")["room"] is False)
         check("refused: another site (403), no kind (400), an id of nobody (404)", get("make?kind=video&folder=/n&a=0&b=9", {"Sec-Fetch-Site": "cross-site", "X-MeteorLink": "1"})[0] == 403
@@ -212,6 +301,7 @@ def main():
     try:
         with mock.patch.object(making, "STATE_DIR", tmp), mock.patch.object(web, "STATE_DIR", tmp):
             test_jobs()
+            test_nights(tmp)
             test_routes(tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

@@ -233,9 +233,9 @@ you put the two marks. Like the other blocks, it can be [moved](#move-the-panels
 
 **Selected**, at its top, is what you will get, with its frames, its duration and its time:
 
-- **the object** selected, with a second before and after;
+- **the object** selected, with some seconds before and after: one, unless you type another number in *Seconds before and after* (0: the object alone);
 - **between Start and End**, the two marks of the timeline;
-- **around the frame shown**, a second on each side.
+- **around the frame shown**, with as many seconds on each side.
 
 The last one you chose counts: select an object and it is the object, move a mark and it is the passage. The list takes another one. You may
 also type the first and the last frame: this puts the two marks.
@@ -264,7 +264,8 @@ the camera does.
 Choose the whole image or the part around the object, the speed (that of the night, or slowed ×½, ×¼), and what is drawn over it: nothing,
 unless you tick the labels, the detections of FMDT or the UTC time. What is drawn hides the pixels under it.
 
-- **How long**: in Campaign, an operator (everybody in open mode) may take as much as the disk of the machine has room for. An observer, and a
+- **How long**: in Campaign, an operator (everybody in open mode) may take as much as the disks of the machine have room for
+  ([where it is made](#where-a-download-is-made)). An observer, and a
   visitor of the Catalog, have 1500 frames at most (one minute at 25 images per second).
 - **How large**: on a Raspberry Pi 5, one second of a 1920×1200 camera takes two to three seconds to make and weighs about 5 MB. An hour is more
   than two hours of work and 17 GB: take **around the object**, or a shorter passage, when that is too much.
@@ -276,7 +277,7 @@ unless you tick the labels, the detections of FMDT or the UTC time. What is draw
 
 ## Take the frames
 
-The frames of the passage, as they were recorded, in a ZIP. An operator may take as many as the disk of the machine has room for; an observer 2 GB
+The frames of the passage, as they were recorded, in a ZIP. An operator may take as many as the disks of the machine have room for; an observer 2 GB
 at most, and a visitor of the Catalog what the site allows.
 
 | Format | What is in the ZIP |
@@ -287,6 +288,17 @@ at most, and a visitor of the Catalog what the site allows.
 
 Each ZIP also holds [`metadata.json`](../metadata-format.md) (the camera, the objects labelled and detected), a README and the
 SHA-256 of every file.
+
+## Where a download is made
+
+Campaign makes a video or a ZIP in full, then your browser downloads it. It makes it in the **default** folder of the nights (Machine > Disks and folders),
+hidden (`.meteorlink-making`), and removes it afterwards: an hour after it was downloaded, a
+day when nobody came for it. 50 GB of that disk are left free.
+
+- **A folder that is read only is never used**: a night it holds can be downloaded, its file is made elsewhere.
+- **A camera goes first**: nothing is made on a disk where a night records. A night that begins there ends what was being made, and removes what waited there: ask it again.
+- **No default folder, or no room in it**: it is made on the disk of the system.
+- **While it is made**, its folder cannot be marked read only, nor its disk unmounted: stop it, or wait.
 
 **A night kept in videos** ([Codec](campaign/start.md#codec-raw-files-or-videos)) gives its frames decoded, on the 8, 10 or 12 bits its
 videos hold. The line above the button says so before you download, and the README says by how much to multiply the values to come back to

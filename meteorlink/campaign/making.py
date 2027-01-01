@@ -1,21 +1,28 @@
 """The files Campaign makes for a page before it can send them: a video of a passage, a ZIP of its frames.
 
 A page asks one (start()), follows it (state()), may stop it (stop()), and downloads it once it is made (path_of()): a passage may take
-hours, and no browser waits that long for the first byte of a download. Each is made by a thread of its own, in STATE_DIR/making/, and
+hours, and no browser waits that long for the first byte of a download. Each is made by a thread of its own, and
 waits for its turn: one long video, one short one and one ZIP at a time (the lock its caller gives). Its thread has a low priority from its
 start: a camera that begins to record hours later goes first. A file that was made waits KEEP_S for its page, LEFT_S once it was sent, then goes
-(loop()). Nothing is written in a night.
+(loop()).
+
+Where: in a hidden folder (SUB) of the default folder of the nights (Machine > Disks and folders), on a disk that is large and fast. Never when it is
+read only, nor while a night records on its disk: one that begins there ends what is being made, and what waits there goes. Else in STATE_DIR/making/. Nothing is written in a night itself. disks.MAKING holds the folder of each file there for as long as it
+exists: nobody marks it read only, nor unmounts its disk, under a file being made; one that only waits is let go (leave()).
 
 estimate() says how large a video will be and how long it takes, from what was measured on real nights, then from the videos made here.
 """
 
+import hashlib
 import os
 import re
 import secrets
 import shutil
+import socket
 import threading
 import time
 
+from meteorlink.campaign import disks
 from meteorlink.core import STATE_DIR
 from meteorlink.machine import cores
 
@@ -24,11 +31,15 @@ LEFT_S = 3600
 MOST, MOST_SEEN = 12, 4         # files asked and not taken yet; of them, by the observers: the other places are the operators'
 PRUNE_S = 60.0
 ROOM = 10 ** 9                  # kept free on the disk of the state folder
+NIGHTS_ROOM = 50 * 10 ** 9     # ... on the disk of the nights: well above what a driver stops recording under (20 GB)
+SUB = ".meteorlink-making"      # in a folder of the nights
+NIGHT_S = 5.0                   # whether a night records on that disk is asked again every so many seconds
+ON = {"nights": False}          # the folders of the nights are used (on_nights(): Campaign; not the demo, nor a test)
 LOOK_FRAMES = 50                # the room is looked at again every so many frames
 ID_RE = re.compile(r"[0-9a-f]{24}")
 # of a video: bytes per pixel of it, seconds per frame, seconds per million pixels (Raspberry Pi 5, a dark sky, video.py)
 BYTES_PX, FRAME_S, MPIX_S = 0.082, 0.035, 0.026
-JOBS, LOCK = {}, threading.Lock()
+JOBS, LOCK, ASK = {}, threading.Lock(), threading.Lock()
 SEEN = {}                       # folder -> [bytes per pixel, how much slower than FRAME_S and MPIX_S] of the last video made of it
 
 
@@ -48,20 +59,124 @@ def folder():
     return os.path.join(STATE_DIR, "making")
 
 
+def on_nights():
+    """Campaign starts: the files may be made on the disks of the nights."""
+    ON["nights"] = True
+    if leave not in disks.LEAVE:
+        disks.LEAVE.append(leave)
+
+
 def sweep():
     """What a Campaign that ended left: its jobs are gone, so are their files."""
     shutil.rmtree(folder(), ignore_errors=True)
+    sweep_nights()
 
 
-def free():
-    return shutil.disk_usage(STATE_DIR).free
+def _own():
+    """The name of the folder of this Campaign in SUB: a disk goes from a machine to another, and each removes only its own files."""
+    return hashlib.sha1(("%s\n%s" % (socket.gethostname(), STATE_DIR)).encode()).hexdigest()[:12]
 
 
-def promised():
-    """The bytes the files being made, or that wait for their turn, still have to write."""
+def sweep_nights():
+    """The same on the disks of the nights, which may be plugged in later: looked at again by loop()."""
+    if not ON["nights"]:
+        return
+    for f in disks.folders(count=False):
+        if not (f["write"] and f["state"] == "ok"):
+            continue
+        root = os.path.join(f["path"], SUB, _own())
+        try:
+            names = [n for n in os.listdir(root) if ID_RE.fullmatch(n)] if not os.path.islink(root) else []
+        except OSError:
+            continue
+        for d in (os.path.join(root, n) for n in names):
+            with disks.CHANGE:   # (no mark changes meanwhile; a file of a job is in MAKING before its folder exists)
+                if os.path.basename(d) in {os.path.basename(m) for m in list(disks.MAKING)} or disks.read_only(d) is not None:
+                    continue
+                disks.MAKING.append(d)   # (held while it goes, without keeping who saves a label waiting)
+            try:
+                _rm(d)
+            finally:
+                disks.MAKING.remove(d)
+
+
+def _rm(d):
+    shutil.rmtree(d, ignore_errors=True)
+    if os.path.basename(os.path.dirname(os.path.dirname(d))) == SUB:   # (the two hidden folders above it, once empty)
+        for up in (os.path.dirname(d), os.path.dirname(os.path.dirname(d))):
+            try:
+                os.rmdir(up)
+            except OSError:
+                break
+
+
+def _drop(j):
+    """Its files go."""
+    if not j["night"]:
+        return shutil.rmtree(j["dir"], ignore_errors=True)
+    try:
+        if disks.read_only(j["dir"]) is None:   # (the file of the folders changed by hand: what was there stays)
+            _rm(j["dir"])
+    finally:
+        if j["dir"] in disks.MAKING:
+            disks.MAKING.remove(j["dir"])
+
+
+def leave(path):
+    """The folder of the nights `path` is to be marked read only, or its disk unmounted: the files that only wait there go."""
+    with LOCK:
+        for j in JOBS.values():
+            if j["night"] and j["state"] == "made" and disks._holds(path, j["dir"]):
+                j.update(state="stopped", t1=time.monotonic())
+                _drop(j)
+
+
+def _make_room():
+    """A night records on the disk of files that only wait: they go, its room is the night's."""
+    with LOCK:
+        held = [j for j in JOBS.values() if j["night"] and j["state"] == "made"]
+        for j in held:
+            if _records(j["dev"]):
+                j.update(state="stopped", t1=time.monotonic())
+                _drop(j)
+
+
+def _dev(path):
+    try:
+        return os.stat(path).st_dev
+    except OSError:
+        return None
+
+
+def _records(dev):
+    """Whether a night records on that disk."""
+    return any(_dev(o) in (dev, None) for o in disks.running_outs())
+
+
+def roots():
+    """Where a file may be made now, the best first: [(folder, whether it is the one of the nights, room)]."""
+    found = []
+    if ON["nights"]:
+        outs = {_dev(o) for o in disks.running_outs()}
+        for f in (f for f in disks.folders(count=False) if f["default"] and f["write"] and f["state"] == "ok"):
+            dev = _dev(f["path"])
+            if dev is not None and dev not in outs and None not in outs and disks.read_only(f["path"]) is None:
+                try:
+                    found.append((f["path"], True, free(f["path"]) - promised(dev) - NIGHTS_ROOM))
+                except OSError:
+                    pass
+    return found + [(STATE_DIR, False, free(STATE_DIR) - promised(_dev(STATE_DIR)) - ROOM)]
+
+
+def free(root):
+    return shutil.disk_usage(root).free
+
+
+def promised(dev):
+    """The bytes the files being made on that disk, or that wait for their turn, still have to write."""
     n = 0
     for j in list(JOBS.values()):
-        if j["state"] in ("waiting", "making"):
+        if j["state"] in ("waiting", "making") and j["dev"] == dev:
             try:
                 n += max(0, j["need"] - os.path.getsize(j["path"]))
             except OSError:
@@ -70,9 +185,32 @@ def promised():
 
 
 def room():
-    """What a new file may take on the disk of the state folder: the files that had to go are gone, the room of the others is kept."""
+    """What a new file may take, on the disk that has the most: the files that had to go are gone, the room of the others is kept."""
     prune()
-    return free() - promised() - ROOM
+    return max(r for _, _, r in roots())
+
+
+def _claim(i, need):
+    """(folder of the file, whether it is in a folder of the nights, disk): made, and noted in disks.MAKING."""
+    for root, night, left in roots():
+        if need and left < need:
+            continue
+        if not night:
+            d = os.path.join(folder(), i)
+            os.makedirs(d)
+            return d, False, _dev(d)
+        d = os.path.join(root, SUB, _own(), i)
+        with disks.CHANGE:   # noted, then asked: who marks it read only marks, then looks at the notes
+            disks.MAKING.append(d)
+            try:
+                f = disks.folder_of(d)   # (still in the list, still for writing)
+                if f and f["write"] and disks.read_only(d) is None:
+                    os.makedirs(d)
+                    return d, True, _dev(d)
+            except OSError:
+                pass
+            disks.MAKING.remove(d)
+    raise Refused(507, "not enough room on the disks of the machine to make it")
 
 
 def prune():
@@ -83,10 +221,11 @@ def prune():
 def loop():
     while True:
         time.sleep(PRUNE_S)
-        try:
-            prune()
-        except OSError:
-            pass
+        for f in (prune, _make_room, sweep_nights):
+            try:
+                f()
+            except Exception:   # noqa: BLE001 (asked again in a minute)
+                pass
 
 
 def estimate(night, frames, w, h):
@@ -105,31 +244,37 @@ def learn(night, frames, w, h, size, seconds):
 def _prune(now):
     for i, j in list(JOBS.items()):
         if j["state"] in ("made", "failed", "stopped") and now - j["t1"] > (LEFT_S if j["sent"] or j["state"] != "made" else KEEP_S):
-            shutil.rmtree(j["dir"], ignore_errors=True)
+            if j["state"] == "made":
+                _drop(j)
             del JOBS[i]
 
 
-def start(kind, total, lock, make, ctype, done=None, need=0, operator=True):
+def start(*a, **k):
+    with ASK:   # (one asked at a time: the places and the room are counted before its own is taken)
+        return _start(*a, **k)
+
+
+def _start(kind, total, lock, make, ctype, done=None, need=0, operator=True):
     """Asks a file: make(path, folder, say) writes it and returns {"name"}; say(done, total) is to be called often, and stops it by raising.
     lock: one at a time of those that share it. done(seconds, bytes): called once it is made. need: the bytes it will take, about.
     operator: False for an observer, who has fewer places. Returns its id. Refused."""
+    i = secrets.token_hex(12)
     with LOCK:
         _prune(time.monotonic())
         held = [j for j in JOBS.values() if j["state"] in ("waiting", "making") or (j["state"] == "made" and not j["sent"])]
         if len(held) >= MOST or (not operator and sum(1 for j in held if not j["operator"]) >= MOST_SEEN):
             raise Refused(503, "%d files are being made or wait to be downloaded: try again later" % len(held))
-        i = secrets.token_hex(12)
-        d = os.path.join(folder(), i)
-        os.makedirs(d)
+    d, night, dev = _claim(i, need)   # (without LOCK: leave() takes it under disks.CHANGE)
+    with LOCK:
         j = JOBS[i] = {"id": i, "kind": kind, "state": "waiting", "done": 0, "total": total, "error": None, "dir": d, "path": os.path.join(d, "file"), "name": None,
                        "ctype": ctype, "stop": threading.Event(), "t": time.monotonic(), "t0": None, "t1": None, "sent": False, "bytes": None,
-                       "need": need, "operator": bool(operator)}
+                       "need": need, "operator": bool(operator), "night": night, "dev": dev, "asked": time.monotonic()}
     try:
         threading.Thread(target=_run, args=(j, lock, make, done), daemon=True, name="making").start()
     except RuntimeError as e:   # (the machine has no thread left)
         with LOCK:
             del JOBS[i]
-        shutil.rmtree(d, ignore_errors=True)
+            _drop(j)
         raise Refused(503, "it cannot be begun now: %s" % e)
     return i
 
@@ -141,10 +286,15 @@ def _run(j, lock, make, done):
         j["done"], j["total"] = n, total
         if j["stop"].is_set():
             raise Stopped("stopped")
-        if n - said[0] >= LOOK_FRAMES:
+        late = time.monotonic() - j["asked"] >= NIGHT_S
+        if late or n - said[0] >= LOOK_FRAMES:
             said[0] = n
-            if free() < ROOM:
+            if free(j["dir"]) < (NIGHTS_ROOM if j["night"] else ROOM):
                 raise Stopped("no room left on the disk of the machine")
+        if late:
+            j["asked"] = time.monotonic()
+            if j["night"] and _records(j["dev"]):
+                raise Stopped("a night began to record on the disk where it was being made: ask it again")
     state, error = "failed", None
     cores.lower_thread()
     try:
@@ -170,12 +320,12 @@ def _run(j, lock, make, done):
         state, error = ("stopped" if j["stop"].is_set() else "failed"), str(e)
     except Exception as e:   # noqa: BLE001 (whatever it is, the page is told)
         state, error = "failed", str(e) or type(e).__name__
-    if state != "made":
-        shutil.rmtree(j["dir"], ignore_errors=True)
     with LOCK:
+        if state != "made":
+            _drop(j)
         if state == "made" and j["stop"].is_set():   # (... or at that very moment)
             state, error = "stopped", "stopped"
-            shutil.rmtree(j["dir"], ignore_errors=True)
+            _drop(j)
         j.update(error=error, t1=time.monotonic(), state=state)
 
 
@@ -201,7 +351,7 @@ def stop(i):
         j["stop"].set()
         if j["state"] == "made":
             j.update(state="stopped", t1=time.monotonic())
-            shutil.rmtree(j["dir"], ignore_errors=True)
+            _drop(j)
 
 
 def path_of(i):

@@ -20,6 +20,7 @@ from meteorlink.recording import overlay
 from meteorlink.recording import proposal
 from meteorlink.recording import replay
 from meteorlink.recording import rmsnight
+from meteorlink.recording import segz
 from meteorlink.recording import video
 from meteorlink.recording import vidseg
 
@@ -685,7 +686,7 @@ EXTRACT_MAX_BYTES = 2 * 10 ** 9   # frames of one extract (of a 1920 x 1200 came
 
 def replay_extract(q, out=None, tmpdir=None, say=None, most=EXTRACT_MAX_BYTES):
     """The frames a..b of a recorded night in a ZIP (extract.py). out None: what it would be ({first, last, frames, bytes,
-    kept}), without making it. most: its bytes at most, None for no limit. extract.DownloadError: what cannot be made, said."""
+    packed: about, once compressed, kept}), without making it. most: its bytes at most, None for no limit. extract.DownloadError: what cannot be made, said."""
     fmt = (q.get("fmt") or ["bin"])[0]
     try:
         a, b = int(q.get("a", [""])[0]), int(q.get("b", [""])[0])
@@ -701,9 +702,12 @@ def replay_extract(q, out=None, tmpdir=None, say=None, most=EXTRACT_MAX_BYTES):
     moved = GT_MOVED.replace("nothing was saved", "no extract was made")
     if not all(idx.holds(x) for x in _gens(q)):   # (the page chose frames a..b on a timeline of before)
         raise extract.DownloadError(moved)
-    a, b, _, size, _, f = extract.prepare(n, a, b, fmt, most)
+    a, b, pieces, size, _, f = extract.prepare(n, a, b, fmt, most)
     if out is None:
-        return {"first": a, "last": b, "frames": b - a + 1, "bytes": size, "max_bytes": most, "kept": extract.kept_as(f) if f.codec else None}
+        r = {"first": a, "last": b, "frames": b - a + 1, "bytes": size, "max_bytes": most, "kept": extract.kept_as(f) if f.codec else None}
+        if fmt == "binz" and segz.codec_available("zstd")[0]:
+            r["packed"] = extract.packed_size(pieces)
+        return r
     label = layout.label(folder)
     name = "night_%s_%d-%d" % (re.sub(r"[^\w.-]", "_", label, flags=re.ASCII), a + 1, b + 1)   # (the numbers the page shows)
     about = {"dataset": label, "name": name, "title": "Night %s: frames %d to %d of the Viewer" % (label, a + 1, b + 1), "origin": "MeteorLink Campaign"}

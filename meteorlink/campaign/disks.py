@@ -628,6 +628,9 @@ def running_outs():
 
 
 MEASURED = []   # the folders in which the speed of a disk is measured now (diskspeed.py): a file is written there
+MAKING = []     # the folders, in those of the nights, of the files being made for a download or that wait for it (making.py)
+LEAVE = []      # called with a folder about to be marked read only, or the mount point of a disk about to be unmounted: lets go of what only waits there
+BEING_MADE = "a file is being made for a download in this folder: stop it in the Viewer, or wait for its end"
 BEING_MEASURED = "the speed of this disk is being measured: try again in a moment"
 
 
@@ -667,6 +670,11 @@ def _holds(folder, path):
     return False
 
 
+def _leave(path):
+    for f in LEAVE if path else []:
+        f(path)
+
+
 def _written_now(now, removed=False):
     """None, or why the folder `now` (as folders() gives it) cannot be marked read only now, nor removed: a program of
     MeteorLink writes where its mark decides, and the mark promises that nothing does (a night that records; a program
@@ -694,7 +702,18 @@ def _written_now(now, removed=False):
     from meteorlink.campaign import camera   # (here: it imports this module)
     if any(here(i["folder"]) for i in camera.previews() if i.get("folder")):   # (the server was told so: --preview-root)
         return "the preview of a camera is kept in this folder: stop it first"
+    if any(here(m) for m in list(MAKING)):
+        return BEING_MADE
     return None
+
+
+def _not_busy(now):
+    """_written_now(), once the files that only wait there for their download were let go: when nothing else is in the way."""
+    busy = _written_now(now)
+    if busy == BEING_MADE:
+        _leave(now.get("path"))
+        busy = _written_now(now)
+    return busy
 
 
 def mounted_ro(mount):
@@ -826,6 +845,7 @@ def mount_disk(p):
     if d["mount"] and write and mounted_ro(d["mount"]):
         if any(_inside(m, d["mount"]) for m in list(MEASURED)):
             return 409, {"error": BEING_MEASURED}
+        _leave(d["mount"])
         ok, out = _udisks("unmount", uuid)
         if not ok:
             return 500, {"error": out or "udisksctl failed (a program may still use the disk)"}
@@ -847,6 +867,9 @@ def unmount_disk(p):
         return 409, {"error": "a night running records on this disk: stop it first"}
     if any(_inside(m, d["mount"]) for m in list(MEASURED)):
         return 409, {"error": BEING_MEASURED}
+    _leave(d["mount"])
+    if any(_inside(m, os.path.realpath(d["mount"])) or _inside(m, d["mount"]) for m in list(MAKING)):
+        return 409, {"error": BEING_MADE.replace("in this folder", "on this disk")}
     rc, out = run(["udisksctl", "unmount", "--no-user-interaction", "-b", d["dev"] or "/dev/disk/by-uuid/" + uuid], timeout=60)
     LAST[uuid] = {"t": time.time(), "ok": rc == 0, "msg": out.strip()}
     external_disks(fresh=True)
@@ -939,7 +962,7 @@ def set_folder(p):
     # the other lines of the file for the same place (written by hand): what is asked of one is done to all
     same = [x for x in F if x is not f and folder_key(x["disk"], x["path"]) in [now.get("key")] + (now.get("same") or [])]
     if act == "remove":
-        busy = _written_now(now)   # (removed from inside a folder that is read only, it becomes read only)
+        busy = _not_busy(now)   # (removed from inside a folder that is read only, it becomes read only)
         if busy:
             return 409, {"error": busy}
         before = [dict(x) for x in F]
@@ -950,7 +973,7 @@ def set_folder(p):
         if v and now.get("state") == "read-only":
             return 409, {"error": "this folder cannot be written (rights of the folder, or a disk mounted read-only)"}
         if not v and (f["write"] or any(x["write"] for x in same)):
-            busy = _written_now(now)
+            busy = _not_busy(now)
             if busy:
                 return 409, {"error": busy}
             before = [dict(x) for x in F]

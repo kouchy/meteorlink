@@ -433,7 +433,7 @@ button.btn.primary.kflash { background: var(--accent); border-color: var(--accen
 #dl_bar .dl-sel { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2) var(--sp-4); padding: var(--sp-2) var(--sp-3); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-md); }
 #dl_bar .dl-from { flex: 0 1 17rem; min-width: 12rem; } #dl_bar .dl-from select { width: 100%; }
 #dl_bar .dl-what { flex: 1 1 16rem; min-width: 0; align-self: center; } #dl_bar .dl-what b { color: var(--text-strong); font-variant-numeric: tabular-nums; }
-#dl_bar .dl-range { display: flex; gap: var(--sp-2); } #dl_bar .dl-range input { width: 7.5rem; }
+#dl_bar .dl-range { display: flex; gap: var(--sp-2); } #dl_bar .dl-range input { width: 7.5rem; } #dl_bar .dl-around input { width: 6rem; } #dl_bar .dl-around[hidden] { display: none; }
 #dl_bar .dl-tabs { align-self: flex-start; max-width: 100%; }
 #dl_bar [hidden] { display: none !important; }
 #dl_bar .dl-pane { display: flex; flex-direction: column; gap: var(--sp-2); }

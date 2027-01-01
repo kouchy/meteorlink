@@ -34,12 +34,12 @@ export function videoObject() {
 export const rangeNote = () => markedRange() ? 'The passage between the two marks of the timeline.'
   : GT.sel || GT.trk ? 'The object selected, with a second before and after. Start and End, above the timeline, choose another passage.'
     : 'Two seconds around the frame shown. Select an object, or put Start and End in the timeline, to take another passage.';
-export function videoRange(from = null) {   // from: 'marks', 'object' or 'frame', when the page lets one choose
+export function videoRange(from = null, around = 1) {   // from: 'marks', 'object' or 'frame', when the page lets one choose; around: the seconds on each side
   const p = !from || from === 'marks' ? markedRange() : null; if (p) return p;   // (as it was chosen: the server says what it refuses)
-  const f = Math.round(rFps()), total = R.info ? R.info.total : 0, o = from === 'frame' ? null : GT.sel || GT.trk;
+  const f = Math.round(around * rFps()), total = R.info ? R.info.total : 0, o = from === 'frame' ? null : GT.sel || GT.trk;
   let [a, b] = o ? [o.gbeg - f, o.gend + f] : [R.g - f, R.g + f];
   a = Math.max(0, a); b = Math.max(0, Math.min(total - 1, b));
-  // a video never spans a hole of the recording, nor frames that were not kept: the second before and the second
+  // a video never spans a hole of the recording, nor frames that were not kept: the seconds before and
   // after stop there (the server refuses the rest)
   const c0 = Math.max(a, Math.min(b, o ? o.gbeg : R.g)), c1 = Math.max(c0, Math.min(b, o ? o.gend : R.g));
   for (const h of rHolesIn(a, c0)) if (h[1] >= 1) a = h[0];

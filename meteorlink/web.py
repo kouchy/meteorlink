@@ -54,7 +54,7 @@ META_LOCK = threading.Lock()
 LONG_LOCK = threading.Lock()    # ... and one long one beside it (more than video.MAX_FRAMES): it may take hours, the others do not wait for it
 VIDEO_LOCK = threading.Lock()   # one video made at a time: ffmpeg and the decoding take a core each, the night comes first
 VIDEO_WAIT_S = 20            # ... waited for that long before the page is told to come back
-NO_ROOM = "not enough room on the disk of the machine to make it: about %.1f GB are needed, %.1f GB are free. Take fewer frames, or a part of the image"
+NO_ROOM = "not enough room on the disks of the machine to make it: about %.1f GB are needed, %.1f GB are free. Take fewer frames, or a part of the image"
 EXTRACT_ROOM = "not enough room on the disk of the machine to make it: take fewer frames"
 
 
@@ -73,8 +73,9 @@ def extract_room(size):
     return shutil.disk_usage(STATE_DIR).free >= 2.2 * size + 1e9
 
 
-def zip_need(size, fmt):
-    """The room a ZIP of these bytes of frames takes while it is made: itself, and a segment being compressed beside it."""
+def zip_need(i, fmt):
+    """The room a ZIP of frames (what replay_extract says of it) takes while it is made: itself, and a segment being compressed beside it."""
+    size = 1.1 * i["packed"] if i.get("packed") else i["bytes"]
     return int(1.02 * size + (1.2 * min(size, 6e9) if fmt == "binz" else 0))
 
 
@@ -494,7 +495,7 @@ class Handler(BaseHTTPRequestHandler):
             if kind == "zip":
                 most = None if operator else EXTRACT_MAX_BYTES
                 i = replay_extract(q, most=most)
-                need = zip_need(i["bytes"], q.get("fmt", [""])[0])
+                need = zip_need(i, q.get("fmt", [""])[0])
                 if making.room() < need:
                     return self.send_json(507, {"error": NO_ROOM % (need / 1e9, max(0, making.room()) / 1e9)})
 
@@ -603,7 +604,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if q.get("check") == ["1"]:   # (what would stop it once asked is said now: a download that fails says nothing)
                 r = replay_extract(q, most=None if self.identify()["operator"] else EXTRACT_MAX_BYTES)
-                need = zip_need(r["bytes"], q.get("fmt", [""])[0])
+                need = zip_need(r, q.get("fmt", [""])[0])
                 if making.room() < need:
                     return self.send_json(507, {"error": NO_ROOM % (need / 1e9, max(0, making.room()) / 1e9)})
                 return self.send_json(200, dict(r, busy=EXTRACT_LOCK.locked()))

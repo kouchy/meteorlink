@@ -146,6 +146,20 @@ def plan(night, a, b):
         g += n
     return a, b, out, size
 
+
+
+def packed_size(pieces):
+    """About the bytes of these frames once compressed, as their own files are; all of them when nothing says it (raw files, a video)."""
+    n = 0
+    for s, _, k in pieces:
+        try:
+            done = not s.video and s.path.endswith(".binz") and s.n
+            n += k * (min(s.fb, os.path.getsize(s.path) / s.n) if done else s.fb)
+        except OSError:
+            n += k * s.fb
+    return int(n)
+
+
 FITS_BLOCK = 2880
 
 
@@ -339,7 +353,11 @@ class Zip:
 
     def file(self, name, path):
         with open(path, "rb") as f:
-            self.stream(name, iter(lambda: f.read(CHUNK), b""))
+            def read():
+                if self.say:
+                    self.say(0)   # (no frame more: who follows may stop it)
+                return f.read(CHUNK)
+            self.stream(name, iter(read, b""))
 
 
 def frame_times(night, a, b):

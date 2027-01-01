@@ -29,6 +29,7 @@ STOP_S = 10.0          # the program is asked to stop, then killed (what it was 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PROGRAM = os.path.join(ROOT, "tools", "ageing.py")
 THREADS = max(1, (os.cpu_count() or 2) // 2)   # (the other half stays cool, and free for the page)
+MAKING = "a file is being made for a download, or waits for it"
 _STATE = {"waiting": "not looked at yet"}   # what state() gives, with the file
 _LOCK, _FILE = threading.Lock(), threading.Lock()
 _HOLD, _LAST = threading.Event(), {}   # paused from the page since Campaign started; the totals last read
@@ -226,13 +227,15 @@ def turn(clock, synced=_synced, running=None, cmd=command):
     running = running or records
     if running():
         return _put(waiting="a camera records", looking=None)
+    if disks.MAKING:   # (its room comes back soon: no event is encoded for want of it)
+        return _put(waiting=MAKING, looking=None)
     _put(looking=time.time())   # (a disk that does not answer: how long it has been waited for)
     why = clock.good(synced())
     s = ageing.survey(ageing.recordings(disks.night_bases()), ageing.boot_id(), clock=why, stop=running)
     if s is None:
         return _put(waiting="a camera records", looking=None)
     _set(**dict(ageing.summary(s), waiting=None, looking=None, work=state().get("work")))
-    held = lambda: "a camera records" if running() else "paused" if _kept()["paused"] else None
+    held = lambda: "a camera records" if running() else "paused" if _kept()["paused"] else MAKING if disks.MAKING else None
     if s["todo"] and not held():
         work(cmd(why is None and clock.good(synced()) is None), held)   # (asked again: the look may have been long)
 

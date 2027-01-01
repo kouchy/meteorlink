@@ -302,11 +302,18 @@ done and what is going on, `POST /api/ageing` pauses it.
 
 ### making: a file made before it is downloaded
 
-`making.py` makes the videos and the ZIPs the Viewer asks (`/api/replay/make`), each in a thread, in `STATE_DIR/making/`, emptied when Campaign starts.
+`making.py` makes the videos and the ZIPs the Viewer asks (`/api/replay/make`), each in a thread.
 No browser waits for hours for the first byte of a download: the page asks how far it is, then downloads the file. A long video (more than
 `video.MAX_FRAMES`) has a turn of its own, so that the clips and the short ones do not wait for it. The free space is looked at before, less what those being
-made still have to write, and every 50 frames: under 1 GB it ends. Its thread has a low priority from its start. `estimate()` gives about the size and the time of a video, from what was measured on real nights, then from the last one
+made still have to write, and every 50 frames: under what is kept free it ends. Its thread has a low priority from its start. `estimate()` gives about the size and the time of a video, from what was measured on real nights, then from the last one
 made of that night (`learn`).
+
+`roots()` says where: a hidden folder, `.meteorlink-making`, of the default folder of the nights, when it has the room (50 GB are left free),
+else `STATE_DIR/making/` (1 GB left free). It is taken only when it is marked for writing and no night records on its disk; a night that
+begins there ends the file being made, and those that wait there go. The ageing begins nothing while there is one: the room it takes is not for long. `disks.MAKING` holds the folder of each such file: while one is made, its folder of the nights cannot be marked
+read only, nor removed from the list, nor its disk unmounted (409); a file that only waits for its download is let go instead (`leave`). It is noted under `disks.CHANGE`,
+then the mark is read, as for the speed of a disk. What a Campaign that was stopped left is removed when it starts, or when
+the disk comes back (`sweep_nights`): only the files of this machine, never in a folder that is read only.
 
 ### drivers, presets, fmdt, camera, live, logs
 

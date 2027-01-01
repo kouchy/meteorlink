@@ -90,6 +90,7 @@ def main(argv=None):
     timesource.start()   # a clock set by hand: the time seen is noted, the hardware clock is set from it
     threading.Thread(target=automount_loop, daemon=True).start()   # at boot no desktop session mounts the disks
     codec.sweep()   # (what a measure of the encoder left in RAM when Campaign was stopped under it)
+    making.on_nights()   # (they may be made on the disks of the nights)
     making.sweep()    # (the videos and the ZIPs that were being made)
     threading.Thread(target=making.loop, daemon=True, name="making-prune").start()
     sweep_extracts()   # (an extract of frames that was being made or sent then)

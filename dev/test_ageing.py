@@ -164,6 +164,8 @@ def test_turn(base):
     clock.since = (time.monotonic() - 4000, time.time() - 4000)
     began = []
     shown = lambda running=lambda: False, clock=clock: (asks.turn(clock, lambda: True, running), asks.state())[1]
+    with mock.patch.object(asks.disks, "MAKING", ["/x"]):
+        check("a file made for a download takes room for a while: nothing is begun", "download" in shown()["waiting"])
     asks_work, asks.work = asks.work, lambda cmd, held: began.append(cmd)
     with mock.patch.object(asks.disks, "night_bases", lambda: [os.path.join(root, x) for x in ("a", "b", "nowhere")]), mock.patch.object(ageing.time, "time", lambda: NOW):
         clock.since = (time.monotonic() - 4000, NOW - 4000)
