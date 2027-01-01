@@ -282,9 +282,6 @@
   #tab-replay:has(#r_pvBox.folded) #gt_dockB { margin-top: var(--sp-2); }
   #dl_bar { padding: var(--sp-2) !important; margin: 0 0 var(--sp-2); } #dl_bar.folded { padding: var(--sp-1) var(--sp-2) !important; }
   #dl_bar .dl-head { flex-wrap: nowrap; } #dl_bar .dl-head > b { white-space: nowrap; }
-  #dl_bar .dl-from { flex: 1 1 100%; } #dl_bar .dl-range { flex: 1 1 100%; } #dl_bar .dl-range label { flex: 1 1 0; } #dl_bar .dl-range input { width: 100%; }
-  #dl_bar .dl-tabs { align-self: stretch; } #dl_bar .dl-tabs button { flex: 1 1 0; justify-content: center; padding: 0 var(--sp-1); }
-  #dl_bar .dl-foot .btn { flex: 1 1 100%; }
 }
 
 /* ---- Viewer on a phone held upright ------------------------------------------------------------------------------

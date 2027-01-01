@@ -23,6 +23,8 @@ const tab = () => TABS.some(t => t[0] === store('dl_tab')) ? store('dl_tab') : '
 const val = name => (document.querySelector(`#dl_bar input[name="${name}"]:checked`) || {}).value;
 
 const radios = (name, L, on) => L.map(([v, t, h]) => `<label class="cb" title="${esc(h)}"><input type="radio" name="${name}" value="${v}"${v === on ? ' checked' : ''}> ${t}</label>`).join('');
+// a line of the block: its name at the left, what sets it at the right
+const row = (name, what, of) => `<div class="dl-row">${of ? `<label class="dl-k" ${of}>${name}</label>` : `<span class="dl-k">${name}</span>`}<div class="dl-v"${of ? '' : ` role="group" aria-label="${name}"`}>${what}</div></div>`;
 const html = () => `
   <div class="dl-head">
     <span class="gt-grip" title="Drag this panel to the left or the right of the image (or back under the timeline); with two panels at the same side, drop it in the upper or the lower half to put it above or below the other.">⠿</span>
@@ -31,30 +33,32 @@ const html = () => `
   </div>
   <div class="dl-body">
     <div class="dl-sel">
-      <label class="dl-from">Selected<select id="dl_from" title="What is downloaded: the last one chosen counts"></select></label>
-      <div class="dl-what"><div id="dl_what"></div><div class="note mono" id="dl_when"></div></div>
-      <label class="dl-around" id="dl_aroundL" title="The seconds taken before and after: 0 for the object alone. They stop at a hole of the recording, and at frames that were not kept">Seconds before and after<input type="number" id="dl_around" min="0" max="${AROUND_MAX}" step="0.5"></label>
-      <div class="dl-range" title="The first and the last frame: typing here puts the two marks in the timeline"><label>From<input type="number" id="dl_a" min="1"></label><label>to<input type="number" id="dl_b" min="1"></label></div>
+      ${row('Selected', '<select id="dl_from" title="What is downloaded: the last one chosen counts"></select><p class="dl-what"><span id="dl_what"></span><span class="mono" id="dl_when"></span></p>', 'for="dl_from"')}
+      <div class="dl-row" id="dl_aroundL" title="The seconds taken before and after: 0 for the object alone. They stop at a hole of the recording, and at frames that were not kept"><label class="dl-k" for="dl_around">Margin</label><div class="dl-v"><input type="number" id="dl_around" min="0" max="${AROUND_MAX}" step="0.5"><span class="dl-u">s before and after</span></div></div>
+      <div class="dl-row" title="The first and the last frame: typing here puts the two marks in the timeline"><label class="dl-k" for="dl_a">Frames</label><div class="dl-v"><input type="number" id="dl_a" min="1" aria-label="First frame"><span class="dl-u">to</span><input type="number" id="dl_b" min="1" aria-label="Last frame"></div></div>
     </div>
-    <span class="seg dl-tabs" role="tablist" aria-label="What to download">${TABS.map(([k, t, h]) => `<button type="button" role="tab" id="dl_t_${k}" data-dl="${k}" title="${h}">${t}</button>`).join('')}</span>
-    <div class="dl-pane" data-pane="video">
-      <p class="note">The frames as they are shown (gain, levels and curve of <b>Image</b>), in MP4: to look at and to show, not to measure.</p>
-      <div class="dl-opts">${radios('dl_part', [['whole', 'whole image', 'The whole image'], ['object', 'around the object', 'A part of the image around the object selected']], 'whole')}
-        <label>speed <select id="dl_speed">${VIDEO_SPEEDS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></label></div>
-      <div class="dl-opts"><span class="note">Drawn over the frames:</span>${VIDEO_OVERLAYS.map(([v, t, h]) => `<label class="cb" title="${esc(h)}"><input type="checkbox" name="dl_ov" value="${v}"> ${t}</label>`).join('')}</div>
+    <div class="dl-get">
+      <span class="seg dl-tabs" role="tablist" aria-label="What to download">${TABS.map(([k, t, h]) => `<button type="button" role="tab" id="dl_t_${k}" data-dl="${k}" title="${h}">${t}</button>`).join('')}</span>
+      <div class="dl-pane" data-pane="video">
+        <p class="note" title="With the gain, the levels and the curve of Image">MP4 of the frames as shown: to look at, not to measure.</p>
+        ${row('Area', radios('dl_part', [['whole', 'whole image', 'The whole image'], ['object', 'around the object', 'A part of the image around the object selected']], 'whole'))}
+        ${row('Speed', `<select id="dl_speed">${VIDEO_SPEEDS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>`, 'for="dl_speed"')}
+        ${row('Overlay', VIDEO_OVERLAYS.map(([v, t, h]) => `<label class="cb" title="${esc(h)}"><input type="checkbox" name="dl_ov" value="${v}"> ${t}</label>`).join(''))}
+      </div>
+      <div class="dl-pane" data-pane="frames">
+        <p class="note" title="metadata.json: the camera, the objects labelled and detected">ZIP of the frames themselves, with their times and metadata: to measure and to keep.</p>
+        ${row('Format', radios('dl_fmt', FORMATS, FORMATS.some(f => f[0] === store('extract_fmt')) ? store('extract_fmt') : 'bin'))}
+      </div>
+      <div class="dl-pane" data-pane="labels">
+        <p class="note">JSON of the ground truth: what each object is, its frames, its times, where it goes.</p>
+        ${row('Labels', radios('dl_lab', [['passage', 'of the passage', 'The labels that are in the passage, even in part'], ['night', 'of the whole night', 'Every label of the night']], 'passage'))}
+        ${row('Other file', '<span id="dl_gtfile" title="The labels of the whole night, for fmdt-check and fmdt-visu"></span>')}
+      </div>
+      <div class="dl-pane" data-pane="meta">
+        <p class="note" title="And, when a video can be made of the passage, how that video, as set in Video, shows the frames">JSON of the passage: the time of each frame, the camera, the objects labelled and detected.</p>
+      </div>
+      <div class="dl-row dl-place"><span class="dl-k">Position</span><div class="dl-v"><label class="cb" title="The position of the camera (GPS of the night) is written in the metadata: useful to triangulate a meteor, and private. Nothing else of what you download says where the camera was"><input type="checkbox" id="dl_place" disabled> write where the camera was</label></div></div>
     </div>
-    <div class="dl-pane" data-pane="frames">
-      <p class="note">The frames themselves, to measure and to keep, in a ZIP with their times and <span class="mono">metadata.json</span>: the camera, the objects labelled and detected.</p>
-      <div class="dl-opts">${radios('dl_fmt', FORMATS, FORMATS.some(f => f[0] === store('extract_fmt')) ? store('extract_fmt') : 'bin')}</div>
-    </div>
-    <div class="dl-pane" data-pane="labels">
-      <p class="note">The labels of the ground truth, in JSON: what each object is, its frames, its times, where it goes.</p>
-      <div class="dl-opts">${radios('dl_lab', [['passage', 'those of the passage', 'The labels that are in the passage, even in part'], ['night', 'the whole night', 'Every label of the night']], 'passage')}<span id="dl_gtfile" title="The labels of the whole night, for fmdt-check and fmdt-visu"></span></div>
-    </div>
-    <div class="dl-pane" data-pane="meta">
-      <p class="note">What is known of the passage, in JSON: the UTC time of each frame, the camera, how the frames were kept, the objects labelled and detected. When a video can be made of it, how that video, as set in <b>Video</b>, shows the frames.</p>
-    </div>
-    <div class="dl-opts dl-place"><label class="cb" title="The position of the camera (GPS of the night) is written in the metadata: useful to triangulate a meteor, and private. Nothing else of what you download says where the camera was"><input type="checkbox" id="dl_place" disabled> with the position of the camera</label></div>
     <div class="dl-foot"><p class="note mono" id="dl_note" role="status"></p><button class="btn primary" type="button" id="dl_go">Download</button></div>
     <div id="dl_jobs"></div>
   </div>`;

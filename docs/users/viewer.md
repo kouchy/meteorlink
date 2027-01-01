@@ -237,7 +237,7 @@ you put the two marks. Like the other blocks, it can be [moved](#move-the-panels
 
 **Selected**, at its top, is what you will get, with its frames, its duration and its time:
 
-- **the object** selected, with some seconds before and after: one, unless you type another number in *Seconds before and after* (0: the object alone);
+- **the object** selected, with some seconds before and after: one, unless you type another number in *Margin* (0: the object alone);
 - **between Start and End**, the two marks of the timeline;
 - **around the frame shown**, with as many seconds on each side.
 
