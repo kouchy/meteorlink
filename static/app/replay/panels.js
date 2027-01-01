@@ -215,7 +215,7 @@ function wire(id) {
   window.addEventListener('mousemove', e => { if (drag) { drag = zone(e); hint(drag); } });
   window.addEventListener('mouseup', () => { if (!drag) return; const t = drag; drag = null;
     dropHide(); document.body.style.cursor = '';
-    if (t.two) { LAY.top = t.up ? id : LAY.top === id ? others(t.z)[0] : LAY.top; laySave(); }
+    if (t.two) { LAY.top = t.up ? id : others(t.z).includes(LAY.top) ? LAY.top : others(t.z)[0]; laySave(); }
     dockSet(id, t.z); });
   // a panel shown / hidden (no ground truth yet, camera preview): the side docks and the shares of height follow
   const state = () => `${bar.style.display}|${bar.hidden}|${bar.classList.contains('notl')}`;

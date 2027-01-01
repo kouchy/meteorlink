@@ -30,7 +30,7 @@ function whyNot(key, values) {   // why this camera cannot be encoded ('' when i
   const pix = pixOf(key, values);
   return pix !== '?' && !c.formats.includes(pix) ? `the pixel format ${pix} cannot be encoded in gray` : '';
 }
-function notThis(q, pix) {   // why this quality cannot be chosen here ('' when it can)
+export function notThis(q, pix) {   // why this quality cannot be chosen here ('' when it can)
   const x = Q()[q], has = bitsOf(pix);
   return !x ? 'not offered' : x.why || (x.bits > 8 && has && x.bits > has ? `the camera gives ${has} bits` : '');
 }

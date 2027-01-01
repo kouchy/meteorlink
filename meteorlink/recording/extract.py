@@ -431,7 +431,7 @@ def _encode(z, tmp, stem, frames, n, f, fps, rows, coded):
         try:
             sheet = encode.encode_file(raw, coded["quality"], coded["speed"], "compare", (f.w, f.h, f.fmt), fps, say=say, stop=lambda: z.say and z.say(0))
         except encode.EncodeError as e:
-            raise DownloadError("these frames cannot be encoded so: %s" % str(e).replace(tmp + "/", ""))
+            raise DownloadError("these frames cannot be encoded so: %s" % re.sub(r"(?<!\S)/\S+/", "", str(e)))   # (no path of the machine)
         if z.say:
             z.say(n - last[0])
         p = encode.video_path(raw)

@@ -288,6 +288,13 @@ def test_routes(tmp):
             check("... a short one is made while a long one is", until(lambda: J("making?id=" + k)["state"] == "made") and J("making?id=" + i)["state"] == "waiting")
             get("unmake?id=" + i)
         check("a ZIP has no limit for an operator either", get("make?kind=zip&folder=/n&a=0&b=5")[0] == 200 and asked[-1] is None)
+        long = lambda q, i: dict(i, quality="h265_12_high", speed="superfast", seconds=5000, packed=10, piece=10)
+        with mock.patch.object(web, "coded_about", long), web.LONG_ZIP_LOCK:
+            i = J("make?kind=zip&fmt=mkv&folder=/n&a=0&b=5")["id"]
+            with mock.patch.object(web, "coded_about", lambda q, i: i):
+                k = J("make?kind=zip&folder=/n&a=0&b=5")["id"]
+                check("a ZIP that takes hours does not hold the others", until(lambda: J("making?id=" + k)["state"] == "made") and J("making?id=" + i)["state"] == "waiting")
+            get("unmake?id=" + i)
         who["operator"] = False
         check("... and the one of before for an observer", get("make?kind=zip&folder=/n&a=0&b=5")[0] == 200 and asked[-1] == web.EXTRACT_MAX_BYTES)
         check("an observer: one minute at most, asked or only checked (400)", get("make?kind=video&folder=/n&a=0&b=99999")[0] == 400 and get("video.mp4?folder=/n&a=0&b=99999&check=1")[0] == 400

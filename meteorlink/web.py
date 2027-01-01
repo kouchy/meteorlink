@@ -48,6 +48,7 @@ def acknowledge(p):
 
 
 GATE = cores.Gate(lambda: machine.night_running())   # images decoded for the page: the night comes first (cores.py)
+LONG_ZIP_LOCK, LONG_ZIP_S = threading.Lock(), 600   # ... and one that takes longer than that beside it (frames encoded): the others do not wait for it
 EXTRACT_LOCK = threading.Lock()   # one extract of frames made at a time: as much as the disk gives
 VIDEO_WAIT = threading.BoundedSemaphore(4)   # the requests that wait for VIDEO_LOCK: a few, each holds a thread
 META_LOCK = threading.Lock()
@@ -76,7 +77,7 @@ def extract_room(size):
 def zip_need(i, fmt):
     """The room a ZIP of frames (what replay_extract says of it) takes while it is made: itself, and a segment being compressed or encoded beside it."""
     if fmt == "mkv":
-        return int(1.3 * i["packed"] + 1.1 * i["piece"])
+        return int(2.2 * i["packed"] + 1.1 * i["piece"])   # (the video of a segment is copied in the ZIP, then goes)
     size = 1.1 * i["packed"] if i.get("packed") else i["bytes"]
     return int(1.02 * size + (1.2 * min(size, 6e9) if fmt == "binz" else 0))
 
@@ -514,7 +515,7 @@ class Handler(BaseHTTPRequestHandler):
                 def make(path, folder, say):
                     with open(path, "wb") as f:
                         return replay_extract(q, f, folder, say, most)
-                return self.send_json(200, {"id": making.start("zip", i["frames"], EXTRACT_LOCK, make, "application/zip", done, need, operator)})
+                return self.send_json(200, {"id": making.start("zip", i["frames"], LONG_ZIP_LOCK if i.get("seconds", 0) > LONG_ZIP_S else EXTRACT_LOCK, make, "application/zip", done, need, operator)})
         except making.Refused as e:
             return self.send_json(e.code, {"error": str(e)})
         except (ValueError, OSError) as e:   # VideoError and DownloadError are ValueErrors

@@ -121,7 +121,7 @@ def plan(night, a, b, s, most=MAX_FRAMES):
 
 # H.265: 3 times smaller than the H.264 of a video to keep, twice as long; the faintest meteors lose up to a quarter of their light (three
 # meteors of a real night: as faithful, it would be as large). hvc1: the players of Apple ask for it
-HEVC = ["-c:v", "libx265", "-preset", "superfast", "-crf", "20", "-x265-params", "log-level=none:early-skip=0:rskip=0", "-tag:v", "hvc1"]
+HEVC = ["-c:v", "libx265", "-preset", "superfast", "-crf", "20", "-x265-params", "log-level=none:pools=2:early-skip=0:rskip=0", "-tag:v", "hvc1"]
 LIGHT_CRF = 24   # a clip to look at: 3 times smaller than a video to keep, and the faint stars still seen (measured on a real night)
 
 

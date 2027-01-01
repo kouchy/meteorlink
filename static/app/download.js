@@ -10,7 +10,7 @@ import {GT, gtKey, gtName, gtOf} from './replay/groundtruth.js';
 import {markedRange, marksPut, videoMost} from './replay/marks.js';
 import {dockAdd, foldAdd, foldSet} from './replay/panels.js';
 import {R, rDurOf, rFps, rRecorded, rTotal, rUtcOf, rWhere, utcStr} from './replay/source.js';
-import {codecOffered, codecPicked, drawCodec} from './start/codec.js';
+import {codecOffered, codecPicked, drawCodec, notThis} from './start/codec.js';
 import {download, VIDEO_OVERLAYS, VIDEO_SPEEDS, videoCheck, videoNote, videoObject, videoParams, videoRange, videoSize, videoWhy} from './replay/video.js';
 
 const TABS = [['video', 'Video', 'To look at and to show: the frames as they are shown, in MP4'], ['frames', 'Frames', 'To measure and to keep: the frames themselves, in a ZIP'],
@@ -120,8 +120,14 @@ async function placeKnown(anew) {   // the box can be ticked when the night hold
 }
 
 // ---- what of it ----
-const pix = () => R.info && !R.info.fmt_shown ? R.info.fmt : '';   // (of the camera; frames kept in videos have fewer bits: the server says it)
-const mkv = () => codecOffered(store('dl_mkv')) ? store('dl_mkv') : 'h264_10_high';
+function pix() {   // the pixels of these frames: of the camera, or the bits of the video that keeps them ('' when there are both: the server says it)
+  const I = R.info || {}, kept = /^(\d+) bits/.exec(I.fmt_shown || '');
+  return kept ? 'Mono' + kept[1] : I.fmt_shown ? '' : I.fmt || '';
+}
+function mkv() {   // the last one chosen in this browser, when these frames and this machine take it
+  const ok = q => codecOffered(q) && !notThis(q, pix());
+  return [store('dl_mkv'), 'h264_10_high', 'high', 'lossless', 'ffv1_8'].find(ok) || store('dl_mkv') || 'high';
+}
 function mkvShow() {   // the lists of the codec, as in Start
   $('#dl_mkv').hidden = val('dl_fmt') !== 'mkv'; if ($('#dl_mkv').hidden) return;
   if (!codecOffered(mkv())) { clearTimeout(D.def); D.def = setTimeout(check, 1000); return; }   // (the page has just been opened: what the machine offers is on its way)
