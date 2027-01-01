@@ -37,6 +37,7 @@ function rDrawTimelineNow() {
   const x = c.getContext('2d'); x.scale(dpr, dpr); x.clearRect(0, 0, w, h);
   const span = Math.max(1, R.v1 - R.v0), X = g => (g - R.v0) / span * w;
   let lastLabel = -1e9;
+  const hours = [];   // [text, x] of the times under the bands
   const gone = [];   // [x0, x1] of the segments whose images were not kept
   (I.bands || []).forEach((b, i, B) => {
     // the segment being written grows between two refreshes of the list: it is drawn up to the newest frame known
@@ -51,10 +52,12 @@ function rDrawTimelineNow() {
       put(a, end);
     }
     if (X(b[0]) - lastLabel > 46 && b[2]) {
-      x.fillStyle = PAL.tlText; x.font = US(10) + 'px sans-serif'; x.fillText(utcStr(b[2]).slice(11, 16), Math.max(0, X(b[0])) + 3, h - 4);
+      hours.push([utcStr(b[2]).slice(11, 16), Math.max(0, X(b[0])) + 3]);
       lastLabel = X(b[0]);
     }
   });
+  x.fillStyle = PAL.tlText; x.font = US(10) + 'px sans-serif';
+  for (const [t, at] of hours) if (at + x.measureText(t).width <= w) x.fillText(t, at, h - 4);   // (over the bands: one may be narrower than its time)
   const mark = (t, color, y, hh, outline, rw) => {
     if (rw) { hh = hh / rw[1]; y += rw[0] * hh; hh = Math.max(2, hh - (rw[1] > 1 ? 1 : 0)); }
     const x0 = X(t.gbeg), ww = Math.max(4, X(t.gend + 1) - x0);

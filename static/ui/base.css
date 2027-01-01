@@ -366,7 +366,7 @@ input:disabled:not([type=checkbox]):not([type=radio]):not([type=range]), select:
 /* Standard / Advanced (app/base/level.js): what only the Advanced mode shows. A setting that is not at its default, a tile
    that warns (data-changed) stay in Standard */
 :root[data-level="standard"] [data-adv]:not([data-changed]):not([data-warns]), :root[data-level="standard"] [data-adv="only"] { display: none !important; }
-:root[data-level="standard"] :is(#gt_bar, #ol_bar, #dl_bar, #r_right):not(.side) :is(.gt-docks, .gt-grip) { display: none !important; }
+:root[data-level="standard"] :is(#gt_bar, #ol_bar, #tl_bar, #dl_bar, #r_right):not(.side) :is(.gt-docks, .gt-grip) { display: none !important; }
 :root[data-level="standard"] .tile:not(.warn):not(.error):not(.wide) .s { display: none; }
 :root[data-level="standard"] #tab-mon .two { grid-template-columns: 1fr; }
 :root[data-level="standard"] #r_ovStyleG:not(:has([data-changed])) { display: none; }
@@ -385,4 +385,4 @@ input:disabled:not([type=checkbox]):not([type=radio]):not([type=range]), select:
 :root[data-level="standard"] #r_info.err { display: block !important; }
 /* a text that stands for a longer one in Standard */
 :root:not([data-level="standard"]) [data-std] { display: none !important; }
-:root[data-level="standard"] :is(#gt_bar:not(.side) .gt-head, #ol_bar:not(.side) .ol-head, #dl_bar:not(.side) .dl-head) { --head-r: 2.4rem; padding-right: var(--head-r); }
+:root[data-level="standard"] :is(#gt_bar:not(.side) .gt-head, #ol_bar:not(.side) .ol-head, #tl_bar:not(.side) .tl-head, #dl_bar:not(.side) .dl-head) { --head-r: 2.4rem; padding-right: var(--head-r); }

@@ -65,7 +65,7 @@
 .foldbtn { display: inline-flex !important; align-items: center; justify-content: center; }
 #r_pvBox .foldbtn { display: none !important; }   /* (the preview folds on a phone only: phone.css) */
 :is(#gt_bar, #ol_bar, #tl_bar, #dl_bar) .foldhead { --head-r: 9.3rem; position: relative; cursor: pointer; border-radius: var(--r-md); }
-#tl_bar .foldhead { --head-r: 2.4rem; padding-right: var(--head-r); }
+#tl_bar .foldhead { padding-right: var(--head-r); }
 :is(#gt_bar, #ol_bar, #tl_bar, #dl_bar) .foldhead :is(.pop, .tl-marks) { cursor: auto; }
 :is(#gt_bar, #ol_bar, #tl_bar, #dl_bar) .foldhead .foldbtn { position: absolute; top: 2px; right: 0; width: var(--ctl-h-sm); height: var(--ctl-h-sm); padding: 0; background: transparent; border-color: transparent; color: var(--text-muted); }
 :is(#gt_bar, #ol_bar, #tl_bar, #dl_bar) .foldhead .btn.foldbtn { padding: 0; }
@@ -75,14 +75,14 @@
 .fold-sum { display: none; flex: 1 1 6rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: var(--fs-sm); }
 .folded > .foldhead > .fold-sum { display: block; }
 #gt_bar.folded > :not(.gt-head), #gt_bar.folded .gt-head > :not(b, .foldbtn, .fold-sum, .gt-grip, .gt-docks),
-#tl_bar.folded:not(.notl) > :not(.tl-head, #r_info.err), #tl_bar.folded .tl-head > :not(b, .foldbtn, .fold-sum),
+#tl_bar.folded:not(.notl) > :not(.tl-head, #r_info.err), #tl_bar.folded .tl-head > :not(b, .foldbtn, .fold-sum, .gt-grip, .gt-docks),
 #ol_bar.folded > :not(.ol-head), #ol_bar.folded .ol-head > :not(b, .foldbtn, .fold-sum, .gt-grip, .gt-docks),
 #dl_bar.folded > :not(.dl-head) { display: none !important; }
 #gt_bar.folded .gt-head, #ol_bar.folded .ol-head, #tl_bar.folded .tl-head, #dl_bar.folded .dl-head { margin-bottom: 0 !important; flex-wrap: nowrap !important; }
 #gt_bar.folded .gt-head > b, #ol_bar.folded .ol-head > b { flex: 0 1 auto; min-width: 0; margin-right: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* at a side, the line is short: the title and what the block holds (the three places come back once unfolded; the grip moves it meanwhile) */
-:is(#gt_bar, #ol_bar, #dl_bar).side.folded .gt-docks { display: none !important; }
-:is(#gt_bar, #ol_bar, #dl_bar).side.folded .foldhead { --head-r: 2.4rem; }
+:is(#gt_bar, #ol_bar, #tl_bar, #dl_bar).side.folded .gt-docks { display: none !important; }
+:is(#gt_bar, #ol_bar, #tl_bar, #dl_bar).side.folded .foldhead { --head-r: 2.4rem; }
 #dl_bar .dl-head { flex: none; }
 #gt_bar.folded .gt-head::after { content: none; }
 .hsplit.idle { pointer-events: none; } .hsplit.idle::after { background: none; }
@@ -429,7 +429,7 @@ button.btn.primary.kflash { background: var(--accent); border-color: var(--accen
 .rfpspop td.b { padding-right: 0; } .rfpspop td.b i { display: block; height: .5rem; min-width: 1px; border-radius: 2px; background: var(--accent); }
 .rfpspop .note { margin: 0; } .rfpspop .note.warn { color: var(--warn); }
 
-/* The block of the timeline: always under the preview. Its head holds its size (lower), the details (the legend and
+/* The block of the timeline: under the preview, or beside it. Its head holds its size (lower), the details (the legend and
    the line of the frame shown) and the zoom with the wheel. .notl: a camera, which has no timeline: the line alone. */
 #tl_bar { border: 1px solid var(--border); border-radius: var(--r-lg); padding: var(--sp-2) var(--sp-3); margin-top: var(--sp-2); }
 #tl_bar .tl-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-2); min-height: var(--ctl-h-sm); }
@@ -478,6 +478,10 @@ button.btn.primary.kflash { background: var(--accent); border-color: var(--accen
 #tl_bar .tl-marks { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin-left: var(--sp-2); }
 #tl_bar .tl-marks .btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-strong); }
 #tl_bar .tl-marks .note { margin: 0 0 0 var(--sp-1); } #tl_bar .tl-marks .note.warn { color: var(--warn); }
+#tl_bar .gt-docks { position: absolute; top: 0; right: 2.3rem; margin: 0; } #tl_bar .tl-head .gt-docks .btn { border-color: transparent; } #tl_bar .tl-head .gt-docks .btn.primary { color: var(--accent-strong); }
+/* beside the image: as high as what it shows, the panels with it have the rest */
+#tl_bar.side { min-width: 0; max-height: 65%; margin: 0; overflow: auto; } #tl_bar.side .tl-marks { margin-left: 0; }
+#tl_bar.side:not(.notl):not([data-det="1"]) :is(#r_legend, #r_info:not(.err)) { display: none !important; }   /* (the details: asked for, there) */
 #tl_bar #r_tl { margin-top: 0 !important; }
 #tl_bar #r_info { margin-bottom: 0; }
 #r_tl.folded { height: calc(1rem + 28px) !important; }

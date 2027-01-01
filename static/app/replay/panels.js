@@ -5,11 +5,11 @@ import {rList} from './list.js';
 import {rFitCanvas, rPause} from './overlays.js';
 
 // ---------------- Ground truth and object list panels: where they go (drag the grip, or the three small buttons) ----------------
-// Each panel is under the timeline (its home), or left / right of the preview; the panels at the same side are stacked.
+// Each panel is under the timeline (its home; the timeline itself under the preview), or left / right of the preview; the panels at the same side are stacked.
 // A page may add panels of its own (dockAdd: MeteorLink Catalog, its thumbnail and FMDT panels), with the same grip
 // (.gt-grip) and the same three buttons (.gt-docks [data-dock]).
 const DOCK = {gt: {bar: '#gt_bar', home: '#gt_dockB', key: 'gt_dock', size: 'gt_size', w: 340},
-  ol: {bar: '#ol_bar', home: '#ol_dockB', key: 'ol_dock', size: 'ol_size', w: 460}};
+  ol: {bar: '#ol_bar', home: '#ol_dockB', key: 'ol_dock', size: 'ol_size', w: 460}, tb: {bar: '#tl_bar', home: '#tl_dockB', key: 'tl_dock', w: 340}};
 // Layout of the view (this browser): one row, [panels at the left] | preview | [panels at the right], resized by bars
 // to drag, never by a corner: a vertical bar between the preview and a column of panels (width of the column: its
 // panels always have the same width), a horizontal bar between two stacked panels (share of the height; three
@@ -60,8 +60,8 @@ function foldWire(k) {
   if (SUMS[k]) new MutationObserver(() => foldSum(k)).observe($({tb: '#r_info', gt: '#gt_review', ol: '#r_list'}[k]), {childList: true, subtree: true, characterData: true});
 }
 // The details under the timeline (its legend, the line that says which frame is shown): shown or not with the button of
-// the block, kept in this browser. Never chosen: shown on a wide screen, not on a phone (the style sheets do it, from data-det).
-const detShown = () => { const v = store('r_tl_det'); return v === '1' || (v !== '0' && !small()); };
+// the block, kept in this browser. Never chosen: shown under the image on a wide screen, neither beside it nor on a phone (the style sheets do it, from data-det).
+const detShown = () => { const v = store('r_tl_det'); return v === '1' || (v !== '0' && !small() && !$('#tl_bar').classList.contains('side')); };
 function detSet(v) {
   if (v != null) store('r_tl_det', v);
   $('#tl_bar').dataset.det = store('r_tl_det') || '';
@@ -87,16 +87,19 @@ export function foldSet(k, on, init) {
 function dockSet(id, where, init) {
   where = ['left', 'right'].includes(where) ? where : 'below';
   const kept = where;
-  if (small()) where = 'below';
-  const P = DOCK[id], bar = $(P.bar);
+  const P = DOCK[id], bar = $(P.bar), stays = small() || bar.classList.contains('notl');   // (a phone; the block of the timeline for a camera, which has none)
+  if (stays) where = 'below';
   const to = where === 'below' ? $(P.home) : $(SIDES[where].dock), moved = bar.parentElement !== to;
   if (moved) to.appendChild(bar);   // not moved when it only changes of rank in its column: the list keeps its scroll
   bar.classList.toggle('side', where !== 'below'); bar.dataset.dock = where;
   bar.querySelectorAll('.gt-docks [data-dock]').forEach(b => b.classList.toggle('primary', b.dataset.dock === where));
-  if (!small()) store(P.key, kept);
+  if (id === 'tb') detSet();
+  if (!stays) store(P.key, kept);
   dockLayout(); rFitCanvas();
   if (id === 'ol' && !init && moved) rList();   // the columns shown depend on the place of the list
 }
+// a panel that has the height of what it shows, at a side: one folded, the timeline (the others share what is left)
+const asHigh = k => folded(k) || k === 'tb';
 const gtDock = where => dockSet('gt', where);
 export function dockLayout() {
   const view = $('#r_view'); view.style.height = LAY.h && !small() ? LAY.h + 'px' : '';
@@ -109,13 +112,13 @@ export function dockLayout() {
       bars.forEach((h, j) => { h.style.display = j === 0 && ids.length === 2 ? '' : 'none'; h.style.order = ''; });
       ids.filter(k => k !== top).forEach((k, i) => { $(DOCK[k].bar).style.order = String(2 + i); });
       ids.forEach(k => { const b = $(DOCK[k].bar), f = k === top ? LAY[S.f] : 1 - LAY[S.f];
-        Object.assign(b.style, {flex: folded(k) ? '0 0 auto' : ids.length !== 2 || ids.some(folded) ? '1 1 0' : `${f} 1 0`, width: '', height: ''}); if (k === top) b.style.order = '0'; });
+        Object.assign(b.style, {flex: asHigh(k) ? '0 0 auto' : ids.length !== 2 || ids.some(asHigh) ? '1 1 0' : `${f} 1 0`, width: '', height: ''}); if (k === top) b.style.order = '0'; });
     } else {   // three or more: panel, bar, panel, bar, panel...; each panel its weight (LAY.sw[side][panel], 1 by default)
-      const seq = stack(side, ids), sw = LAY.sw[side] || {}, w = k => sw[k] > 0 ? sw[k] : 1, open = seq.reduce((a, k) => a + (folded(k) ? 0 : w(k)), 0);   // (shares of 1: those open fill the column)
+      const seq = stack(side, ids), sw = LAY.sw[side] || {}, w = k => sw[k] > 0 ? sw[k] : 1, open = seq.reduce((a, k) => a + (asHigh(k) ? 0 : w(k)), 0);   // (shares of 1: those open fill the column)
       bars.forEach((h, j) => { h.style.display = j < seq.length - 1 ? '' : 'none'; h.style.order = String(2 * j + 1); });
-      seq.forEach((k, j) => Object.assign($(DOCK[k].bar).style, {order: String(2 * j), flex: folded(k) ? '0 0 auto' : `${w(k) / (open || 1)} 1 0`, width: '', height: ''}));
+      seq.forEach((k, j) => Object.assign($(DOCK[k].bar).style, {order: String(2 * j), flex: asHigh(k) ? '0 0 auto' : `${w(k) / (open || 1)} 1 0`, width: '', height: ''}));
     }
-    const line = stack(side, ids);   // (a folded panel has the height of its line: a bar is between the open ones around it)
+    const line = stack(side, ids);   // (a bar is between the panels around it that share the height)
     bars.forEach((h, j) => h.classList.toggle('idle', !openAt(line, j, -1) || !openAt(line, j + 1, 1)));
     if (ids.length) { W[side] = colWidth(side, ids); shown.push(side); } });
   Object.keys(DOCK).forEach(k => { const b = $(DOCK[k].bar); if (!b.classList.contains('side')) Object.assign(b.style, {order: '', flex: '', width: '', height: ''}); });
@@ -125,8 +128,8 @@ export function dockLayout() {
 }
 // the panels of a side from the top, as shown
 const stack = (side, ids) => { const top = dockTop(ids); return [top, ...ids.filter(k => k !== top)]; };
-// the first panel that is not folded from that one, up (-1) or down (1)
-const openAt = (L, j, d) => { while (L[j] && folded(L[j])) j += d; return L[j]; };
+// the first panel that shares the height from that one, up (-1) or down (1)
+const openAt = (L, j, d) => { while (L[j] && asHigh(L[j])) j += d; return L[j]; };
 // the horizontal bars of a side: the one of the page, and as many more as three panels or more need (made here)
 function hsplits(side, n) {
   const d = $(SIDES[side].dock), bars = [...d.querySelectorAll(':scope > .hsplit')];
@@ -202,7 +205,7 @@ function wire(id) {
     const w = t.z === 'below' ? 0 : ids.length ? $(SIDES[t.z].dock).offsetWidth : colWidth(t.z, [id]);
     if (t.z === 'below') {   // where the panel lands, under the timeline and its legend; kept in the window when that is lower than its bottom edge
       const vr = v.getBoundingClientRect(), hr = (bar.dataset.dock === 'below' ? bar : $(DOCK[id].home)).getBoundingClientRect(), H = Math.max(US(72), Math.min(hr.height, US(160)));
-      return {top: Math.max(vr.height + US(8), Math.min(hr.top, innerHeight - H - US(8)) - vr.top) + 'px', height: H + 'px', left: '0', width: '100%', label: 'under the timeline'};
+      return {top: Math.max(vr.height + US(8), Math.min(hr.top, innerHeight - H - US(8)) - vr.top) + 'px', height: H + 'px', left: '0', width: '100%', label: id === 'tb' ? 'under the image' : 'under the timeline'};
     }
     return {top: t.two && !t.up ? '50%' : '0', bottom: t.two && t.up ? '50%' : '0', left: t.z === 'right' ? (v.clientWidth - w) + 'px' : '0', width: w + 'px'}; };
   // every place the panel can go to (faint), the one under the pointer brighter
@@ -215,8 +218,12 @@ function wire(id) {
     if (t.two) { LAY.top = t.up ? id : LAY.top === id ? others(t.z)[0] : LAY.top; laySave(); }
     dockSet(id, t.z); });
   // a panel shown / hidden (no ground truth yet, camera preview): the side docks and the shares of height follow
-  let shown = bar.style.display + bar.hidden;
-  new MutationObserver(() => { if (bar.style.display + bar.hidden !== shown) { shown = bar.style.display + bar.hidden; dockLayout(); } }).observe(bar, {attributes: true, attributeFilter: ['style', 'hidden']});
+  const state = () => `${bar.style.display}|${bar.hidden}|${bar.classList.contains('notl')}`;
+  let shown = state();
+  new MutationObserver(() => {
+    if (state() === shown) return;
+    shown = state(); if (id === 'tb') dockSet(id, store(DOCK[id].key)); else dockLayout();   // (no timeline for a camera: its block goes back under the image meanwhile)
+  }).observe(bar, {attributes: true, attributeFilter: ['style', 'hidden', 'class']});
 }
 
 // A panel of the page (MeteorLink Catalog): spec {bar, home, key, w}: its element (with a .gt-grip and .gt-docks),

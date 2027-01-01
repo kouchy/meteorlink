@@ -29,8 +29,8 @@ objects listed, **Columns ▾** the columns.
 
 ## The timeline
 
-The timeline (4) shows the whole night, then as little of it as you wish. It is a block of its own, always under the
-image, with its buttons beside its title. A click on the title **folds a block** to one line, which says in a few words what it holds, and another one unfolds it:
+The timeline (4) shows the whole night, then as little of it as you wish. It is a block of its own, under the
+image or [beside it](#move-the-panels), with its buttons beside its title. A click on the title **folds a block** to one line, which says in a few words what it holds, and another one unfolds it:
 the timeline, **Download**, **Ground truth** and **Objects list**, and on a phone the preview. The chevron at the end of the line does the same, and your browser
 remembers.
 
@@ -39,7 +39,7 @@ The buttons of the timeline:
 | Button | What it does |
 |---|---|
 | **↕ Low** | a lower timeline, to leave room for the rest; again: as high as before |
-| **Details** | shows or hides what is under the timeline: its legend, and the line that describes the image shown (time, segment, frame, levels). Shown on a computer and hidden on a phone until you choose; your browser remembers |
+| **Details** | shows or hides what is under the timeline: its legend, and the line that describes the image shown (time, segment, frame, levels). Shown under the image of a computer, hidden beside it and on a phone, until you choose; your browser remembers |
 | **Wheel zoom** | switches the zoom of the timeline with the wheel off, when it zooms while you scroll the page |
 | **⟦ Start**, **End ⟧** | choose the [passage to download](#choose-the-passage) |
 
@@ -191,7 +191,7 @@ images are asked ahead, a few at once, so one image may take longer than the per
 
 ## Move the panels
 
-The panels can be moved: drag their grip ⠿ to the left or to the right of the image, or use the buttons ◧ ⬓ ◨ of
+The panels, the timeline included, can be moved on a computer: drag their grip ⠿ to the left or to the right of the image, or use the buttons ◧ ⬓ ◨ of
 their title. Drag a bar between two panels to resize them. Your browser remembers the layout.
 
 ## Play a clip

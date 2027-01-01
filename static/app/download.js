@@ -123,7 +123,8 @@ async function placeKnown(anew) {   // the box can be ticked when the night hold
 const pix = () => R.info && !R.info.fmt_shown ? R.info.fmt : '';   // (of the camera; frames kept in videos have fewer bits: the server says it)
 const mkv = () => codecOffered(store('dl_mkv')) ? store('dl_mkv') : 'h264_10_high';
 function mkvShow() {   // the lists of the codec, as in Start
-  $('#dl_mkv').hidden = val('dl_fmt') !== 'mkv'; if ($('#dl_mkv').hidden || !codecOffered(mkv())) return;
+  $('#dl_mkv').hidden = val('dl_fmt') !== 'mkv'; if ($('#dl_mkv').hidden) return;
+  if (!codecOffered(mkv())) { clearTimeout(D.def); D.def = setTimeout(check, 1000); return; }   // (the page has just been opened: what the machine offers is on its way)
   drawCodec(mkv(), pix(), ((DEF || {}).codec || {}).why, 'dl_codec');
   const L = codecOffered(mkv()).speeds, v = store('dl_mkv_speed'), html = L.map(s => `<option value="${s}">${s}</option>`).join(''), el = $('#dl_codecSpeed');
   if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
@@ -225,6 +226,7 @@ export function init() {
   bar.addEventListener('change', e => { if (!['dl_a', 'dl_b', 'dl_from', 'dl_around'].includes(e.target.id)) check(); });
   for (const s of ['#r_gain', '#r_stretch', '#r_auto']) $(s).addEventListener('change', later);
   new MutationObserver(() => { if (!bar.classList.contains('folded')) later(); }).observe(bar, {attributes: true, attributeFilter: ['class']});
+  new IntersectionObserver(L => { if (L.some(x => x.isIntersecting)) later(); }).observe($('#dl_go'));   // (in sight again: the tab opened, the block scrolled)
   $('#dl_go').onclick = () => go().catch(e => notify('error', 'Download: ' + e.message));
   check();
 }

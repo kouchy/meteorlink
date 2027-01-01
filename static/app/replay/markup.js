@@ -126,8 +126,10 @@ const HTML = `
   <div id="gt_dropHint"></div>
   </div>
   <div class="hsplit" id="r_splitH" title="Drag: height of the preview and of the panels beside it (double-click: default height)"></div>
+  <div id="tl_dockB">
   <div id="tl_bar">
   <div class="tl-head">
+    <span class="gt-grip" title="Drag the timeline to the left or the right of the image, or back under it; with two panels at the same side, drop it in the upper or the lower half to put it above or below the other.">⠿</span>
     <b>Timeline</b><span class="fold-sum" data-sum="tb"></span><button class="btn foldbtn" type="button" data-fold="tb" aria-expanded="true" title="Fold the timeline to one line, or unfold it (or click the title)" aria-label="Fold or unfold the timeline"><ui-icon name="chevron-up"></ui-icon></button>
     <button class="btn" type="button" data-adv="state" data-fold="tl" aria-pressed="false" title="A lower timeline: more room for the rest (again: as high as before)">↕ Low</button>
     <button class="btn" type="button" data-adv="only" id="tl_det" aria-pressed="true" title="Show or hide the details under the timeline: its legend, and the line that says which frame is shown (time, segment, frame, levels...)">Details</button>
@@ -138,6 +140,7 @@ const HTML = `
       <button class="btn" type="button" id="tl_mx" hidden title="Remove the two marks" aria-label="Remove the two marks">✕</button>
       <span id="tl_passage" class="note mono" role="status"></span>
     </span>
+    <span class="gt-docks" title="Where the timeline goes (stored in this browser)"><button class="btn" type="button" data-dock="left" title="left of the image">◧</button><button class="btn" type="button" data-dock="below" title="under the image">⬓</button><button class="btn" type="button" data-dock="right" title="right of the image">◨</button></span>
   </div>
   <canvas id="r_tl" style="width:100%; height:84px; display:block; margin-top:6px; cursor:pointer; border:1px solid var(--line); border-radius:4px"></canvas>
   <canvas id="r_map" hidden title="The whole night, with the part the timeline shows: drag it to move along the night, or click where to go"></canvas>
@@ -155,6 +158,7 @@ const HTML = `
     <span class="lg-live"><span style="display:inline-block;width:2px;height:12px;background:var(--tl-live);vertical-align:middle"></span> newest frame (running night)</span>
   </div>
   <p class="note mono" id="r_info" data-adv="state">—</p>
+  </div>
   </div>
   <div id="dl_dockB"></div>
   <div id="gt_dockB">

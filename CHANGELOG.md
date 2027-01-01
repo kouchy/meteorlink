@@ -15,6 +15,7 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
   line that stays says what the block holds. A chevron at its end takes the place of the small arrow before the title.
 - **Download: the codec is chosen**. A video is in H.264 or in H.265, smaller. The frames can be taken in videos (`.mkv`) too, H.264, H.265 or FFV1, on 8, 10 or 12 bits,
   lossless or not, as the codec of a night: what is downloaded is read as a night.
+- **The timeline can be moved** to the left or the right of the image, as the other blocks: its grip, or the three buttons of its title.
 - **Objects list**: *Show*, *Columns* and *Stats* stay together, on the line of the title or all on the next one.
 - **The Download block is laid out as a form**: names at the left, what sets them at the right; under the timeline, what is selected beside what is taken of it.
 - **Videos and ZIPs are made in the default folder of the nights**, on a large and fast disk, and no more on the one of the system, when no night
