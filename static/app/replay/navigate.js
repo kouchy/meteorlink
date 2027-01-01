@@ -235,44 +235,53 @@ export function init() {
   (() => {   // timeline: click/drag = move, wheel = zoom, double-click = everything
     const c = $('#r_tl'); let drag = false, downX = null;   // downX: where the button was pressed, until the mouse really moves (a click that trembles stays where it went)
     const at = e => { const r = c.getBoundingClientRect(); return R.v0 + (e.clientX - r.left) / r.width * (R.v1 - R.v0); };
-    const snap = g => {   // a click near an object: a few frames before its start. Several objects under the click
-      // (a long satellite label over a short meteor): the shortest one, i.e. the one really aimed at, not the first in time
-      const px = (R.v1 - R.v0) / c.clientWidth * 4;
-      const m = rMeteors().filter(t => g >= t.gbeg - px && g <= t.gend + px).sort((a, b) => (a.gend - a.gbeg) - (b.gend - b.gbeg))[0];
-      return m ? rLeadOf(m) : g;
-    };
-    // the nearest cut (a moment with no frame) within 4 px of frame g, null when there is none
-    const cutAt = g => rHoles().filter(h => Math.abs(h[0] - g) <= 4 * (R.v1 - R.v0) / Math.max(1, c.clientWidth) && (h[1] >= 0.05 || h[2])).sort((a, b) => Math.abs(a[0] - g) - Math.abs(b[0] - g))[0] || null;
     let edge = null;   // 'beg' / 'end' of the selected ground truth label being dragged
+    // What a press at this place takes: {kind, o}, null for the bare timeline. The same answer lights it under the
+    // pointer (draw.js, R.hover) and is obeyed by the click, so that what is lit is what one gets. kind:
+    //   cut    a moment with no frame (o: the hole), 4 px on each side: the first frame after it. An object right under
+    //          the pointer comes first, but on the arrow at the top of the cut
+    //   edge   an end of the selected label (which: 'beg' or 'end'), to resize it
+    //   gt, dm, sn    a label, a meteor of FMDT, a star or noise, in their lanes
+    //   near   outside of the lanes, the shortest object under the pointer (a long satellite label over a short meteor:
+    //          the meteor, the one really aimed at)
+    const aim = ev => {
+      if (!R.info) return null;
+      const e = {clientX: Math.floor(ev.clientX), clientY: Math.floor(ev.clientY)};   // (a press is told in whole pixels, a move is not)
+      const g = at(e), y = e.clientY - c.getBoundingClientRect().top, {L, sn, snY, snH} = tlGeo(c), fpp = (R.v1 - R.v0) / Math.max(1, c.clientWidth);
+      const lane = y < 4 + L ? 'dm' : y < 4 + 2 * L ? 'gt' : sn && y >= snY - 2 && y < snY + snH ? 'sn' : '';
+      const ly = lane === 'sn' ? Math.max(0, Math.min(0.999, (y - snY) / snH)) : (y - 4 - (lane === 'dm' ? 0 : L)) / L;   // 0..1 inside the lane
+      const lst = lane === 'gt' ? tlList('gt') : lane === 'sn' ? rOthers() : lane ? tlList('dm') : [];
+      const row = lane === 'gt' ? rRows(lst) : lane ? rRowsM(lst) : null, inRow = t => { const [r, n] = row(t); return Math.floor(ly * n) === r; };
+      const over = lst.filter(t => g >= t.gbeg - 4 * fpp && g <= t.gend + 1 + 4 * fpp);
+      const o = over.find(inRow) || over[0];   // markers stacked in the lane: the one of the row under the mouse first
+      const s = lane === 'gt' && !rReadOnly() ? GT.sel : null;   // (read only: the ends of a label are not dragged)
+      const held = s && g >= s.gbeg - 6 * fpp && g <= s.gend + 1 + 6 * fpp;
+      const cut = held || (o && GT.arm === 'link') || (y >= 6 && over.some(t => g >= t.gbeg - fpp && g <= t.gend + 1 + fpp)) ? null
+        : rHoles().filter(h => Math.abs(h[0] - g) <= 4 * fpp && (h[1] >= 0.05 || h[2])).sort((a, b) => Math.abs(a[0] - g) - Math.abs(b[0] - g))[0];
+      if (cut) return {kind: 'cut', o: cut};
+      if (held && (row(s)[1] === 1 || inRow(s))) return {kind: 'edge', o: s, which: g < (s.gbeg + s.gend + 1) / 2 ? 'beg' : 'end'};
+      if (o) return {kind: lane, o};
+      const m = rMeteors().filter(t => g >= t.gbeg - 4 * fpp && g <= t.gend + 4 * fpp).sort((a, b) => (a.gend - a.gbeg) - (b.gend - b.gbeg))[0];
+      return m ? {kind: 'near', o: m} : null;
+    };
+    const light = h => {   // drawn again only when it changes
+      const was = R.hover; if (h ? was && was.o === h.o && was.kind === h.kind && was.which === h.which : !was) return;
+      R.hover = h; c.style.cursor = h && h.kind === 'edge' ? 'ew-resize' : 'pointer'; rDrawTimeline();
+    };
+    c.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') light(e.buttons ? null : aim(e)); });   // (a finger has no pointer to show)
+    c.addEventListener('pointerleave', () => light(null));
     c.onmousedown = e => {
       if (!R.info) return;
       downX = e.clientX;
-      const g = at(e), y = e.clientY - c.getBoundingClientRect().top, {L, sn, snY, snH} = tlGeo(c), fpp = (R.v1 - R.v0) / c.clientWidth;
-      const lane = y < 4 + L ? 'det' : y < 4 + 2 * L ? 'gt' : sn && y >= snY - 2 && y < snY + snH ? 'sn' : '';
-      const ly = lane === 'sn' ? Math.max(0, Math.min(0.999, (y - snY) / snH)) : (y - 4 - (lane === 'det' ? 0 : L)) / L;   // 0..1 inside the lane
-      const hit = lst => {   // markers stacked in the lane: the one of the row under the mouse first
-        const row = lst === tlList('gt') ? rRows(lst) : rRowsM(lst), c = lst.filter(t => g >= t.gbeg - 4 * fpp && g <= t.gend + 1 + 4 * fpp);
-        return c.find(t => { const [r, n] = row(t); return Math.floor(ly * n) === r; }) || c[0];
-      };
-      // a cut: the first frame after it. An object right under the pointer comes first, but on the arrow at the top of the cut
-      const cut = cutAt(g), lst = lane === 'gt' ? tlList('gt') : lane === 'sn' ? rOthers() : lane ? tlList('dm') : [];
-      const held = lane === 'gt' && !rReadOnly() && GT.sel && g >= GT.sel.gbeg - 6 * fpp && g <= GT.sel.gend + 1 + 6 * fpp;   // (an end of the selected label, resized below)
-      if (cut && !held && !(GT.arm === 'link' && hit(lst)) && (y < 6 || !lst.some(t => g >= t.gbeg - fpp && g <= t.gend + 1 + fpp))) { drag = true; rSeekCut(cut); return; }
-      const onSel = s => { const [r, n] = rRows(tlList('gt'))(s); return n === 1 || Math.floor(ly * n) === r; };
-      if (lane === 'gt') {
-        const s = rReadOnly() ? null : GT.sel;   // read only: the ends of a label are not dragged
-        if (s && g >= s.gbeg - 6 * fpp && g <= s.gend + 1 + 6 * fpp && onSel(s)) {   // an end of the selected label: resize it
-          edge = g < (s.gbeg + s.gend + 1) / 2 ? 'beg' : 'end'; rPause(); R.follow = false; e.preventDefault(); return;
-        }
-        const en = hit(tlList('gt'));
-        if (en) { const arm = GT.arm === 'link' && gtSame(en, GT.sel); gtSelect(en, true); if (arm) { GT.arm = 'link'; gtBar(); } return; }
-      } else if (lane) {
-        const t = lane === 'sn' ? hit(rOthers()) : hit(tlList('dm'));
-        if (t && GT.arm === 'link' && GT.sel && !rReadOnly()) { gtToggleLink(t); return; }
-        if (t) { gtSelectTrack(t); if (lane === 'sn') { drag = true; rSeek(Math.max(t.gbeg, Math.min(t.gend, Math.round(g)))); return; }
-          drag = true; rSeek(rLead(t)); return; }   // the marker clicked: a few frames before the start of the object
-      }
-      drag = true; rSeek(snap(g));
+      const g = at(e), a = aim(e), k = a && a.kind, o = a && a.o;
+      light(null);
+      if (k === 'edge') { edge = a.which; rPause(); R.follow = false; e.preventDefault(); return; }
+      if (k === 'gt') { const arm = GT.arm === 'link' && gtSame(o, GT.sel); gtSelect(o, true); if (arm) { GT.arm = 'link'; gtBar(); } return; }
+      if ((k === 'dm' || k === 'sn') && GT.arm === 'link' && GT.sel && !rReadOnly()) { gtToggleLink(o); return; }
+      drag = true;
+      if (k === 'cut') return rSeekCut(o);
+      if (k === 'dm' || k === 'sn') gtSelectTrack(o);
+      rSeek(k === 'sn' ? Math.max(o.gbeg, Math.min(o.gend, Math.round(g))) : k === 'dm' ? rLead(o) : k === 'near' ? rLeadOf(o) : g);   // (a few frames before the start of an object)
     };
     window.addEventListener('mousemove', e => {
       if (!edge && downX != null && Math.abs(e.clientX - downX) < 3) return;
@@ -297,12 +306,12 @@ export function init() {
     c.addEventListener('wheel', e => {
       if (!R.info || !rWheelOn()) return;   // wheel zoom off: the page scrolls as usual
       e.preventDefault();
-      rZoom(at(e), e.deltaY > 0 ? 1.4 : 1 / 1.4);
+      rZoom(at(e), e.deltaY > 0 ? 1.4 : 1 / 1.4); light(aim(e));
     }, {passive: false});
     c.ondblclick = rZoomAll;
     c.onmousemove = e => {
       if (!R.info) return;
-      const g = Math.round(at(e)), hl = cutAt(at(e));
+      const g = Math.round(at(e)), a = aim(e), hl = a && a.kind === 'cut' ? a.o : null;
       c.title = `frame ${g}` + (rGone(g) ? ' · not kept' : '') +
         (hl ? ` · before frame ${hl[0]}: ` + (hl[1] >= 0.05 ? `nothing recorded for ${rSpan(hl[1])}` : 'no time missing') + (hl[2] ? ', the recording was started again' : '') + ' (click: this frame, the first after it)' : '');
     };

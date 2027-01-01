@@ -142,6 +142,24 @@ function rDrawTimelineNow() {
     x.fillStyle = PAL.tlHole; x.beginPath(); x.moveTo(xh - 4, 0); x.lineTo(xh + 4, 0); x.lineTo(xh, 5); x.fill();
   }
   up.timelineOver(x, X, h);
+  // what a click would take, under the pointer (navigate.js aim): its marker framed, in each lane that shows it, or its cut
+  const H = R.hover;
+  if (H && !R.playing) {
+    x.save(); x.strokeStyle = x.fillStyle = x.shadowColor = PAL.playhead; x.shadowBlur = 6; x.lineWidth = 2;
+    const frame = (y, hh, rw) => {
+      hh = hh / rw[1]; y += rw[0] * hh; hh = Math.max(2, hh - (rw[1] > 1 ? 1 : 0));
+      const x0 = X(H.o.gbeg), ww = Math.max(4, X(H.o.gend + 1) - x0);
+      if (H.which) x.fillRect((H.which === 'beg' ? x0 : x0 + ww) - 1.5, y - 1, 3, hh + 2); else x.strokeRect(x0 - 2, y - 1, ww + 4, hh + 2);
+    };
+    if (H.kind === 'cut') {
+      if (rHoles().includes(H.o)) { const xh = X(H.o[0]); x.fillRect(xh - 1, 0, 2, h); x.beginPath(); x.moveTo(xh - 7, 0); x.lineTo(xh + 7, 0); x.lineTo(xh, 9); x.fill(); }
+    } else {
+      if (DM.includes(H.o)) frame(4, L - 2, rowD(H.o));
+      if (TG.includes(H.o)) frame(5 + L, L - 3, rowG(H.o));
+      if (sn && H.kind === 'sn') { const O = rOthers(); if (O.includes(H.o)) frame(snY, snH, rRowsM(O)(H.o)); }
+    }
+    x.restore();
+  }
   x.fillStyle = PAL.playhead; x.fillRect(X(R.g) - 1, 0, 2, h);   // playhead
   rDrawMap(I, DM, TG);
   if (span < I.total && h >= US(60)) { x.fillStyle = PAL.tlText; x.font = US(10) + 'px sans-serif'; const zt = `zoom ${fmtDur(rSecs(Math.max(0, Math.round(R.v0)), Math.min(I.total - 1, Math.round(R.v1))))} · double-click or d: all`; x.fillText(zt, w - x.measureText(zt).width - 8, US(11)); }

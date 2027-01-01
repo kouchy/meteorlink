@@ -199,7 +199,9 @@ is placed with it, and a click is placed back with its inverse (`navigate.js`):
   the start is seen; on a label, to its first frame; on a star or noise, to the frame clicked. On stacked markers, the
   row under the pointer decides. Between the lanes, the shortest object near the pointer wins, as many frames before it: it
   is the hardest to aim at.
-- **A click on a cut** (4 px on each side, `cutAt`) goes to the first frame after the hole. An object right under the pointer
+- **What the pointer is on is lit** (`R.hover`): `aim` of `navigate.js` says what a press would take, for the light and for
+  the click alike.
+- **A click on a cut** (4 px on each side) goes to the first frame after the hole. An object right under the pointer
   comes first, but on the arrow at the top. A press that moves less than 3 px is a click: it stays where it went.
 - **A name** is written only where it covers no marker and no other name: after its marker, else before, else inside,
   else nowhere.

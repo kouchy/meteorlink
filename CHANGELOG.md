@@ -8,6 +8,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **Viewer: the timeline lights what a click would take**: a meteor, a label, a plane, a star, a cut, or the end of the
+  selected label that would be moved.
 - **Viewer: a click on a cut of the timeline goes to the first frame after it**, where the recording starts again.
 - **Viewer: how many frames before a meteor the previous and next buttons land** is now yours to choose, 0 to 50 (it was 5):
   a slider in **Draw ▾**, kept by the browser. It counts for a click in the list and on the timeline too.
