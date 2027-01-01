@@ -53,7 +53,7 @@ The qualities (`encode.QUALITIES`), the name the sheet of a video gives:
 | `h264_10_lossless` | H.264 | 10 | `-qp 0` | the high bits, bit for bit (`-crf 0` is not without loss on 10 bits) |
 | `h264_10_high` | H.264 | 10 | `-preset ultrafast -crf 8` | a few gray levels of difference at most (9 of 1023 measured on a night sky) |
 | `h265_8_lossless`, `h265_10_lossless`, `h265_12_lossless` | H.265 | 8, 10, 12 | `lossless=1` | the high bits, bit for bit |
-| `h265_8_high` | H.265 | 8 | `-preset superfast -crf 4`, `early-skip=0:rskip=0` | a few gray levels of difference at most (9 of 255 measured on a night sky) |
+| `h265_8_high`, `h265_10_high`, `h265_12_high` | H.265 | 8, 10, 12 | `-preset superfast -crf 4`, `early-skip=0:rskip=0` | a few gray levels of difference at most (9 of 255, 12 of 1023, 70 of 4095 measured on a night sky) |
 | `ffv1_8`, `ffv1_10`, `ffv1_12` | FFV1 version 3 | 8, 10, 12 | 4 slices, a CRC each | the high bits, bit for bit |
 
 Videos of 10 and 12 bits are made with numpy only; all are read without it.
@@ -79,7 +79,7 @@ Three levels, each one doing what the ones before do:
 |---|---|
 | `count` | `ffprobe` finds frames of the codec asked, of the right size, as many as the source holds |
 | `read` | the whole file is decoded without an error, and gives that many frames (it says that the file reads whole, not that its pixels are the ones of the source) |
-| `compare` | the decoded frames are compared with the source. `lossless`: the same SHA-256 as the high bits that were encoded. High quality: no pixel further than 16 gray levels from its source, and no more than 1 on average over a frame (64 and 4 on 10 bits) |
+| `compare` | the decoded frames are compared with the source. `lossless`: the same SHA-256 as the high bits that were encoded. High quality: no pixel further than 16 gray levels from its source, and no more than 1 on average over a frame (64 and 4 on 10 bits, 256 and 16 on 12) |
 
 `ffmpeg` 5.1 or later and `ffprobe`, with libx264, are needed to make these files; libx265 for H.265.
 

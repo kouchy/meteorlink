@@ -2378,7 +2378,7 @@ CODEC_DEMO = {"high": {"ultrafast": (32, 23), "superfast": (24, 16), "veryfast":
               "h265_8_lossless": {"ultrafast": (14, 80), "superfast": (11, 76), "veryfast": (7, 74), "fast": (5, 73)},
               "h265_10_lossless": {"ultrafast": (6, 666), "superfast": (5, 650), "veryfast": (3, 640), "fast": (2, 630)},
               "h265_12_lossless": {"ultrafast": (4, 1303), "superfast": (3, 1290), "veryfast": (2, 1280), "fast": (1.5, 1270)},
-              "h265_8_high": {"superfast": (8, 9)},
+              "h265_8_high": {"superfast": (8, 9)}, "h265_10_high": {"superfast": (2, 102)}, "h265_12_high": {"superfast": (2, 100)},
               "ffv1_8": {"standard": (110, 106)}, "ffv1_10": {"standard": (45, 726)}, "ffv1_12": {"standard": (28, 1181)}}
 
 

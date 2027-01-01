@@ -150,6 +150,7 @@ recording** (each segment) and with **Meteors only** (each event).
 | H.264, 10 bits, high quality | 120 kB | 9 | 19 of 20 |
 | H.265, 8 bits, lossless | 70 kB | 3.5 | all |
 | H.265, 8 bits, high quality | 9 kB | 4 | 19 of 20 |
+| H.265, 10 and 12 bits, high quality | 105 and 104 kB | 1.6 and 1.4 | 19 of 20 |
 | H.265, 10 and 12 bits, lossless | 663 and 1299 kB | 1.4 and 1.3 | all |
 | FFV1, 8 bits | 106 kB | 49 | all |
 | FFV1, 10 and 12 bits | 726 and 1181 kB | 13 and 8 | all |
@@ -160,8 +161,6 @@ are labelled ones the detection had found: a difference of one or two says littl
 
 - **Without loss, 10 and 12 bits are large**: most of what they keep is the noise of the sky. On 12 bits a video is larger than the raw files
   compressed with *zstd*; its use is to be read by other programs.
-- **H.265 of high quality is offered on 8 bits only.** On 10 and 12 bits, at the settings tried, the detection lost up to a
-  quarter of the meteors.
 - What your camera cannot give (10 bits of an 8-bit one) or your ffmpeg cannot make is greyed, with the reason.
 
 !!! danger "There is no way back"

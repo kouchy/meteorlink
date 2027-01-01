@@ -78,7 +78,7 @@ function drawCodec(q, pix, why) {
   fill($('#f_codecBits'), [...new Set(all.map(y => y.bits))].sort((a, b) => a - b).map(b => { const L = keys(y => y.codec === x.codec && y.bits === b); return [b, b, L.length ? none(L) : `not with ${x.codec}`]; }), x.bits);
   fill($('#f_codecLoss'), [[1, 'Lossless'], [0, 'High quality']].map(([v, text]) => {
     const k = find(x.codec, x.bits, !!v);
-    return [v, text, k ? notThis(k, pix) : x.codec === 'FFV1' ? 'FFV1 has none' : 'it loses meteors'];
+    return [v, text, k ? notThis(k, pix) : x.codec === 'FFV1' ? 'FFV1 has none' : 'not offered'];
   }), x.lossless ? 1 : 0);
 }
 // A list was changed: the name it makes with the two others, or the nearest one that exists and can be chosen

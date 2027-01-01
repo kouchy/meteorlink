@@ -6,7 +6,7 @@ The format is in docs/video-format.md. In short: Matroska, in gray, the 8, 10 or
 Mono12 or Mono12p value >> 4, Mono10 >> 2, Mono16 >> 8, Mono8 as it is), one frame out for each frame in, a key frame every
 KEYINT frames. What is offered is QUALITIES: H.264 (libx264), H.265 (libx265) or FFV1, without loss (the high bits come back
 bit for bit) or of high quality (a few gray levels of difference at most). "lossless" and "high", the first ones, are H.264 on
-8 bits. H.265 of high quality on 10 and 12 bits is not offered: at the settings tried, the detection lost meteors in it.
+8 bits.
 Bits that were dropped cannot be brought back: they are not in the video.
 
 This module makes ONE video and says what it is; it removes nothing and keeps no register. The raw file is only
@@ -75,6 +75,7 @@ QUALITIES = {                                              # what a night may as
     "h264_10_lossless": Format("h264", 10, True, None), "h264_10_high": Format("h264", 10, False, 8),
     "h265_8_lossless": Format("hevc", 8, True, None), "h265_10_lossless": Format("hevc", 10, True, None),
     "h265_12_lossless": Format("hevc", 12, True, None), "h265_8_high": Format("hevc", 8, False, 4),
+    "h265_10_high": Format("hevc", 10, False, 4), "h265_12_high": Format("hevc", 12, False, 4),
     "ffv1_8": Format("ffv1", 8, True, None), "ffv1_10": Format("ffv1", 10, True, None), "ffv1_12": Format("ffv1", 12, True, None)}
 CODECS = vidseg.CODECS
 ENCODERS = {"h264": "libx264", "hevc": "libx265", "ffv1": "ffv1"}         # of ffmpeg
@@ -82,13 +83,14 @@ PIX_FMTS = {8: "gray", 10: "gray10le", 12: "gray12le"}
 SPEEDS = ("ultrafast", "superfast", "veryfast", "fast")    # presets of libx264 and libx265 that are offered
 ONE_SPEED = ("standard",)                                  # ffv1 has none
 ONLY = {"h264_10_high": ("ultrafast",),                    # on a night sky the others are slower AND larger (noise kept by their choices)
-        "h265_8_high": ("superfast",)}                     # the only one the detection was tried with without the blocks left out (command())
+        # the only one the detection was tried with without the blocks left out (command())
+        "h265_8_high": ("superfast",), "h265_10_high": ("superfast",), "h265_12_high": ("superfast",)}
 CHECKS = ("count", "read", "compare")                      # each one does what the ones before do
 BITS = {"Mono8": 8, "Mono10": 10, "Mono12": 12, "Mono12p": 12, "Mono16": 16}   # pixel formats that can be encoded
 KEYINT = 25            # a key frame every 25 frames: any frame is found in a fraction of a second (measured)
 THREADS = 2            # of libx264: more brings nothing next to the detection (measured)
 MAX_DIFF = 16          # not lossless, 8 bits: gray levels (of 255) between a pixel and its source, at most (2 measured on a night sky, 8 on the demo videos)
-MEAN_DIFF = 1.0        # ... and the mean of the absolute differences of a frame (both 4 times more on 10 bits, of 1023)
+MEAN_DIFF = 1.0        # ... and the mean of the absolute differences of a frame (both 4 times more on 10 bits, of 1023, 16 times on 12)
 TIMEOUT_S = 120        # ffmpeg is stopped beyond this, plus TIMEOUT_FRAME_S per frame
 TIMEOUT_FRAME_S = {"h264": 2.0, "hevc": 12.0, "ffv1": 2.0}   # (libx265 without loss: a frame or two per second on a small machine)
 FRAMES_MAX = events.FRAMES_MAX

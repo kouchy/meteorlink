@@ -385,7 +385,7 @@ sheet = encode.encode_file(src, "high", speed="superfast", check="read")   # Enc
 | Name | What it is |
 |---|---|
 | `QUALITIES` | name → `Format(codec, bits, lossless, crf)`: [the list](../../video-format.md#3-the-file). `lossless` and `high` are H.264 on 8 bits |
-| `speeds(quality)` | `SPEEDS`, the presets of libx264 and libx265 that are offered (`ultrafast`, `superfast`, `veryfast`, `fast`); FFV1: `standard` alone; `h264_10_high`: `ultrafast` alone, `h265_8_high`: `superfast` alone (`ONLY`) |
+| `speeds(quality)` | `SPEEDS`, the presets of libx264 and libx265 that are offered (`ultrafast`, `superfast`, `veryfast`, `fast`); FFV1: `standard` alone; `h264_10_high`: `ultrafast` alone, the high qualities of H.265: `superfast` alone (`ONLY`) |
 | `limits(quality)`, `title(quality)` | how far a pixel may be from its source; its name in words |
 | `lacks(quality)` | `None`, or why this machine cannot make it (the encoder or its bits missing from ffmpeg, no numpy for 10 and 12 bits) |
 | `CHECKS` | `count`, `read`, `compare`: each does what the ones before do |
