@@ -325,7 +325,7 @@ function rStale(on) { $('#r_info').classList.toggle('stale', on); $('#r_imgBox')
 // What a playback from the frame shown needs first is made ready while the page stands on it (the frames of a video
 // are decoded by blocks, most of a second each), and the button Play says how far it is: a bar at its foot, gone
 // when all is ready. Asked PREP_WAIT after the last move, until it is ready or PREP_MAX has passed.
-const PREP = {n: 0, timer: 0}, PREP_WAIT = 300, PREP_MAX = 8000, PLAY_MAX = 4000, PLAY_STILL = 2000;
+const PREP = {n: 0, timer: 0}, PREP_WAIT = 150, PREP_MAX = 8000, PLAY_MAX = 4000, PLAY_STILL = 2000;
 function rBar(frac) {
   const b = $('#r_play'), on = frac < 1;
   b.style.setProperty('--ready', on ? frac : 1);
@@ -422,13 +422,14 @@ export function rPause() { R.playing = false; $('#r_play').textContent = '▶ Pl
 // several at once, the network brings the next ones while one is drawn), and shown in order at their time. The clock
 // starts once the first frames are ready (rReady): what follows the frame shown is played, not skipped. A frame
 // that comes late is shown at once, and the next ones asked further on: the playback keeps the speed of the night.
-const PIPE = 4;
+const PIPE = 4, HELD = 10;   // the frames on their way at most, and those on their way or waiting for their moment
+const SPARE = 200, LATE = 150;   // ms: asked this much earlier than needed (one that is slow is not seen); shown late up to this before any is skipped
 async function rPlayLoop() {
   const run = R.playRun = (R.playRun || 0) + 1, on = () => R.playing && R.playRun === run && $('#tab-replay').classList.contains('active');
   const rate = () => rFps() * parseFloat($('#r_speed').value) / 1000;                                    // frames per ms
   const due = g => R.t0 + (g - R.g0) / rate(), at = t => R.g0 + (t - R.t0) * rate();
   const step = () => Math.max(1, Math.round(rPeriod() * rate()));   // "refresh": frames from one image shown to the next (1: every frame)
-  const ahead = [];   // {g, p}: the frames asked, in the order they are shown
+  const ahead = [];   // {g, p, t, took}: the frames asked, in the order they are shown; took: ms, once it came
   rPrepStop();
   if (step() <= 25) { await rReady(Math.round(R.g0), on, PLAY_MAX, PLAY_STILL); if (R.playRun === run) rBar(1); }
   if (R.playRun !== run) return;   // (another playback started meanwhile)
@@ -440,17 +441,21 @@ async function rPlayLoop() {
     if (at(now) >= last && !ahead.length) { end = true; break; }
     // asked one refresh earlier than its own delay: this loop only asks when it has shown an image, once per refresh,
     // so a frame whose turn comes in between would be asked a refresh too late, and every image would come late
-    const lead = lat + step() / rate() + 10;
-    while (ahead.length < PIPE && next <= last && due(next) - lead <= now) {
-      ahead.push({g: next, p: rGet(next, step() <= 25)});   // (further than a block of a video at each image: what follows is never shown)
-      next = Math.max(next + step(), Math.round(at(now + lat)));
+    const lead = lat + step() / rate() + 10 + SPARE;
+    while (ahead.length < HELD && ahead.filter(a => a.took == null).length < PIPE && next <= last && due(next) - lead <= now) {
+      const a = {g: next, p: rGet(next, step() <= 25), t: now, took: null};   // (further than a block of a video at each image: what follows is never shown)
+      a.p.then(() => { a.took = performance.now() - a.t; });
+      ahead.push(a);
+      next = Math.max(next + step(), Math.round(at(now + lat - LATE)));   // skipped only when it would come later than that
     }
     if (!ahead.length) { await sleep(Math.max(1, Math.min(40, due(Math.min(next, last)) - lead - now))); continue; }
-    const f = await ahead[0].p; ahead.shift();
+    const a = ahead[0], f = await a.p; ahead.shift();
     if (!on()) break;
     if (f.aborted) continue;   // cancelled meanwhile (other settings): the next ones
     if (!f.bmp) { rFailed(f); break; }
-    lat = 0.8 * lat + 0.2 * f.ms;
+    // (what THIS playback waited: a frame the page already had took its time before, often that of a whole block of a
+    // video; counted, it made the playback believe itself late and skip frames)
+    if (a.took > 2) lat = 0.8 * lat + 0.2 * a.took;
     const wait = due(f.meta.g) - performance.now();
     if (wait > 1) await sleep(wait);
     if (!on()) break;

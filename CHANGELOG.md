@@ -257,6 +257,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 - **Viewer: the playback of a night kept as a video starts smoothly.** What follows the frame shown is decoded as soon as
   you stop on it, a thin bar at the foot of **Play** says how far it is, and the playback waits for it, 4 seconds at
   most, instead of skipping the first frames. The frames are also decoded faster: more at once, and from the key frame itself.
+- **Viewer: a playback no longer skips frames it has.** Started from a meteor, it took the time the frames around it
+  had needed to come for a delay, and skipped several in the first second. It also keeps a few more frames ready.
 - **Viewer: the details of the image are greyed while another one is on its way**, with a mark that turns over the image:
   they were those of the frame before.
 - **The acquisition program of the Basler driver is called `basler_acquire`** (it was `basler_meteor_night`). After an
