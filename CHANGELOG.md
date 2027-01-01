@@ -8,6 +8,10 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **Viewer of Campaign: Frames… gives the frames of a passage in a ZIP**, to measure: the object selected, or the frames you
+  type, raw, compressed or as a FITS cube, with their times and labels. Until now only the Catalog did it.
+- **The frames of a night kept in videos can be taken too**, in Campaign and in the Catalog: decoded, on 8, 10 or 12 bits, with a
+  README that says what they are. The Catalog refused them.
 - **Viewer: the timeline lights what a click would take**: a meteor, a label, a plane, a star, a cut, or the end of the
   selected label that would be moved.
 - **Viewer: a click on a cut of the timeline goes to the first frame after it**, where the recording starts again.

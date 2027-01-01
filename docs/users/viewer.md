@@ -202,8 +202,27 @@ after, or of two seconds around the frame shown. You choose:
 - what is drawn over it: the labels, the detections of FMDT, the UTC time.
 
 !!! note "A video is to be shown, not measured"
-    Its image is adjusted and compressed. To measure, take the frames themselves: an
-    [extract](catalog/downloads.md) from the Catalog, or the files of the night with [Python](python.md).
+    Its image is adjusted and compressed. To measure, take the frames themselves, as below.
+
+## Take the frames
+
+**Frames…** (beside *Video…*; in the Catalog, in the **Download** menu) gives the frames of the same passage in a ZIP, to
+measure and to keep: the object selected with a second before and after, two seconds around the frame shown, or the
+frames you type, 2 GB at most.
+
+| Format | What is in the ZIP |
+|---|---|
+| **Raw (.bin)** | a small night: the frames one after the other, the time of each one, the size and the pixel format. [Python](python.md) reads it as any night |
+| **Compressed (.binz)** | the same, compressed without loss |
+| **FITS cube** | one cube for astropy or ds9, and the time of each frame |
+
+Each ZIP also holds the labels of these frames, a README and the SHA-256 of every file. Nothing in it says where the
+camera was.
+
+**A night kept in videos** ([Codec](campaign/start.md#codec-raw-files-or-videos)) gives its frames decoded, on the 8, 10 or 12 bits its
+videos hold. The window says so before you download, and the README says by how much to multiply the values to come back to
+those of the camera, and whether the video changed them. Frames kept in two ways (raw ones and a video) are taken apart, and
+frames that were not kept are refused.
 
 ## What differs between the two applications
 

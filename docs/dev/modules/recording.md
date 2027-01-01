@@ -13,6 +13,7 @@ says the night is read only (`host.read_only`).
 | [`meteorlink.recording.events`](#meteorlink.recording.events) | An event: the frames kept around a meteor, copied out of the segments of a night as they are, with their rows and a sheet; written, read and checked. |
 | [`meteorlink.recording.fmdtlog`](#meteorlink.recording.fmdtlog) | The log FMDT writes for each frame, and the options of a run that change what it means. |
 | [`meteorlink.recording.fmdtparams`](#meteorlink.recording.fmdtparams) | The four detection settings of FMDT that an operator may change, their bounds and their check, one copy for Campaign (presets, start of a night, demo) and the Catalog (requests of computation: numbers checked against known bounds, never free text on a command line); also the other options a request of the Catalog may give (FMDT_MORE, FMDT_EXTRA). |
+| [`meteorlink.recording.extract`](#meteorlink.recording.extract) | Frames of a night in one file to take away: a ZIP of a range of frames, their times and their labels. |
 | [`meteorlink.recording.frames`](#meteorlink.recording.frames) | Frames: unpacking of the pixel formats, display image, PNG, latest frame of a folder, pixels at 0. |
 | [`meteorlink.recording.groundtruth`](#meteorlink.recording.groundtruth) | Ground truth of the meteor dashboard: objects labelled by a person on the replay timeline. |
 | [`meteorlink.recording.host`](#meteorlink.recording.host) | What recording/ asks of the application that embeds it. |
@@ -363,7 +364,7 @@ the file does not change), and `-ss` is put between the time of the frame before
 wanted. No frame rate is trusted. `ffmpeg` writes the frames twice, their bytes on its output and the time of each
 in a small temporary file of the system (`-f framecrc`), and those times must be the ones of the frames asked: as
 many frames from another place are refused. `Night.video_frames(s, k, n)` and `Night.has_video()` tell who must know that a
-frame is not as its session file describes it (the extracts and the runs of the Catalog refuse those).
+frame is not as its session file describes it (the runs of the Catalog and its extract for RMS refuse those; the other extracts give them decoded).
 
 In `replay.Night` a segment that is a video has `video` true, `codec`, and the `fmt` (`"Mono8"`, `"Mono10"`, `"Mono12"`) and `fb` of its
 video, whatever its session file says: read in the register of the encoder, else in the file. The `meta` of each of its frames has that
@@ -926,6 +927,11 @@ the labels of two files in the same spirit (its docstring says the rules).
       heading_level: 3
 
 ::: meteorlink.recording.fmdtparams
+    options:
+      show_root_heading: true
+      heading_level: 3
+
+::: meteorlink.recording.extract
     options:
       show_root_heading: true
       heading_level: 3

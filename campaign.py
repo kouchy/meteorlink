@@ -35,7 +35,7 @@ from meteorlink import roles
 from meteorlink.core import CFG, HERE, STATE_DIR, Server, hold_lock
 from meteorlink.campaign.disks import automount_loop, load as config_error, night_bases
 from meteorlink.campaign.status import SYSMON, build_status
-from meteorlink.web import Handler, ROLES
+from meteorlink.web import Handler, ROLES, sweep_extracts
 
 
 def main(argv=None):
@@ -90,6 +90,7 @@ def main(argv=None):
     timesource.start()   # a clock set by hand: the time seen is noted, the hardware clock is set from it
     threading.Thread(target=automount_loop, daemon=True).start()   # at boot no desktop session mounts the disks
     codec.sweep()   # (what a measure of the encoder left in RAM when Campaign was stopped under it)
+    sweep_extracts()   # (an extract of frames that was being made or sent then)
     threading.Thread(target=diskspeed.watch_loop, daemon=True).start()   # a disk just mounted: its speeds are measured, once
     srv = Server((a.bind, a.port), Handler)
     _, err = config_error()

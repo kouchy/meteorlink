@@ -3535,6 +3535,17 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json(404, dict({"error": str(e)}, **({"not_kept": True} if isinstance(e, replay.NotKept) else {})))
                 return self.send_bytes(png, "application/octet-stream" if meta.get("pack") else "image/png",
                                        {"X-Frame-Meta": json.dumps(meta)})
+            if path == "/api/replay/extract.zip":   # the demo says what it would be, and makes none
+                try:
+                    a, b = int(q["a"][0]), int(q["b"][0])
+                    fb = 1920 * 1200 * (2 if q.get("fmt") == ["fits"] else 1.5)
+                    if b < a or (b - a + 1) * fb > 2e9:
+                        return self.send_json(400, {"error": "%d frames weigh %.1f GB: at most 2.0 GB in one extract" % (b - a + 1, (b - a + 1) * fb / 1e9)})
+                except (KeyError, ValueError):
+                    return self.send_json(400, {"error": "bad parameter"})
+                if q.get("check") != ["1"]:
+                    return self.send_json(503, {"error": "the demo gives no frames"})
+                return self.send_json(200, {"first": a, "last": b, "frames": b - a + 1, "bytes": int((b - a + 1) * fb), "max_bytes": 2 * 10 ** 9, "kept": None})
             if path == "/api/replay/video.mp4":   # no lock: made apart, one at a time
                 try:
                     if q.get("check") == ["1"]:

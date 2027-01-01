@@ -75,6 +75,7 @@ without the campaign (this is what MeteorLink Catalog does: `../catalog/viewer.j
 | `clip.js` | meteor clip player |
 | `proposal.js` | labels proposed by somebody else, compared with the ground truth |
 | `video.js` | the button that makes a video of an extract |
+| `frames.js` | the button that gives the frames of a passage in a ZIP |
 
 Checks before a commit: `python3 dev/check_page.py` and the regression bench (`dev/regress/`).
 

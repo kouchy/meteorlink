@@ -6,6 +6,7 @@ import ipaddress
 import json
 import os
 import re
+import shutil
 import socket
 import tempfile
 import threading
@@ -32,9 +33,9 @@ from meteorlink.campaign.logs import log_view
 from meteorlink.campaign.options import check_options_api
 from meteorlink.recording.review import (
     clip_allowed, gt_delete, gt_export, gt_list, gt_proposal, gt_redo, gt_save, gt_undo, replay_frame, replay_info,
-    replay_ready, replay_sources, replay_video, web_clip,
+    replay_extract, replay_ready, replay_sources, replay_video, web_clip,
 )
-from meteorlink.recording import video
+from meteorlink.recording import extract, video
 from meteorlink.campaign.status import SYSMON, build_status, past_paths
 from meteorlink.campaign.units import UNITS
 
@@ -47,7 +48,22 @@ def acknowledge(p):
 
 
 GATE = cores.Gate(lambda: machine.night_running())   # images decoded for the page: the night comes first (cores.py)
+EXTRACT_LOCK = threading.Lock()   # one extract of frames made at a time: as much as the disk gives
 VIDEO_LOCK = threading.Lock()   # one video made at a time: ffmpeg and the decoding take a core each, the night comes first
+EXTRACT_ROOM = "not enough room on the disk of the machine to make it: take fewer frames"
+
+
+def extract_room(size):
+    """Whether an extract of these bytes can be made in the state folder: the ZIP, a segment being compressed, and 1 GB left."""
+    return shutil.disk_usage(STATE_DIR).free >= 2.2 * size + 1e9
+
+
+def sweep_extracts():
+    """What a server killed while it made or sent an extract left (gigabytes): removed when the server starts."""
+    for old in glob.glob(os.path.join(STATE_DIR, ".extract-*")):
+        shutil.rmtree(old, ignore_errors=True)
+
+
 ROLES = roles.Roles(os.path.join(STATE_DIR, "operator_password.json"))   # operator / observer, people connected (roles.py)
 
 
@@ -461,6 +477,40 @@ class Handler(BaseHTTPRequestHandler):
                 with contextlib.suppress(OSError):
                     os.remove(path)
 
+    def get_replay_extract(self, q):
+        """/api/replay/extract.zip?folder=&a=&b=&fmt=bin|binz|fits: the frames a..b of a night, their times and labels
+        (extract.py); &check=1: what it would be. One made at a time, at the low priority of the videos while a night runs."""
+        try:
+            if q.get("check") == ["1"]:   # (what would stop it once asked is said now: a download that fails says nothing)
+                r = replay_extract(q)
+                if not extract_room(r["bytes"]):
+                    return self.send_json(507, {"error": EXTRACT_ROOM})
+                return self.send_json(200, dict(r, busy=EXTRACT_LOCK.locked()))
+        except (ValueError, OSError) as e:   # DownloadError is a ValueError
+            return self.send_json(400 if isinstance(e, extract.DownloadError) else 404, {"error": str(e)})
+        if (self.headers.get("Sec-Fetch-Site") or "") == "cross-site":   # a page of another site cannot make the machine work
+            return self.send_json(403, {"error": "from another site"})
+        if not EXTRACT_LOCK.acquire(blocking=False):
+            return self.send_json(503, {"error": "another extract is being made: try again in a moment"})
+        folder = None
+        try:
+            try:   # made under the lock; sent without it
+                size = replay_extract(q)["bytes"]
+                if not extract_room(size):
+                    return self.send_json(507, {"error": EXTRACT_ROOM})
+                folder = tempfile.mkdtemp(dir=STATE_DIR, prefix=".extract-")
+                path = os.path.join(folder, "extract.zip")
+                with open(path, "wb") as f:
+                    info = GATE.run(replay_extract, q, f, folder, slot=False)
+            except (ValueError, OSError, RuntimeError) as e:
+                return self.send_json(400 if isinstance(e, extract.DownloadError) else 404 if str(e).startswith("folder not allowed") else 503, {"error": str(e)})
+            finally:
+                EXTRACT_LOCK.release()
+            self.send_file(path, "application/zip", {"Content-Disposition": 'attachment; filename="%s"' % info["name"]})
+        finally:
+            if folder:
+                shutil.rmtree(folder, ignore_errors=True)
+
     def get_clip(self, q):
         """/api/clip?path=&fmt=web|orig: a meteor clip written by FMDT, only under the folders of the nights
         (review.clip_allowed). web: a copy the browsers can play (review.web_clip); orig: the file as FMDT wrote it."""
@@ -488,7 +538,7 @@ class Handler(BaseHTTPRequestHandler):
         "/api/black/measure": get_black_measure, "/api/compress/estimate": get_compress_estimate, "/api/codec/measure": get_codec_measure,
         "/api/frame.png": get_live_frame, "/api/clip": get_clip,
         "/api/replay/sources": get_replay_sources, "/api/replay/progress": get_replay_progress, "/api/paths": get_paths,
-        "/api/replay/info": get_replay_info, "/api/replay/frame.png": get_replay_frame, "/api/replay/ready": get_replay_ready, "/api/replay/video.mp4": get_replay_video,
+        "/api/replay/info": get_replay_info, "/api/replay/frame.png": get_replay_frame, "/api/replay/ready": get_replay_ready, "/api/replay/video.mp4": get_replay_video, "/api/replay/extract.zip": get_replay_extract,
         "/api/gt": get_gt, "/api/gt/export": get_gt_export,
     }
 

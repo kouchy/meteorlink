@@ -892,7 +892,11 @@ class Handler(BaseHTTPRequestHandler):
         d, s = ds
         night = review.get_night(s["folder"])
         try:
-            a0, b0, _, size, _ = download.prepare(night, int(a), int(b), fmt, self.extract_max())   # what extract() would refuse, refused now
+            most = self.extract_max()
+            a0, b0, _, size, _, form = download.prepare(night, int(a), int(b), fmt, most, most)   # what extract() would refuse, refused now
+            kept = download.frames_out.kept_as(form) if form.codec else None
+        except download.TooHeavy as e:
+            return self.send_json(413, {"error": str(e)})
         except download.DownloadError as e:
             return self.send_json(400, {"error": str(e)})
         except (ValueError, OSError):   # a message of the readers may name a path: never sent
@@ -903,7 +907,7 @@ class Handler(BaseHTTPRequestHandler):
                                                  % (b0 - a0 + 1, size / 1e9, most / 1e9)})
         left = self.daily_left()
         if q.get("check") == ["1"] or self.command == "HEAD":   # what it would be, without making it
-            return self.send_json(200, {"first": a0, "last": b0, "frames": b0 - a0 + 1, "bytes": size, "max_bytes": most,
+            return self.send_json(200, {"first": a0, "last": b0, "frames": b0 - a0 + 1, "bytes": size, "max_bytes": most, "kept": kept,
                                         "daily_left": left, "over_daily": left is not None and size > left})
         if self.over_daily(size):
             return

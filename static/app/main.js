@@ -55,6 +55,7 @@ import './start/kind.js';
 import {init as startOptions} from './start/options.js';
 import {init as clip} from './clip.js';
 import {init as proposal, propImage, propTimeline, renumbered, srcChanged} from './proposal.js';
+import {init as framesButton} from './frames.js';
 import {init as videoButton} from './video.js';
 import {init as phone} from './phone.js';
 import {init as schedule} from './schedule.js';
@@ -102,6 +103,7 @@ startCodec();
 clip();
 proposal();
 videoButton();
+framesButton();
 phone();
 schedule();
 level();   // last: it looks at what the fields hold

@@ -9,6 +9,7 @@ import re
 import threading
 import time
 
+from meteorlink.recording import extract
 from meteorlink.recording import groundtruth
 from meteorlink.recording import host
 from meteorlink.recording import layout
@@ -571,6 +572,39 @@ def replay_video(q, out=None):
         raise video.VideoError(GT_MOVED.replace("nothing was saved", "no video was made"))
     info["name"] = "night_%s_%d-%d.mp4" % (re.sub(r"[^\w.-]", "_", name, flags=re.ASCII), a0 + 1, b0 + 1)   # ASCII: a header
     return info
+
+
+EXTRACT_MAX_BYTES = 2 * 10 ** 9   # frames of one extract (of a 1920 x 1200 camera at 25 frames/s: 23 s on 12 bits packed, 35 s on 8)
+
+
+def replay_extract(q, out=None, tmpdir=None):
+    """The frames a..b of a recorded night in a ZIP (extract.py). out None: what it would be ({first, last, frames, bytes,
+    kept}), without making it. extract.DownloadError: what cannot be made, said."""
+    fmt = (q.get("fmt") or ["bin"])[0]
+    try:
+        a, b = int(q.get("a", [""])[0]), int(q.get("b", [""])[0])
+    except ValueError:
+        raise extract.DownloadError("bad parameter")
+    if fmt not in ("bin", "binz", "fits"):
+        raise extract.DownloadError("bad parameter")
+    folder = q.get("folder", [""])[0]
+    n = get_night(folder)
+    if type(n) is not replay.Night:
+        raise extract.DownloadError("no extract for a recording of another tool: its own files are the data")
+    idx = n.look(max_age=5)
+    moved = GT_MOVED.replace("nothing was saved", "no extract was made")
+    if not all(idx.holds(x) for x in _gens(q)):   # (the page chose frames a..b on a timeline of before)
+        raise extract.DownloadError(moved)
+    a, b, _, size, _, f = extract.prepare(n, a, b, fmt, EXTRACT_MAX_BYTES)
+    if out is None:
+        return {"first": a, "last": b, "frames": b - a + 1, "bytes": size, "max_bytes": EXTRACT_MAX_BYTES, "kept": extract.kept_as(f) if f.codec else None}
+    label = layout.label(folder)
+    name = "night_%s_%d-%d" % (re.sub(r"[^\w.-]", "_", label, flags=re.ASCII), a + 1, b + 1)   # (the numbers the page shows)
+    about = {"dataset": label, "name": name, "title": "Night %s: frames %d to %d of the Viewer" % (label, a + 1, b + 1), "origin": "MeteorLink Campaign"}
+    got = extract.extract(n, a, b, fmt, GtContext({"folder": folder}).markers(), about, out, tmpdir=tmpdir, max_bytes=EXTRACT_MAX_BYTES)
+    if n.idx.epoch != idx.epoch:   # the frames changed their numbers while it was made: it may hold other frames
+        raise extract.DownloadError(moved)
+    return {"name": got[0], "frames": got[1], "bytes": got[2]}
 
 
 GT_DIR = os.path.join(STATE_DIR, "ground_truth")

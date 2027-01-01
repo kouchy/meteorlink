@@ -41,6 +41,9 @@ file.
     ```
     More: [Read the data in Python](../python.md).
 
+A session whose frames were [kept in a video](../../video-format.md) gives them decoded, on 8, 10 or 12 bits: the menu says so, and the
+README what it means for a measure. The **RMS** format needs the frames of the camera: it is refused there.
+
 Recordings of RMS and video files have no extract: their frames are their own files, taken with **The whole session**.
 
 ## Video

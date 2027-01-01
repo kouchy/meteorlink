@@ -162,7 +162,7 @@ role (visitor, annotator, validator, admin): anyone may then be admin, for devel
 ## Downloads
 
 A night weighs from hundreds of gigabytes to a few terabytes: nothing makes it into an archive on demand. The
-*Download* menu of the viewer offers:
+*Download* menu of the viewer offers (the extracts but the one for RMS are `meteorlink/recording/extract.py`, which Campaign uses too):
 
 - **an extract**: the frames of the object selected with a second on each side (or two seconds around the frame shown,
   or the range typed), at most 2 GB of frames (`downloads.extract_max_gb` of the settings). It is a ZIP holding a

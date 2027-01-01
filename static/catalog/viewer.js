@@ -565,7 +565,7 @@ async function dlCheck() {   // what the extract weighs, asked to the server (wh
   if (my !== DL.seq) return;
   note.classList.toggle('err', !r || !r.ok);
   if (!r || !r.ok) { note.textContent = j.error || 'cannot be made now'; return; }
-  note.textContent = `${j.frames.toLocaleString('en')} frames (${(j.frames / (CTX.fps || 25)).toFixed(1)} s) · ${size(j.bytes)} of frames${DL.fmt === 'binz' ? ', less once compressed' : ''} · at most ${size(j.max_bytes)}`;
+  note.textContent = `${j.frames.toLocaleString('en')} frames (${(j.frames / (CTX.fps || 25)).toFixed(1)} s) · ${size(j.bytes)} of frames${DL.fmt === 'binz' ? ', less once compressed' : ''} · at most ${size(j.max_bytes)}${j.kept ? ` · kept in a video (${j.kept}): given decoded` : ''}`;
   if (j.over_daily) {   // more than this address may still download today: said before it is asked
     note.textContent += ` · more than the ${size(j.daily_left)} left today (starts again at 00:00 UTC)`; note.classList.add('err'); return;
   }

@@ -137,5 +137,9 @@ file that is there**: `seg_<UTC>.bin`, else `seg_<UTC>.binz`, else `seg_<UTC>.mk
   times and its labels, its raw segments are shown, and a frame of a video says what is missing.
 - The same holds for an event whose file of frames is a video (`evt_….mkv`).
 
-MeteorLink Catalog lists the videos with the other files of a session, to be downloaded as they are. It makes no
-extract and runs no detection on frames kept as a video yet, and says so.
+- **The Viewer gives a passage of a video as frames** ([Take the frames](users/viewer.md#take-the-frames)): decoded, in a `.bin`, a
+  `.binz` or a FITS cube of their own pixel format (`Mono8`, `Mono10`, `Mono12`), with a README that says what they were.
+
+MeteorLink Catalog lists the videos with the other files of a session, to be downloaded as they are, and gives the same
+extracts but the one for RMS. It runs no detection on frames kept as a video, and says so: what FMDT was given is made from
+the frames of the camera.

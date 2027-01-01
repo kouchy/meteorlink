@@ -12,7 +12,11 @@ video that cannot be decoded is an error, never another frame. Without ffmpeg (w
 need none run.
 """
 
+import array
 import datetime as dt
+import glob
+import hashlib
+import io
 import json
 import os
 import random
@@ -22,11 +26,12 @@ import sys
 import tempfile
 import threading
 import time
+import zipfile
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from meteorlink.recording import encode, events, host, launches, layout, replay, review, segz, vidseg  # noqa: E402
+from meteorlink.recording import encode, encoded as encoded_reg, events, extract, host, launches, layout, replay, review, segz, vidseg  # noqa: E402
 from meteorlink.recording.formats import segments, video  # noqa: E402
 from meteorlink.catalog import download  # noqa: E402
 
@@ -252,12 +257,17 @@ def test_night(base):
     check("... the same with blocks that do not start on a key frame", not bad, bad[:10])
     check("... the night says which frames are read in a video", n1.has_video() and not n0.has_video()
           and n1.video_frames(n1.idx.segs[1], 0, 60) and not n1.video_frames(n1.idx.segs[0], 0, 60))
-    for fmt in ("bin", "binz", "fits"):
+    for fmt, word in (("bin", "several ways"), ("binz", "several ways"), ("fits", "several ways"), ("rms", "several ways")):
         try:
             download.prepare(n1, 50, 70, fmt)
-            check("the Catalog makes no %s extract of frames kept in a video" % fmt, False, "no error")
+            check("no %s extract of raw frames and frames kept in a video together" % fmt, False, "no error")
         except download.DownloadError as e:
-            check("the Catalog makes no %s extract of frames kept in a video" % fmt, "kept as a video" in str(e), e)
+            check("no %s extract of raw frames and frames kept in a video together: said" % fmt, word in str(e), e)
+    try:
+        download.prepare(n1, 65, 70, "rms")
+        check("the Catalog makes no extract for RMS of frames kept in a video", False, "no error")
+    except download.DownloadError as e:
+        check("the Catalog makes no extract for RMS of frames kept in a video", "kept as a video" in str(e), e)
     try:
         ok = download.prepare(n1, 0, 40, "bin")[2][0][0].stem == before[0][0]
     except download.DownloadError as e:
@@ -512,6 +522,114 @@ def test_bits(base):
     said = replay.night_summary(cam.folder)
     check("the list of the nights says how", said["encoded"] == 3 and said["encoded_as"] == "10 bits (FFV1)", said.get("encoded_as"))   # (no register here: the first video speaks)
     check("... and the night, all of them", review.replay_info({"folder": [cam.folder]})["fmt_shown"] == "%s + 10 bits (FFV1) + 12 bits (FFV1) + 10 bits (H.264)" % FMT)
+    vidseg.forget()
+
+
+def unzipped(data, folder):
+    """The folder inside a ZIP, its sums checked."""
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        z.extractall(folder)
+        tops = {x.split("/")[0] for x in z.namelist()}
+    top = os.path.join(folder, tops.pop())
+    sums = [x.split("  ", 1) for x in open(os.path.join(top, "SHA256SUMS")).read().splitlines()]
+    check("... its files and their sums", not tops and all(hashlib.sha256(open(os.path.join(top, n), "rb").read()).hexdigest() == h for h, n in sums)
+          and {n for _, n in sums} | {"SHA256SUMS"} == set(os.listdir(top)), sorted(os.listdir(top)))
+    return top
+
+
+def test_extract(base):
+    """The frames of a passage in a ZIP, for the Viewer of Campaign: raw ones, those of videos, those of an event."""
+    cam = Cam(os.path.join(base, "extract"))
+    made = [q for q in ("lossless", "h264_10_high", "ffv1_12") if not encode.lacks(q)]
+    for i in range(1 + len(made)):
+        cam.seg(T0 + 60 * i, 60, 60 * i)
+    for i, q in enumerate(made, 1):
+        sheet = encode.encode_file(cam.segs[i][0], q, encode.speeds(q)[0], geometry=(W, H, FMT), check="compare")
+        os.remove(cam.segs[i][0])
+        if q != "ffv1_12":   # (one the register says nothing of)
+            encoded_reg.add(cam.p.recording, {"segment": os.path.basename(cam.segs[i][0]), "launch": 1, "video": sheet})
+    vidseg.forget()
+    n = cam.night()
+    ask = lambda a, b, fmt="bin", out=None, **q: review.replay_extract(dict({"folder": [cam.folder], "a": [str(a)], "b": [str(b)], "fmt": [fmt]}, **q), out, base)
+
+    def take(a, b, fmt):
+        out = io.BytesIO()
+        info = ask(a, b, fmt, out)
+        return info, unzipped(out.getvalue(), tempfile.mkdtemp(dir=base))
+    flat = lambda px: [int(v) for v in (px.reshape(-1) if hasattr(px, "reshape") else px)]
+    for i, q in enumerate([None] + made):
+        f, a, b = encode.QUALITIES[q] if q else None, 60 * i + 20, 60 * i + 49   # (across two blocks of the video)
+        said = ask(a, b)
+        bits = f.bits if f else 12
+        what = encode.title(q) if q else "raw frames"
+        fb = vidseg.frame_size(W, H, bits) if f else FB
+        kept = {None: None, "ffv1_12": "FFV1, 12 bits"}.get(q, what)
+        check("%s: what it would be" % what, said == {"first": a, "last": b, "frames": 30, "bytes": 30 * fb, "max_bytes": review.EXTRACT_MAX_BYTES, "kept": kept}, said)
+        for fmt in ("bin", "binz"):
+            info, top = take(a, b, fmt)
+            s = segments.Reader.open(top)
+            good = s.frames == 30 and s.pixel_format == ("Mono%d" % bits if f else FMT) and all(s.frame(k) == n.frame(a + k)[0] for k in range(30)) \
+                and all(abs(s.time_of(k) - n.frame_utc(*n.locate(a + k)[1:])) < 1e-6 for k in (0, 17, 29))
+            check("%s, %s: read as a night of its own, the same frames and times" % (what, fmt), good, (s.frames, s.pixel_format))
+            if f and (f.lossless or q == "ffv1_12"):
+                check("... the high bits of the camera", flat(s.pixels(9)) == [v >> (12 - bits) for v in values(a + 9)])
+            note = open(os.path.join(top, "README.txt")).read()
+            check("... the README says what they are", ("KEPT IN A VIDEO (%s)" % kept in note and ("multiply it by %d " % (1 << (12 - bits)) in note) == (bits < 12)
+                  and ("exactly those" in note, "a few levels" in note, "not known" in note) == ((q == "lossless"), q == "h264_10_high", q == "ffv1_12")) if f else
+                  "as the camera gave them" in note and "VIDEO" not in note, note[-500:])
+            check("... nothing of the machine is in it", base not in note and base not in open(glob.glob(os.path.join(top, "session_*.json"))[0]).read())
+        info, top = take(a, b, "fits")
+        raw = open(os.path.join(top, "frames.fits"), "rb").read()
+        px = array.array("h", raw[2880 + 2 * W * H * 4:2880 + 2 * W * H * 5])
+        px.byteswap() if sys.byteorder == "little" else None
+        rows = [px[r * W:(r + 1) * W].tolist() for r in range(H)][::-1]
+        s = segments.Reader.open(cam.folder)
+        check("%s, fits: the values of a frame, its rows from the bottom" % what, [v for r in rows for v in r] == flat(s.pixels(a + 4)) and info["name"].endswith("_%d-%d.zip" % (a + 1, b + 1)), info)
+        check("... its times, and how it was kept", open(os.path.join(top, "frames.csv")).read().count("\n") == 31 and (b"KEPTAS" in raw[:2880]) == bool(f))
+
+    def refused_x(what, call, word):
+        try:
+            call()
+            check(what, False, "no error")
+        except extract.DownloadError as e:
+            check(what, word in str(e), e)
+    refused_x("raw frames and those of a video together: refused, said", lambda: ask(50, 70), "several ways")
+    refused_x("an empty range", lambda: ask(20, 10), "empty")
+    refused_x("a format that is not one", lambda: ask(1, 2, "tar"), "bad parameter")
+    refused_x("no number", lambda: ask("x", 2), "bad parameter")
+    with mock.patch.object(review, "EXTRACT_MAX_BYTES", 10 * FB):
+        refused_x("too heavy: refused, with its weight", lambda: ask(0, 20), "at most")
+    with mock.patch.object(review, "EXTRACT_MAX_BYTES", 10 * W * H), mock.patch.object(extract, "_form", side_effect=AssertionError("a file was looked at")):
+        refused_x("a whole night asked: refused before its files are looked at", lambda: ask(0, 10 ** 8), "at least")
+    refused_x("asked on a timeline of before: refused", lambda: ask(0, 5, gen=["1:2"]), "no extract was made")
+    with mock.patch.object(extract, "_form_of", lambda *a, real=extract._form_of: real(*a)._replace(fmt="Mono12")):
+        refused_x("a segment encoded while the extract is made: refused, never frames of two forms", lambda: take(0, 5, "bin"), "ask for it again")
+    # the route
+    from meteorlink import web
+    sent = []
+
+    class Page:
+        headers = {}
+        send_json = lambda self, code, obj: sent.append((code, obj))
+
+        def send_file(self, path, ctype, extra=None):
+            sent.append((ctype, extra, open(path, "rb").read(2), os.path.dirname(path)))
+    with mock.patch.object(web, "STATE_DIR", base):
+        get = lambda **q: web.Handler.get_replay_extract(Page(), {k: [str(v)] for k, v in dict({"folder": cam.folder, "a": 65, "b": 70}, **q).items()})
+        get(check=1), get(), get(a=50), get(folder="/nowhere")
+    check("the server: what it would be, the ZIP, what cannot be made, a folder that is not one of the nights", sent[0][0] == 200 and sent[0][1]["frames"] == 6
+          and sent[1][0] == "application/zip" and sent[1][2] == b"PK" and "night_" in sent[1][1]["Content-Disposition"] and sent[2][0] == 400 and sent[3][0] == 404, sent)
+    del sent[:]
+    with mock.patch.object(web, "STATE_DIR", base), mock.patch.object(web.shutil, "disk_usage", lambda p: mock.Mock(free=10)):
+        get(check=1), get()
+    check("... no room on the machine: said before it is asked, and when it is", [x[0] for x in sent] == [507, 507] and not glob.glob(os.path.join(base, ".extract-*")), sent)
+    del sent[:]
+    os.makedirs(os.path.join(base, ".extract-old"))
+    with mock.patch.object(web, "STATE_DIR", base), web.EXTRACT_LOCK:
+        get(check=1), get()
+        web.sweep_extracts()
+    check("... while another one is made: said too; what a server killed left goes when it starts", sent[0][1].get("busy") is True and sent[1][0] == 503 and not glob.glob(os.path.join(base, ".extract-*")), sent)
+    check("... nothing of it stays on the disk", not glob.glob(os.path.join(base, ".extract-*")) and not web.EXTRACT_LOCK.locked())
     vidseg.forget()
 
 
@@ -782,11 +900,17 @@ def test_event(base):
     check("... its file of frames encoded: the same frames on 8 bits, under the same numbers and times",
           state(n2) == before and [d for d, _ in got] == [high8(40 + k) for k in (29, 10, 17)]
           and all(m.get("event") == name and m["fmt"] == "Mono8" and m.get("encoded") == "H.264" for _, m in got), [m for _, m in got])
-    try:
-        download.prepare(n2, 40 + 12, 40 + 20, "bin")
-        check("... the Catalog makes no extract of them: they are not as the session file describes them", False, "no error")
-    except download.DownloadError as e:
-        check("... the Catalog makes no extract of them: they are not as the session file describes them", "kept as a video" in str(e), e)
+    out = io.BytesIO()
+    extract.extract(n2, 50, 59, "bin", [], {"dataset": "d", "session": "s", "title": "t"}, out)
+    top = unzipped(out.getvalue(), tempfile.mkdtemp(dir=base))
+    ses = segments.Reader.open(top)
+    check("... an extract gives the frames of an event that was encoded", ses.frames == 10 and all(ses.frame(k) == high8(50 + k) for k in range(10)))
+    for a, b, what in ((45, 55, "before the event"), (65, 75, "after it")):
+        try:
+            download.prepare(n2, a, b, "bin")
+            check("... refused when some were not kept (%s)" % what, False, "no error")
+        except download.DownloadError as e:
+            check("... refused when some were not kept (%s)" % what, "were not kept" in str(e), e)
     ses = segments.Reader.open(cam.folder)
     check("... the reader of the formats says they are on 8 bits", ses.frame_format(40 + 15) == "Mono8" and ses.frame_format(5) == FMT
           and n2.has_video() and n2.video_frames(n2.idx.segs[1], 10, 20) and not n2.video_frames(n2.idx.segs[1], 0, 10))
@@ -814,6 +938,7 @@ def main():
             test_night(tmp)
             test_place(tmp)
             test_bits(tmp)
+            test_extract(tmp)
             test_ahead(tmp)
             test_event(tmp)
     finally:

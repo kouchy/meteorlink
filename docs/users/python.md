@@ -121,22 +121,22 @@ The brightest value of each pixel over a few frames shows a meteor as one line:
 stack = np.max([s.pixels(i) for i in range(1000, 1050)], axis=0)
 ```
 
-A FITS cube of several frames, with the code the Catalog uses for its FITS extracts (`meteorlink.catalog.download`:
+A FITS cube of several frames, with the code of the FITS extracts of the Viewer (`meteorlink.recording.extract`:
 16-bit values, rows counted upwards as FITS does):
 
 ```python
-from meteorlink.catalog import download
+from meteorlink.recording import extract
 
 frames = [s.frame(i) for i in range(1000, 1050)]
-cards = [download.fits_card("PIXFMT", s.pixel_format)]
-head = download.fits_header(s.width, s.height, len(frames), cards)
-data = b"".join(download.fits_frame(f, s.width, s.height, s.pixel_format)
+cards = [extract.fits_card("PIXFMT", s.pixel_format)]
+head = extract.fits_header(s.width, s.height, len(frames), cards)
+data = b"".join(extract.fits_frame(f, s.width, s.height, s.pixel_format)
                 for f in frames)
 with open("frames.fits", "wb") as f:
-    f.write(head + data + bytes(-len(data) % download.FITS_BLOCK))
+    f.write(head + data + bytes(-len(data) % extract.FITS_BLOCK))
 ```
 
-`fits_frame` reads `Mono8`, `Mono12p`, `Mono12` and `Mono16` (its 12 high bits).
+`fits_frame` reads `Mono8`, `Mono10`, `Mono12p`, `Mono12` and `Mono16` (its 12 high bits).
 
 ## Tracks of FMDT
 

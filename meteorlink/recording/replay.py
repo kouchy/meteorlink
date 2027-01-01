@@ -99,13 +99,13 @@ class Segment:
     """One segment of a night. gone: its images were removed (the register of the night says how many it held), its
     .csv is read as before. launch: the number of the launch that is proven to have written it, else None."""
     __slots__ = ("path", "stem", "utc0", "size", "fb", "n", "w", "h", "fmt", "fps", "first_fi", "fis", "uts", "csv_size", "csv_t",
-                 "csv_pos", "gone", "launch", "video", "codec")
+                 "csv_pos", "gone", "launch", "video", "codec", "cam")
 
     def __init__(self, path, utc0):
         self.path, self.utc0, self.stem = path, utc0, segz.stem(path)
         self.size, self.fb, self.n, self.first_fi = -1, 0, 0, None
         self.fis, self.uts, self.csv_size, self.csv_t, self.csv_pos = None, None, -1, 0.0, 0
-        self.gone, self.launch, self.video, self.codec = False, None, False, None
+        self.gone, self.launch, self.video, self.codec, self.cam = False, None, False, None, None
 
 
 HOLE_S = 1.0   # Night.holes(): the time missing between two frames that follow each other, from which it is a hole
@@ -291,28 +291,29 @@ class Night:
             if t0 <= s.utc0 + 5:
                 info = inf
         s.fb, s.w, s.h, s.fmt, s.fps = info["fb"], info["w"], info["h"], info["fmt"], info["fps"]
+        s.cam = s.fmt   # (the pixel format of the camera, whatever the segment is kept in)
         s.video = vidseg.is_video(s.path)
         if s.video:   # the high bits of what the camera gave: read as Mono8, Mono10 or Mono12, whatever the session says
-            s.codec, bits = self._kind(s.path)
+            s.codec, bits, _ = self._kind(s.path)
             s.fb, s.fmt = vidseg.frame_size(s.w, s.h, bits), "Mono%d" % bits
 
     def _kind(self, path):
-        """(codec, bits) of the video of a segment: what the register of the encoder says (one file for the night), else the
+        """(codec, bits, quality) of the video of a segment: what the register of the encoder says (one file for the night), else the
         video itself."""
         try:
             st = os.stat(os.path.join(self.paths.recording, encoded.FILE))
             sig = (st.st_mtime_ns, st.st_size)
             if self.__dict__.get("kinds", (None,))[0] != sig:
-                self.kinds = (sig, {k: (v["video"].get("codec"), v["video"].get("bits")) for k, v in encoded.read(self.paths.recording).items()})
-            codec, bits = self.kinds[1].get(os.path.splitext(os.path.basename(path))[0]) or (None, None)
+                self.kinds = (sig, {k: (v["video"].get("codec"), v["video"].get("bits"), v["video"].get("quality")) for k, v in encoded.read(self.paths.recording).items()})
+            codec, bits, quality = self.kinds[1].get(os.path.splitext(os.path.basename(path))[0]) or (None, None, None)
             if codec in vidseg.CODECS and bits in (8,) + vidseg.WORDS:
-                return codec, bits
+                return codec, bits, quality
         except OSError:
             pass
         try:
-            return vidseg.kind(path)
+            return vidseg.kind(path) + (None,)
         except (OSError, vidseg.VideoError):   # (said when a frame is asked)
-            return "", 8
+            return "", 8, None
 
     def _removed(self):
         """What the register of the segments removed says now ({stem: its line}, removed.py), read again when the

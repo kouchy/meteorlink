@@ -234,7 +234,7 @@
   #gt_bar .gt-head > b { flex: 1 1 0; min-width: 0; margin-right: 0; white-space: nowrap; }
   #gt_bar .gt-head #gt_add { flex: 1 1 100%; justify-content: center; }
   /* under it, one line: the video, a proposal, the file for fmdt-check */
-  #gt_bar .gt-head #gt_video, #gt_bar .gt-head #gt_prop, #gt_bar .gt-head #gt_export { order: 5; flex: 1 1 auto; min-width: 0; height: var(--ctl-h-sm);
+  #gt_bar .gt-head #gt_video, #gt_bar .gt-head #gt_frames, #gt_bar .gt-head #gt_prop, #gt_bar .gt-head #gt_export { order: 5; flex: 1 1 auto; min-width: 0; height: var(--ctl-h-sm);
     margin-right: 0; padding: 0 var(--sp-1); justify-content: center; white-space: nowrap; font-size: var(--fs-xs); }
   /* the card of a label: one column (it has three under the timeline of a wide screen); no key of a keyboard */
   #gt_bar:not(.side) .gtcard { display: block; }

@@ -778,6 +778,7 @@ def test_downloads(tmp, data, cat):
     import io
     import zipfile
     from meteorlink.catalog import download, web
+    from meteorlink.recording import extract
     from meteorlink.recording import formats, replay
     before = fingerprint(data)
     chmod_tree(data, False)
@@ -819,7 +820,7 @@ def test_downloads(tmp, data, cat):
             check("extract (%s): the labels of the range, counted from its first frame" % fmt, len(lab) == 1 and lab[0]["gbeg"] == -1 and lab[0]["gend"] == 1
                   and "author" not in lab[0], lab)
             js = json.load(open(os.path.join(top, [n for n in names if n.startswith("session_")][0])))
-            check("extract (%s): session_*.json tells the image, nothing of the machine" % fmt, set(js) <= set(download.SESSION_KEYS) and js["pixel_format"], js)
+            check("extract (%s): session_*.json tells the image, nothing of the machine" % fmt, set(js) <= set(extract.SESSION_KEYS) and js["pixel_format"], js)
             text = "".join(open(os.path.join(top, n), errors="replace").read() for n in names if n.endswith((".json", ".txt", ".csv")) or n == "SHA256SUMS")
             check("extract (%s): no path of the server in it" % fmt, tmp not in text and "2026_gem" not in text)
         code, hdr, body = get(base, "/api/extract?d=gem26-a&s=12&a=2&b=12&fmt=fits")
@@ -854,7 +855,7 @@ def test_downloads(tmp, data, cat):
         check("extract (fits): every frame, the values MeteorLink reads, bottom row first", good)
         t = open(os.path.join(top, "frames.csv")).read().split("\n")
         check("extract (fits): the time of every frame", len([x for x in t if x]) == 12 and t[1].startswith("0,2026") and abs(float(t[1].split(",")[2]) - night.frame_utc(*night.locate(2)[1:])) < 1e-5, t[:2])
-        check("extract (fits): its weight is told before", J("/api/extract?d=gem26-a&s=12&a=2&b=12&fmt=fits&check=1")["bytes"] == download.fits_bytes(w, h, 11))
+        check("extract (fits): its weight is told before", J("/api/extract?d=gem26-a&s=12&a=2&b=12&fmt=fits&check=1")["bytes"] == extract.fits_bytes(w, h, 11))
         try:
             import numpy as np
         except ImportError:
@@ -1067,12 +1068,13 @@ def test_downloads(tmp, data, cat):
 def test_session_files(tmp):
     print("the description of a night given away")
     from meteorlink.catalog import download
+    from meteorlink.recording import extract
     two = os.path.join(tmp, "two_starts")   # a night with two starts of the acquisition, Mono12p then Mono8
     os.makedirs(two)
     for name, fmt, fb in (("session_20261213_200000.000000.json", "Mono12p", 4608), ("session_20261213_210000.000000.json", "Mono8", 3072)):
         with open(os.path.join(two, name), "w") as f:
             json.dump({"width": 64, "height": 48, "pixel_format": fmt, "frame_bytes": fb, "hostname": "secret-host", "exposure_us": "1000 us"}, f)
-    first, second = download.session_for(two, 1797192000.0 + 60), download.session_for(two, 1797192000.0 + 3600 + 60)
+    first, second = extract.session_for(two, 1797192000.0 + 60), extract.session_for(two, 1797192000.0 + 3600 + 60)
     check("a segment is described by the session file written before it (as the reader does)",
           first.endswith("200000.000000.json") and second.endswith("210000.000000.json"), (first, second))
     check("a session file given away keeps the image and the camera only, each value checked",
@@ -1081,17 +1083,17 @@ def test_session_files(tmp):
     with open(os.path.join(two, "session_20261213_220000.000000.json"), "w") as f:   # a restart that wrote a damaged file
         f.write("[]")
     check("a session file the reader does not take describes nothing, and breaks nothing",
-          download.session_for(two, 1797192000.0 + 7200 + 60).endswith("210000.000000.json") and len(download.files(two)) == 2)
-    check("the time of a frame is rounded to the microsecond before its name", download.utc_name(1797192000.9999997) == "20261213_200001.000000")
+          extract.session_for(two, 1797192000.0 + 7200 + 60).endswith("210000.000000.json") and len(download.files(two)) == 2)
+    check("the time of a frame is rounded to the microsecond before its name", extract.utc_name(1797192000.9999997) == "20261213_200001.000000")
     w8 = bytes(range(6)) * 2   # a Mono8 frame of 4 x 3
-    rows = download.fits_frame(w8, 4, 3, "Mono8")
+    rows = extract.fits_frame(w8, 4, 3, "Mono8")
     import array as _array
     v = _array.array("h", rows)
     if sys.byteorder == "little":
         v.byteswap()
     check("a Mono8 frame as FITS: one 16-bit value a pixel, bottom row first", list(v) == list(w8[8:12]) + list(w8[4:8]) + list(w8[0:4]), list(v))
-    cards = download.fits_header(4, 3, 1, [download.fits_card("EXPTIME", 5e-05), download.fits_card("COMMENT", comment="x" * 90),
-                                           download.fits_card("LICENSE", "a" * 67 + "'")])
+    cards = extract.fits_header(4, 3, 1, [extract.fits_card("EXPTIME", 5e-05), extract.fits_card("COMMENT", comment="x" * 90),
+                                           extract.fits_card("LICENSE", "a" * 67 + "'")])
     check("a FITS header: one block, a real with a point and E, a comment of 72 characters, quotes never cut",
           len(cards) == 2880 and b"5.000000000E-05" in cards and cards.count(b"x") == 72 and cards[7 * 80:8 * 80] == b"COMMENT " + b"x" * 72
           and cards[8 * 80:9 * 80].count(b"'") % 2 == 0, cards[6 * 80:9 * 80])
