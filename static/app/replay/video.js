@@ -13,6 +13,7 @@ export const VIDEO_SPEEDS = [['1', '×1'], ['0.5', '×½'], ['0.25', '×¼']];
 export const VIDEO_OVERLAYS = [['gt', 'Labels', 'The labels of the ground truth: a box, its name (G1...) and the way it went, in the colour of its class'],
   ['fmdt', 'FMDT', 'The meteors FMDT detected: a box and its name (T12...), in orange'], ['time', 'UTC time', 'The UTC time of each frame, in a corner']];
 export const VIDEO_URL = '/api/replay/video.mp4';   // both servers answer it
+export const META_URL = '/api/replay/video.json';    // what is known of its frames, in a file beside it: the same query
 const MAX_PIXELS = 1920 * 1200;                     // as meteorlink/recording/video.py
 
 // the reduction of the whole image: the smallest that fits in MAX_PIXELS (even sizes, as the server takes them)
@@ -69,6 +70,13 @@ export async function videoCheck(p, headers = {}) {
   const r = await fetch(VIDEO_URL + '?' + p + '&check=1', {headers}).catch(() => null);
   const j = r ? await r.json().catch(() => ({})) : {error: 'no answer'};
   return r && r.ok ? j : {error: j.error || 'cannot be made now'};
+}
+
+// a file the server gives as an attachment
+export function download(url) {
+  const link = document.createElement('a');
+  link.href = url; link.download = '';
+  document.body.appendChild(link); link.click(); link.remove();
 }
 
 export function videoNote(j, speed) {

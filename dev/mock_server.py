@@ -3546,6 +3546,10 @@ class Handler(BaseHTTPRequestHandler):
                 if q.get("check") != ["1"]:
                     return self.send_json(503, {"error": "the demo gives no frames"})
                 return self.send_json(200, {"first": a, "last": b, "frames": b - a + 1, "bytes": int((b - a + 1) * fb), "max_bytes": 2 * 10 ** 9, "kept": None})
+            if path == "/api/replay/place":
+                return self.send_json(200, {"known": True})
+            if path == "/api/replay/video.json":
+                return self.send_json(503, {"error": "the demo gives no metadata"})
             if path == "/api/replay/video.mp4":   # no lock: made apart, one at a time
                 try:
                     if q.get("check") == ["1"]:

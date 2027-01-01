@@ -8,8 +8,8 @@ Made for the Viewer of MeteorLink Campaign (recording/review.py) and for the dow
     binz    the same, compressed without loss
     fits    the frames as one FITS cube, and their times
 
-and in each the labels of the range, a README and the SHA-256 of every file. Nothing of the machine is in it: no path, no
-serial number, no place.
+and in each what is known of the passage (metadata.json: metadata.py), a README and the SHA-256 of every file. Nothing of the machine is in it: no path, no
+serial number, and the place of the camera only in metadata.json, when it was asked for.
 
 Frames that were encoded (docs/video-format.md) are given DECODED, on the bits their video holds: the ZIP is then the one of a
 camera of 8, 10 or 12 bits, and its README says what they are. One extract holds frames of one form: raw ones and decoded
@@ -404,16 +404,12 @@ def _write_session(z, night, a, pieces, f, desc, packed, tmp):
         z.put("session_%s.json" % first, json.dumps(desc, indent=1).encode())
 
 
-def write(out, top, labels, a, b, body, text, whose="ground truth"):
-    """The ZIP in the file object out: what body(Zip) puts in it, then the labels of the range, the README and the sums."""
+def write(out, top, meta, body, text):
+    """The ZIP in the file object out: what body(Zip) puts in it, then metadata.json (its bytes), the README and the sums."""
     with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED, allowZip64=True) as f:
         z = Zip(f, top)
         body(z)
-        mine = [dict({k: m.get(k) for k in LABEL_KEYS if k in m}, gbeg=m["gbeg"] - a, gend=m["gend"] - a)
-                for m in labels if m.get("gend", -1) >= a and m.get("gbeg", 1 << 60) <= b]
-        z.put("labels.json", json.dumps({"note": "labels of the %s that overlap these frames; "
-                                                 "gbeg and gend count from the first frame of this extract (frame %d of the session)" % (whose, a),
-                                         "labels": mine}, indent=1).encode())
+        z.put("metadata.json", meta)
         z.put("README.txt", text.encode())
         f.writestr(top + "/SHA256SUMS", "".join("%s  %s\n" % x for x in z.sums))
 
@@ -423,9 +419,10 @@ def too_heavy(a, b, size, most, how=""):
         raise TooHeavy("%d frames weigh %s%.1f GB: at most %.1f GB in one extract" % (b - a + 1, how, size / 1e9, most / 1e9))
 
 
-def extract(night, a, b, fmt, labels, about, out, tmpdir=None, max_bytes=None):
+def extract(night, a, b, fmt, meta, about, out, tmpdir=None, max_bytes=None):
     """Write the ZIP of the frames a..b into the file object out (seekable). fmt: 'bin', 'binz' (zstd when the machine
-    has it) or 'fits'. labels: markers of the timeline (gbeg, gend...). about: {dataset, session, title, citation, license,
+    has it) or 'fits'. meta(first, last, pieces, name of the ZIP): the bytes of metadata.json
+    (metadata.py). about: {dataset, session, title, citation, license,
     url, origin, name}: what is known of them (readme()); name: the folder in the ZIP. tmpdir: where the compressed
     pieces are made. Returns (name, frames, bytes of frames)."""
     a, b, pieces, size, desc, f = prepare(night, a, b, fmt, max_bytes)
@@ -437,7 +434,7 @@ def extract(night, a, b, fmt, labels, about, out, tmpdir=None, max_bytes=None):
             (lambda z: _write_session(z, night, a, pieces, f, desc, codec, tmp))
         text = FITS_README if fmt == "fits" else SESSION_README % (
             ("decoded from a video, see below" if f.codec else "as the camera gave them") + (", raw .bin files" if fmt == "bin" else ", .binz files, compressed without loss (%s)" % codec))
-        write(out, top, labels, a, b, body, readme(about, a, b, text + (video_note(f) if f.codec else "")), about.get("whose") or "ground truth")
+        write(out, top, meta(a, b, pieces, top + ".zip"), body, readme(about, a, b, text + (video_note(f) if f.codec else "")))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return top + ".zip", b - a + 1, size
@@ -467,8 +464,8 @@ def readme(about, a, b, body):
 
 
 SESSION_README = """This folder is a session as MeteorLink writes them: the frames (%s), the UTC time of
-every frame (.csv), the image size and format (session_*.json). labels.json holds the labels of the ground
-truth that overlap these frames. SHA256SUMS lets you check every file (sha256sum -c SHA256SUMS).
+every frame (.csv), the image size and format (session_*.json). metadata.json holds the same times, the camera, and
+the objects of these frames, labelled and detected. SHA256SUMS lets you check every file (sha256sum -c SHA256SUMS).
 
 To read it with the MeteorLink Python package:
 
@@ -479,7 +476,7 @@ To read it with the MeteorLink Python package:
 """
 FITS_README = """frames.fits holds the frames as one cube (width x height x frames, 16-bit integers; rows count upwards, as FITS
 does). frames.csv gives the UTC time of every frame: they are not evenly spaced when the camera lost some.
-labels.json holds the labels of the ground truth that overlap these frames (y counted from the top of the
+metadata.json holds the camera and the objects of these frames, labelled and detected (y counted from the top of the
 image the camera gave). SHA256SUMS lets you check every file (sha256sum -c SHA256SUMS).
 
 To read it with astropy:

@@ -806,7 +806,7 @@ def test_downloads(tmp, data, cat):
             names = sorted(os.listdir(top))
             check("extract (%s): segments of several files, their times, session, labels, README, sums" % fmt,
                   sum(n.endswith("." + fmt) for n in names) >= 2 and sum(n.endswith(".csv") for n in names) >= 2
-                  and any(n.startswith("session_") for n in names) and {"labels.json", "README.txt", "SHA256SUMS"} <= set(names), names)
+                  and any(n.startswith("session_") for n in names) and {"metadata.json", "README.txt", "SHA256SUMS"} <= set(names), names)
             ok = True
             for line in open(os.path.join(top, "SHA256SUMS")):
                 h, n = line.split()
@@ -816,9 +816,12 @@ def test_downloads(tmp, data, cat):
             check("extract (%s): read by formats.open_session, the same frames as the session" % fmt,
                   ss.frames == 11 and all(ss.frame(i) == orig[2 + i] for i in range(11)), ss.frames)
             check("extract (%s): the same times" % fmt, abs(ss.time_of(0) - night.frame_utc(*night.locate(2)[1:])) < 1e-6)
-            lab = json.load(open(os.path.join(top, "labels.json")))["labels"]
-            check("extract (%s): the labels of the range, counted from its first frame" % fmt, len(lab) == 1 and lab[0]["gbeg"] == -1 and lab[0]["gend"] == 1
-                  and "author" not in lab[0], lab)
+            lab = json.load(open(os.path.join(top, "metadata.json")))
+            md, lab = lab, lab["labels"]
+            check("extract (%s): the labels of the range, counted from its first frame" % fmt, len(lab) == 1 and (lab[0]["first"], lab[0]["last"]) == (-1, 1)
+                  and "author" not in lab[0] and "created_by" not in lab[0], lab)
+            check("extract (%s): metadata.json names the session, its frames and their times, and no more of the camera than the site tells" % fmt,
+                  md["source"]["dataset"] == "gem26-a" and md["frames"]["night_first"] == 2 and len(md["utc"]) == 11 and "position" not in md and not {"model", "gain", "gamma"} & set(md["camera"]), md)
             js = json.load(open(os.path.join(top, [n for n in names if n.startswith("session_")][0])))
             check("extract (%s): session_*.json tells the image, nothing of the machine" % fmt, set(js) <= set(extract.SESSION_KEYS) and js["pixel_format"], js)
             text = "".join(open(os.path.join(top, n), errors="replace").read() for n in names if n.endswith((".json", ".txt", ".csv")) or n == "SHA256SUMS")
@@ -828,7 +831,7 @@ def test_downloads(tmp, data, cat):
         zipfile.ZipFile(io.BytesIO(body)).extractall(os.path.dirname(top))
         names = sorted(os.listdir(top))
         check("extract (fits): one cube, its times, labels, README, sums", code == 200
-              and names == ["README.txt", "SHA256SUMS", "frames.csv", "frames.fits", "labels.json"], names)
+              and names == ["README.txt", "SHA256SUMS", "frames.csv", "frames.fits", "metadata.json"], names)
         raw = open(os.path.join(top, "frames.fits"), "rb").read()
         cards = {}
         for i in range(0, len(raw), 80):
@@ -869,7 +872,7 @@ def test_downloads(tmp, data, cat):
             names = sorted(os.listdir(top))
             ffn = [n for n in names if n.startswith("FF_")]
             check("extract (rms): FF files, an FTPdetectinfo, the times, labels, README, sums", code == 200 and len(ffn) == 1
-                  and sum(n.startswith("FTPdetectinfo_") for n in names) == 1 and {"README.txt", "SHA256SUMS", "frames.csv", "labels.json"} <= set(names), names)
+                  and sum(n.startswith("FTPdetectinfo_") for n in names) == 1 and {"README.txt", "SHA256SUMS", "frames.csv", "metadata.json"} <= set(names), names)
             rs = formats.open_session(top)
             check("extract (rms): read back by the reader of RMS: its frames, the meteor of the published labels",
                   formats.probe(top) == "rms-ff" and rs.frames == 19 and (rs.width, rs.height) == (w, h)
@@ -966,6 +969,13 @@ def test_downloads(tmp, data, cat):
             code, st, got = job(a=2, b=12, gain=1, stretch="sqrt", speed=0.5, ov="gt,fmdt,time")
             check("video: with the labels, the detections and the time drawn over the frames (another file)", code == 200 and got and got[2][4:8] == b"ftyp"
                   and got[2] != plain, (code, st))
+            code, hdr, body = get(base, "/api/replay/video.json?d=gem26-a&s=12&a=2&b=12&speed=0.5&scale=2&ov=gt")
+            vj = json.loads(body) if code == 200 else {}
+            check("video: what is known of its frames, a file of the same name", code == 200 and "gem26-a_12_3-13.json" in hdr.get("Content-Disposition", "")
+                  and vj["file"] == "gem26-a_12_3-13.mp4" and vj["video"]["scale"] == 2 and vj["video"]["drawn"] == ["gt"] and len(vj["utc"]) == 11
+                  and tmp not in body.decode() and "author" not in body.decode() and "position" not in vj, (code, body[:300]))
+            check("... nothing for a session that is not public, a place is never told", get(base, "/api/replay/video.json?d=cam-b&s=12&a=0&b=3")[0] == 404
+                  and "position" not in json.loads(get(base, "/api/replay/video.json?d=gem26-a&s=12&a=2&b=12&place=1")[2]))
             check("video refused: an overlay unknown (400)", job(a=0, b=3, ov="gt,secret")[0] == 400)
             S = web.Handler.settings.values
             S["videos.per_visitor"] = 1

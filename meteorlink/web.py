@@ -32,10 +32,10 @@ from meteorlink.campaign.launch import defaults, set_night_end, start_night, sto
 from meteorlink.campaign.logs import log_view
 from meteorlink.campaign.options import check_options_api
 from meteorlink.recording.review import (
-    clip_allowed, gt_delete, gt_export, gt_list, gt_proposal, gt_redo, gt_save, gt_undo, replay_frame, replay_info,
-    replay_extract, replay_ready, replay_sources, replay_video, web_clip,
+    clip_allowed, get_night, gt_delete, gt_export, gt_list, gt_proposal, gt_redo, gt_save, gt_undo, replay_frame, replay_info,
+    replay_extract, replay_metadata, replay_ready, replay_sources, replay_video, web_clip,
 )
-from meteorlink.recording import extract, video
+from meteorlink.recording import extract, metadata, video
 from meteorlink.campaign.status import SYSMON, build_status, past_paths
 from meteorlink.campaign.units import UNITS
 
@@ -477,6 +477,25 @@ class Handler(BaseHTTPRequestHandler):
                 with contextlib.suppress(OSError):
                     os.remove(path)
 
+    def get_replay_video_json(self, q):
+        """/api/replay/video.json?(the query of a video)[&place=1]: what is known of the frames of that video (metadata.py), as
+        a file with its name; place=1: with the position of the camera, when the night has it."""
+        try:
+            name, body = GATE.run(replay_metadata, q, slot=False)
+        except (ValueError, OSError, RuntimeError) as e:   # VideoError is a ValueError
+            return self.send_json(400 if isinstance(e, video.VideoError) else 503 if isinstance(e, RuntimeError) else 404, {"error": str(e)})
+        return self.send_bytes(body, "application/json; charset=utf-8", {"Content-Disposition": 'attachment; filename="%s"' % name})
+
+    def get_replay_place(self, q):
+        """/api/replay/place?folder=: {known}: whether the night holds the position of its camera (the position itself goes only in a
+        file that is asked with it)."""
+        try:
+            n = get_night(q.get("folder", [""])[0])
+            idx = n.look()
+            return self.send_json(200, {"known": bool(idx.segs) and metadata.position(n, idx.segs[0].utc0) is not None})
+        except (ValueError, OSError) as e:
+            return self.send_json(404, {"error": str(e)})
+
     def get_replay_extract(self, q):
         """/api/replay/extract.zip?folder=&a=&b=&fmt=bin|binz|fits: the frames a..b of a night, their times and labels
         (extract.py); &check=1: what it would be. One made at a time, at the low priority of the videos while a night runs."""
@@ -539,6 +558,7 @@ class Handler(BaseHTTPRequestHandler):
         "/api/frame.png": get_live_frame, "/api/clip": get_clip,
         "/api/replay/sources": get_replay_sources, "/api/replay/progress": get_replay_progress, "/api/paths": get_paths,
         "/api/replay/info": get_replay_info, "/api/replay/frame.png": get_replay_frame, "/api/replay/ready": get_replay_ready, "/api/replay/video.mp4": get_replay_video, "/api/replay/extract.zip": get_replay_extract,
+        "/api/replay/video.json": get_replay_video_json, "/api/replay/place": get_replay_place,
         "/api/gt": get_gt, "/api/gt/export": get_gt_export,
     }
 

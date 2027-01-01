@@ -7,7 +7,7 @@ import {store} from './base/theme.js';
 import {GT} from './replay/groundtruth.js';
 import {R, rFps, rRecorded, rWhere} from './replay/source.js';
 import {rPause} from './replay/overlays.js';
-import {videoRange} from './replay/video.js';
+import {download, videoRange} from './replay/video.js';
 
 const URL_ = '/api/replay/extract.zip';
 const FORMATS = [['bin', 'Raw (.bin)', 'A session folder: the frames one after the other, read by meteorlink.recording.formats.open_session'],
@@ -15,23 +15,36 @@ const FORMATS = [['bin', 'Raw (.bin)', 'A session folder: the frames one after t
 const size = b => b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : Math.max(0.1, b / 1e6).toFixed(1) + ' MB';
 let seq = 0;
 
+// The position of the camera in the metadata, for a passage that is given away: never unless it is ticked, here and now
+export const placeBox = id => `<label class="cb" title="The position of the camera (GPS of the night) is written in the metadata: useful to triangulate a meteor, and private. Nothing else of what you download says where the camera was">` +
+  `<input type="checkbox" id="${id}" disabled> with the position of the camera</label>`;
+export async function placeKnown(sel) {   // the box can be ticked when the night holds a position
+  const r = await fetch('/api/replay/place?' + new URLSearchParams(rWhere())).catch(() => null), j = r && r.ok ? await r.json().catch(() => ({})) : {};
+  const el = $(sel); if (!el) return;
+  el.disabled = !j.known;
+  if (!j.known) el.closest('label').title = 'This night holds no position of its camera (no GPS was logged)';
+}
+
 async function open() {
   if (!R.info || !rRecorded()) { notify('warn', 'Frames are taken from a recorded night: open one in Source.'); return; }
   rPause();
   const [a, b] = videoRange(), o = GT.sel || GT.trk, gen = R.info.gen, where = rWhere();   // (the numbers shown in the box are of that state, of that night)
   const fmt = FORMATS.some(f => f[0] === store('extract_fmt')) ? store('extract_fmt') : 'bin';
   const ok = ask({title: 'Frames of this passage', yes: 'Download the frames', html: `
-    <p class="note">A ZIP of the frames themselves, to measure and to keep, with the UTC time of each one and the labels.
+    <p class="note">A ZIP of the frames themselves, to measure and to keep, with the UTC time of each one, and metadata.json: the camera, the objects labelled and detected.
       ${o ? 'The object selected, with a second before and after.' : 'Two seconds around the frame shown; select an object to take it.'}</p>
     <div class="row" style="gap:12px; flex-wrap:wrap">
       <label>From <input type="number" id="xt_a" min="1" max="${R.info.total}" value="${a + 1}" style="width:9em"></label>
       <label>to <input type="number" id="xt_b" min="1" max="${R.info.total}" value="${b + 1}" style="width:9em"></label></div>
     <div class="row" style="gap:16px; flex-wrap:wrap; margin-top:8px">${FORMATS.map(([v, t, h]) =>
       `<label class="cb" title="${esc(h)}"><input type="radio" name="xt_fmt" value="${v}"${v === fmt ? ' checked' : ''}> ${t}</label>`).join('')}</div>
-    <p class="note mono" id="xt_note">…</p><p class="note" id="xt_kept"></p>`});
+    <p class="note mono" id="xt_note">…</p><p class="note" id="xt_kept"></p>
+    <div class="row">${placeBox('xt_place')}</div>`});
+  placeKnown('#xt_place');
   const params = () => {
     const p = new URLSearchParams({...where, a: (+$('#xt_a').value | 0) - 1, b: (+$('#xt_b').value | 0) - 1, fmt: (document.querySelector('input[name="xt_fmt"]:checked') || {}).value || 'bin'});
     if (gen) p.set('gen', gen);   // (refused when the frames changed their numbers since)
+    if ($('#xt_place').checked) p.set('place', '1');
     return p;
   };
   let t = 0;
@@ -57,10 +70,7 @@ async function open() {
   seq++; clearTimeout(t);   // an answer still on its way is for a box closed: it changes nothing
   $('#askYes').disabled = false;
   if (!yes) return;
-  const link = document.createElement('a');
-  link.href = `${URL_}?${params()}`;
-  link.download = '';
-  document.body.appendChild(link); link.click(); link.remove();
+  download(`${URL_}?${params()}`);
   notify('info', 'The ZIP is being made: the download starts when it is ready (seconds for a meteor, minutes for a long passage).', 6000);
 }
 

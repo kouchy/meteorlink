@@ -80,6 +80,7 @@ Open to every visitor, within the limits of the day ([Downloads](catalog-interna
 |---|---|---|
 | `GET /api/extract` | `d`, `s`, `a`, `b` (first and last frame), `fmt` = `bin`, `binz`, `fits` or `rms`; `check=1` | a ZIP. With `check=1`: `{first, last, frames, bytes, max_bytes, daily_left, over_daily}`. 413 too heavy, 429 too many, 400 a format without extract |
 | `GET /api/video.mp4`, `GET /api/replay/video.mp4` | `d`, `s`, `a`, `b`, the display settings (`gain`, `black`, `white`, `auto`, `stretch`, `scale`, `x y w h`, `speed`), `ov`, and `check=1` | what the video would be: `{first, last, frames, width, height, codec, max_frames, daily_left, over_daily, queue}`. Without `check=1`: 400 |
+| `GET /api/replay/video.json` | the query of a video | its [metadata](../metadata-format.md), as an attachment of the same name. Never the position of the camera |
 | `POST /api/video/job` | the same, as JSON | `{job, queue}`: the video waits its turn |
 | `GET /api/video/job` | `id` | `{job, queue}`: waiting, making, done or failed. For the one who asked |
 | `POST /api/video/job/cancel` | `{"id"}` | `{"ok": true}`. For the one who asked |

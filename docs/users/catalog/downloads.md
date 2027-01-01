@@ -22,14 +22,14 @@ The menu has four parts. Take the one that fits what you want to do:
 
     | Button | For | What is in the ZIP |
     |---|---|---|
-    | **Raw .bin** | Python, your own tools | the frames as the camera gave them, their times, the labels |
+    | **Raw .bin** | Python, your own tools | the frames as the camera gave them, their times, the labels and the detections |
     | **Compressed .binz** | the same, lighter | the same frames, compressed without loss |
     | **FITS cube** | astropy, ds9 | one cube, 16 bits a pixel, and the time of each frame |
     | **RMS** | the tools of the Global Meteor Network | FF files and an FTPdetectinfo of the published meteors |
 
 3. The menu says what the extract weighs. Click **Download the extract**.
 
-Every extract comes with a README that says how to read it, its licence and how to cite it, and the SHA-256 of each
+Every extract comes with [`metadata.json`](../../metadata-format.md) (the times, the camera, the objects labelled and detected), a README that says how to read it, its licence and how to cite it, and the SHA-256 of each
 file.
 
 !!! tip "Read an extract in Python"
@@ -52,9 +52,13 @@ The same frames as the viewer shows them, with the gain and the levels you set i
 to measure.
 
 1. Choose **Whole image** or **Around the object**, and a speed: ×1, ×½ or ×¼.
-2. Under **Drawn over the frames**, choose what is drawn: **Labels**, **FMDT**, **UTC time**.
+2. Under **Drawn over the frames**, choose what is drawn: **Labels**, **FMDT**, **UTC time**. Nothing is
+   drawn otherwise.
 3. Click **Make the video**. Videos are made one after the other: the menu says whether the server is free or how many
    wait before yours. When it is ready, its link appears in the menu; it is kept one hour.
+
+**Metadata (.json)**, beside it, gives what is known of the same frames, in a small file, at once: their times, the camera, the
+objects and where they are ([what it holds](../../metadata-format.md)).
 
 ## The whole session
 

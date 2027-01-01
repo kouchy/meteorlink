@@ -199,7 +199,12 @@ after, or of two seconds around the frame shown. You choose:
   before and the second after stop there, and frames chosen across one are refused, with the time missing;
 - the whole image, or the part around the object;
 - the speed: that of the night, or slowed (×½, ×¼);
-- what is drawn over it: the labels, the detections of FMDT, the UTC time.
+- what is drawn over it: nothing, unless you tick the labels, the detections of FMDT or the UTC time. What is drawn hides the
+  pixels under it.
+
+**Metadata (.json)** gives a file of the same name as the video: the UTC time of each frame, the camera, and the objects, labelled and
+detected, with where they are ([what it holds](../metadata-format.md)). In Campaign, tick **with the position of the camera** to put
+it in, for a triangulation: it is private, and is not there otherwise.
 
 !!! note "A video is to be shown, not measured"
     Its image is adjusted and compressed. To measure, take the frames themselves, as below.
@@ -216,8 +221,8 @@ frames you type, 2 GB at most.
 | **Compressed (.binz)** | the same, compressed without loss |
 | **FITS cube** | one cube for astropy or ds9, and the time of each frame |
 
-Each ZIP also holds the labels of these frames, a README and the SHA-256 of every file. Nothing in it says where the
-camera was.
+Each ZIP also holds [`metadata.json`](../metadata-format.md) (the camera, the objects labelled and detected), a README and the
+SHA-256 of every file. It says where the camera was only when you tick it, in Campaign.
 
 **A night kept in videos** ([Codec](campaign/start.md#codec-raw-files-or-videos)) gives its frames decoded, on the 8, 10 or 12 bits its
 videos hold. The window says so before you download, and the README says by how much to multiply the values to come back to

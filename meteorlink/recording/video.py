@@ -107,6 +107,11 @@ def plan(night, a, b, s):
     return a, b, vw, vh, (x, y, w, h)
 
 
+def fps_of(night):
+    """The frames per second a night was recorded at."""
+    return (night.segs[0].fps if getattr(night, "segs", None) else None) or 25.0
+
+
 def make(night, a, b, s, out, about=None, say=None, objs=None, show_time=False):
     """Write the MP4 of frames a..b (settings s, from settings()) to the file out. about: {title, comment, ...}
     written in its metadata. objs: the objects drawn over the frames (overlay.objects), show_time: the UTC time of
@@ -123,7 +128,7 @@ def make(night, a, b, s, out, about=None, say=None, objs=None, show_time=False):
     hi, lo = frame_to_hi_lo(data, meta["w"], meta["h"], meta["fmt"])
     _, st = to_display(hi, lo, s["gain"], s["black"], s["white"], s["auto"], s["stretch"])
     black, white = st["black"], st["white"]
-    fps = round(((night.segs[0].fps if getattr(night, "segs", None) else None) or 25.0) * s["speed"], 3)
+    fps = round(fps_of(night) * s["speed"], 3)
     if drawn:
         import numpy as np
         from meteorlink.recording import overlay

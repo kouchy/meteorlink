@@ -587,6 +587,52 @@ def test_extract(base):
         check("%s, fits: the values of a frame, its rows from the bottom" % what, [v for r in rows for v in r] == flat(s.pixels(a + 4)) and info["name"].endswith("_%d-%d.zip" % (a + 1, b + 1)), info)
         check("... its times, and how it was kept", open(os.path.join(top, "frames.csv")).read().count("\n") == 31 and (b"KEPTAS" in raw[:2880]) == bool(f))
 
+    # metadata.json: what is known of the passage
+    from meteorlink.recording import metadata
+    from meteorlink.recording import video as video_out
+    gt_dir = cam.p.ground_truth
+    os.makedirs(gt_dir, exist_ok=True)
+    gen = [n.idx.gen()]
+    one = lambda x, y, cls: review.gt_save({"folder": cam.folder, "gen": gen[0], "entry": {"class": cls, "gbeg": x, "gend": y, "xbeg": 5, "ybeg": 6, "xend": 20, "yend": 9, "note": "né"}})
+    done = [one(70, 75, "meteor"), one(85, 130, "plane"), one(5, 8, "star")]
+    check("(three labels)", all(d[0] == 200 for d in done), [d[:2] for d in done])
+    os.makedirs(cam.p.time, exist_ok=True)
+    cam.put(os.path.join(cam.p.time, "gps_20261218_131900.json"), "\n".join(['{"class":"SKY"}', '{"class":"TPV","mode":1}', "cut"] + [
+        json.dumps({"class": "TPV", "mode": 3, "lat": 48.5 + d, "lon": 2.25 - d, "altMSL": 100 + d}) for d in (0, 0.001, -0.001)]) + "\n")
+    _, top = take(72, 101, "bin")
+    md = json.load(open(os.path.join(top, "metadata.json"), encoding="utf-8"))
+    check("metadata.json: the frames, each with its time", md["format"] == metadata.FORMAT and md["frames"] == {"count": 30, "night_first": 72, "night_last": 101, "night_total": n.idx.total}
+          and len(md["utc"]) == 30 and md["utc"][3] == metadata.iso(n.frame_utc(*n.locate(75)[1:])), md["frames"])
+    check("... the labels that are in it even in part, counted from its first frame", [(x["class"], x["first"], x["last"], x["start"], x["note"]) for x in md["labels"]] == [
+        ("meteor", -2, 3, {"x": 5, "y": 6}, "né"), ("plane", 13, 58, {"x": 5, "y": 6}, "né")], md["labels"])
+    check("... how its frames were kept", md["segments"][0]["video"]["bits"] == encode.QUALITIES[made[0]].bits and md["segments"][0]["video"]["multiply_by"] == 16
+          and md["segments"][0]["video"]["quality"] == "lossless" and md["camera"]["width"] == W, md["segments"])
+    odd = [{"num": 7, "class": float("nan"), "note": "a\ud800b", "gbeg": 80, "gend": 80, "xbeg": 10 ** 400, "links": 5, "unlinks": {}, "end_absent": True}]
+    pieces = extract.plan(n, 72, 101)[2]
+    md = json.loads(metadata.dump(metadata.build(n, 72, 101, pieces, odd, [{"tid": 3, "gbeg": 75, "gend": 76, "approx": True}], {}, "f")))
+    check("... a label of any form does not prevent it; one without its last frame says so", md["labels"][0]["class"] is None and md["labels"][0]["note"] == "a?b"
+          and (md["labels"][0]["first"], md["labels"][0]["last"], md["labels"][0]["start"]) == (8, None, None), md["labels"])
+    check("... a track without a launch, and a guessed one", md["detections"][0]["id"] == "3" and md["detections"][0]["approximate"] is True, md["detections"])
+    md = json.load(open(os.path.join(top, "metadata.json"), encoding="utf-8"))
+    check("... no place unless it is asked", "position" not in md and "48." not in json.dumps(md))
+    out = io.BytesIO()
+    ask(72, 80, "bin", out, place=["1"])
+    md = json.load(open(os.path.join(unzipped(out.getvalue(), tempfile.mkdtemp(dir=base)), "metadata.json")))
+    check("... asked: the middle of what the GPS of the night said", md["position"] == {"lat": 48.5, "lon": 2.25, "alt_m": 100.0, "source": "the GPS of the night", "fixes": 3}, md.get("position"))
+    if video_out.available():
+        name, body = review.replay_metadata({"folder": [cam.folder], "a": ["62"], "b": ["82"], "scale": ["1"], "speed": ["0.5"], "gain": ["2"], "x": ["4"], "y": ["2"], "w": ["32"], "h": ["20"]})
+        md = json.loads(body)
+        check("the metadata of a video: its name, the part of the image, its speed, what is drawn", name.endswith("_63-83.json") and md["file"] == name[:-5] + ".mp4"
+              and md["video"]["crop"] == {"x": 4, "y": 2, "width": 32, "height": 20} and md["video"]["speed"] == 0.5 and md["video"]["drawn"] == [] and md["video"]["display"]["gain"] == 4
+              and [(x["first"], x["last"], bool(x["video"])) for x in md["segments"]] == [(0, 20, True)], md)
+        try:
+            review.replay_metadata({"folder": [cam.folder], "a": ["5"], "b": ["2"]})
+            check("... refused when the video is", False)
+        except video_out.VideoError:
+            check("... refused when the video is", True)
+    os.remove(os.path.join(cam.p.time, "gps_20261218_131900.json"))
+    check("a night without a GPS has no place to tell", metadata.position(n, n.idx.segs[0].utc0) is None)
+
     def refused_x(what, call, word):
         try:
             call()
@@ -901,7 +947,7 @@ def test_event(base):
           state(n2) == before and [d for d, _ in got] == [high8(40 + k) for k in (29, 10, 17)]
           and all(m.get("event") == name and m["fmt"] == "Mono8" and m.get("encoded") == "H.264" for _, m in got), [m for _, m in got])
     out = io.BytesIO()
-    extract.extract(n2, 50, 59, "bin", [], {"dataset": "d", "session": "s", "title": "t"}, out)
+    extract.extract(n2, 50, 59, "bin", lambda *_: b"{}", {"dataset": "d", "session": "s", "title": "t"}, out)
     top = unzipped(out.getvalue(), tempfile.mkdtemp(dir=base))
     ses = segments.Reader.open(top)
     check("... an extract gives the frames of an event that was encoded", ses.frames == 10 and all(ses.frame(k) == high8(50 + k) for k in range(10)))

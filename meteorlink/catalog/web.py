@@ -17,6 +17,7 @@
 
 import contextlib
 import copy
+import io
 import json
 import os
 import re
@@ -50,6 +51,7 @@ from meteorlink.recording import fmdtparams
 from meteorlink.recording import formats
 from meteorlink.recording import groundtruth
 from meteorlink.recording import host
+from meteorlink.recording import metadata
 from meteorlink.recording import proposal as compare
 from meteorlink.recording import replay
 from meteorlink.recording import review
@@ -938,7 +940,7 @@ class Handler(BaseHTTPRequestHandler):
                     if not download.EXTRACTS.acquire(timeout=10):
                         return self.send_busy(503, "other extracts are being made: try again in a minute")
                     try:   # made, then the place is free for another while this one is sent
-                        name, _, _ = download.extract(night, a0, b0, fmt, got[1], about, f, tmpdir=tmp, max_bytes=most)
+                        name, _, _ = download.extract(night, a0, b0, fmt, got[1], about, f, tmpdir=tmp, max_bytes=most, tracks=got[0].get("detected"))
                     except download.DownloadError as e:
                         return self.send_json(400, {"error": str(e)})
                     except (ValueError, OSError):
@@ -990,6 +992,8 @@ class Handler(BaseHTTPRequestHandler):
             most = self.settings.get("videos.max_frames")
             if int(b) - int(a) + 1 > most:
                 raise video.VideoError("%d frames: at most %d in one video on this site" % (int(b) - int(a) + 1, most))
+            if night.absent(int(a), int(b)):
+                raise video.VideoError("some of these frames were not kept: only the frames around the meteors of this night were")
             if not DECODERS.acquire(timeout=20):   # the plan reads a frame (its size): one of the frames decoded at once
                 return self.send_busy(503, "busy, try again")
             try:
@@ -1031,6 +1035,43 @@ class Handler(BaseHTTPRequestHandler):
                                         "max_frames": self.settings.get("videos.max_frames"), "daily_left": left,
                                         "over_daily": left is not None and left <= 0, "queue": self.video_state()})
         return self.send_json(400, {"error": "a video is asked with POST /api/video/job, made in turn, then downloaded"})
+
+    def get_video_json(self, q):
+        """/api/replay/video.json?(the query of a video): what is known of the frames of that video (recording/metadata.py), as
+        visitors may see it, in a file with its name. No place: the page of the dataset says what its owner tells."""
+        got = self.video_plan(q)
+        if got is None:
+            return
+        d, s, night, st, a0, b0, vw, vh, ov = got
+        seen = self.read_session(self.cat(), d, s)
+        if seen is None:
+            return
+        if not DECODERS.acquire(timeout=20):
+            return self.send_busy(503, "busy, try again")
+        try:
+            a0, b0, vw, vh, crop = video.plan(night, a0, b0, st)
+        except video.VideoError as e:
+            return self.send_json(400, {"error": str(e)})
+        except (ValueError, OSError):
+            return self.send_busy(503, "these frames cannot be read now")
+        finally:
+            DECODERS.release()
+        if not SESSIONS.acquire(timeout=20):   # (the times of the whole night may have to be read: not while holding up the frames)
+            return self.send_busy(503, "busy, try again")
+        try:
+            name = "%s_%s_%d-%d" % (d["id"], s["id"], a0 + 1, b0 + 1)
+            source = {"dataset": d["id"], "session": s["id"], "title": "%s, %s" % (d["title"], s.get("title") or s["id"]), "url": self.base_url() + "/d/%s/%s" % (d["id"], s["id"]),
+                      "license": d.get("license") or "not stated", "citation": d.get("cite") or d["title"]}
+            pieces = metadata.extract.plan(night, a0, b0)[2]
+            body = metadata.dump(metadata.build(night, a0, b0, pieces, seen[1], seen[0].get("detected"), source, name + ".mp4", less=download.NOT_TOLD,
+                                                video=metadata.shown(st, crop, (vw, vh), video.fps_of(night), ov)))
+        except (video.VideoError, download.DownloadError) as e:
+            return self.send_json(400, {"error": str(e)})
+        except (ValueError, OSError, KeyError, TypeError):
+            return self.send_busy(503, "these frames cannot be read now")
+        finally:
+            SESSIONS.release()
+        self.send_stream(io.BytesIO(body), len(body), "application/json; charset=utf-8", name + ".json")
 
     def post_video_job(self):
         """{d, s, a, b, display settings, ov}: a video asked; it waits its turn in the queue of the videos."""
@@ -1852,7 +1893,7 @@ class Handler(BaseHTTPRequestHandler):
            "/api/admin/runs": get_admin_runs, "/api/admin/fmdt": get_admin_fmdt, "/api/admin/folders": get_admin_folders, "/api/video.mp4": get_video,
            "/api/video/job": get_video_job, "/api/video/queue": get_video_queue, "/api/video/file": get_video_file,
            "/api/admin/proposal": get_admin_proposal, "/api/admin/proposal/file": get_admin_proposal_file,
-           "/api/replay/video.mp4": get_video, "/api/quota": get_quota, "/api/run/live": get_run_live}   # the address the shared page asks (app/replay/video.js), as MeteorLink Campaign
+           "/api/replay/video.mp4": get_video, "/api/replay/video.json": get_video_json, "/api/quota": get_quota, "/api/run/live": get_run_live}   # the address the shared page asks (app/replay/video.js), as MeteorLink Campaign
 
     def foreign_host(self):
         """--dev-roles (anyone may say admin): a request whose Host is not this machine is refused (answered), so that

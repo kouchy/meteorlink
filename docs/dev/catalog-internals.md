@@ -168,8 +168,8 @@ A night weighs from hundreds of gigabytes to a few terabytes: nothing makes it i
   or the range typed), at most 2 GB of frames (`downloads.extract_max_gb` of the settings). It is a ZIP holding a
   session folder that `formats.open_session` reads like the original: the segments, raw (`.bin`) or compressed without
   loss (`.binz`), their times (`.csv`), a `session_*.json` with the image size and format only (frames recorded with
-  two settings of the camera, across a restart of the acquisition, are extracted apart), the labels of these frames
-  (`labels.json`, frames counted from the first frame of the extract, negative when a label starts before it), a
+  two settings of the camera, across a restart of the acquisition, are extracted apart), what is known of the
+  passage ([`metadata.json`](../metadata-format.md): the times, the camera, the labels and the detections), a
   `README.txt` (licence, citation, how to read) and `SHA256SUMS`. Its weight is asked first (`&check=1`), and the
   server refuses (413) what is too heavy. Two extracts are made at a time and four made or being sent, one per address
   at a time and twenty per address in ten minutes (`downloads.extracts_per_10min`). An extract waits in `cache/tmp/`
@@ -177,14 +177,14 @@ A night weighs from hundreds of gigabytes to a few terabytes: nothing makes it i
 - **an extract as a FITS cube**, for the tools of astronomy (astropy, ds9): `frames.fits` (width × height × frames,
   16-bit integers, the values MeteorLink reads, rows counted upwards as FITS does; `DATE-OBS`, `EXPTIME`, the pixel
   format and the frame rate in its header), `frames.csv` (the UTC time of every frame: they are not evenly spaced
-  when the camera lost some), the labels, a README and the sums. Same limits; 16 bits a pixel weigh more than the
+  when the camera lost some), `metadata.json`, a README and the sums. Same limits; 16 bits a pixel weigh more than the
   12 of the camera;
 - **an extract for RMS** (the Global Meteor Network): FF files of 256 frames (the last one fewer), each the four 8-bit
   images RMS makes (the largest value of each pixel, the frame where it came, the mean and the standard deviation of
   the others), of the 8-bit frames [FMDT](https://github.com/alsoc/fmdt) got during the night (the black level and the
   shift of the acquisition: `runner.frame8`, the same as the runner of requests); an FTPdetectinfo of the meteors of
   the published ground truth (one per FF file they cross, their points along the line from the first to the last,
-  uncalibrated); the times, the labels, a README and the sums. The tools of RMS open it as it is, and so does the
+  uncalibrated); the times, `metadata.json`, a README and the sums. The tools of RMS open it as it is, and so does the
   reader `rms-ff` (`dev/test_catalog.py` reads it back). The station code of the names comes from the id of the
   dataset (not an RMS station). Needs numpy on the server (`meteorlink/recording/formats/rms_write.py`, shared);
 - **a video** (MP4, H.264 when ffmpeg has it, else MPEG-4), when the server has `ffmpeg` (a program apart, on the

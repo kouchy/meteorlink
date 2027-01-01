@@ -8,6 +8,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **A metadata file for what you take from the Viewer** ([its form](docs/metadata-format.md)): the UTC time of each frame, the camera,
+  how the frames were kept, the objects labelled and detected and where they are. A button of its own for a video; `metadata.json`
+  in the ZIP of the frames, in the place of `labels.json`. The position of the camera is in it only when you tick it, in Campaign.
 - **Viewer of Campaign: Frames… gives the frames of a passage in a ZIP**, to measure: the object selected, or the frames you
   type, raw, compressed or as a FITS cube, with their times and labels. Until now only the Catalog did it.
 - **The frames of a night kept in videos can be taken too**, in Campaign and in the Catalog: decoded, on 8, 10 or 12 bits, with a
@@ -271,6 +274,7 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- **Nothing is drawn over a video unless you tick it**: the labels and the time were drawn by default.
 - **Viewer: the playback of a night kept as a video starts smoothly.** What follows the frame shown is decoded as soon as
   you stop on it, a thin bar at the foot of **Play** says how far it is, and the playback waits for it, 4 seconds at
   most, instead of skipping the first frames. The frames are also decoded faster: more at once, and from the key frame itself.

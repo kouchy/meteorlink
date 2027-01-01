@@ -68,6 +68,7 @@ nav = [
       "users/formats.md",
       { "Raw segments (.bin, .binz)" = "segment-format.md" },
       { "Encoded videos (.mkv)" = "video-format.md" },
+      { "Metadata of a passage (.json)" = "metadata-format.md" },
       { "FMDT per-frame logs (.logz)" = "fmdt-log-format.md" },
     ] },
     "users/python.md",

@@ -29,6 +29,7 @@ import time
 from meteorlink.catalog import runner   # the 8-bit frames as FMDT got them (black level, shift): the RMS extract
 from meteorlink.recording import extract as frames_out   # the extracts themselves: Campaign makes the same
 from meteorlink.recording import layout
+from meteorlink.recording import metadata
 from meteorlink.recording.formats import rms
 from meteorlink.recording.formats import rms_write
 from meteorlink.recording.formats import video
@@ -192,18 +193,27 @@ def prepare(night, a, b, fmt, max_read=None, max_bytes=None):
     return a, b, pieces, rms_bytes(f.w, f.h, b - a + 1), desc, f
 
 
-def extract(night, a, b, fmt, labels, about, out, tmpdir=None, max_bytes=None):
+NOT_TOLD = ("model", "gain", "gamma")   # of the camera: the page of a dataset says what its owner wants known
+
+
+def source_of(about):
+    """What names a passage of a session in its metadata.json."""
+    return {k: about.get(k) for k in ("dataset", "session", "title", "url", "license", "citation")}
+
+
+def extract(night, a, b, fmt, labels, about, out, tmpdir=None, max_bytes=None, tracks=()):
     """extract.extract() of the frames a..b of a session, or the files of RMS. max_bytes: EXTRACT_MAX_BYTES when not given
-    (web.py gives the one of the settings)."""
+    (web.py gives the one of the settings). labels, tracks: markers of the timeline, as visitors may see them."""
     most = EXTRACT_MAX_BYTES if max_bytes is None else max_bytes
-    about = dict(about, origin="MeteorLink Catalog", whose="published ground truth")
+    about = dict(about, origin="MeteorLink Catalog")
+    meta = lambda a, b, pieces, name: metadata.dump(metadata.build(night, a, b, pieces, labels, tracks, source_of(about), name, less=NOT_TOLD))
     if fmt != "rms":
-        return frames_out.extract(night, a, b, fmt, labels, about, out, tmpdir=tmpdir, max_bytes=most)
+        return frames_out.extract(night, a, b, fmt, meta, about, out, tmpdir=tmpdir, max_bytes=most)
     a, b, pieces, size, _, _ = prepare(night, a, b, fmt)
     frames_out.too_heavy(a, b, size, most)
     top = "%s_%s_%d-%d" % (about["dataset"], about["session"], a, b)
-    frames_out.write(out, top, labels, a, b, lambda z: _write_rms(z, night, a, b, pieces[0][0], labels, about, top),
-                     frames_out.readme(about, a, b, RMS_README), about["whose"])
+    frames_out.write(out, top, meta(a, b, pieces, top + ".zip"), lambda z: _write_rms(z, night, a, b, pieces[0][0], labels, about, top),
+                     frames_out.readme(about, a, b, RMS_README))
     return top + ".zip", b - a + 1, size
 
 
@@ -241,8 +251,8 @@ fewer) in four 8-bit images: the largest value of each pixel, the frame where it
 deviation of the others (as RMS defines them; ties give the first frame). The 8-bit frames are those FMDT got during the night (the black level and the shift of the
 acquisition). FTPdetectinfo holds the meteors of the published ground truth (their first and last points; the points
 between are on the line), uncalibrated; the station code of the names comes from the id of the dataset, it is not an
-RMS station. frames.csv gives the UTC time of every frame; labels.json the labels that overlap these frames (every
-class). SHA256SUMS lets you check every file (sha256sum -c SHA256SUMS).
+RMS station. frames.csv gives the UTC time of every frame; metadata.json the camera and the objects of these frames (labelled,
+of every class, and detected). SHA256SUMS lets you check every file (sha256sum -c SHA256SUMS).
 
 To read it with the MeteorLink Python package:
 

@@ -25,7 +25,7 @@ import { rList } from '/app/replay/list.js';
 import { rDrawImage, rDrawTimeline } from '/app/replay/draw.js';
 import { init as overlays, ovRows, rFitCanvas, rPause, rSeek } from '/app/replay/overlays.js';
 import { init as navigate } from '/app/replay/navigate.js';
-import { VIDEO_OVERLAYS, VIDEO_SPEEDS, videoCheck, videoNote, videoObject, videoParams, videoRange } from '/app/replay/video.js';
+import {META_URL, VIDEO_OVERLAYS, VIDEO_SPEEDS, videoCheck, videoNote, videoObject, videoParams, videoRange} from '/app/replay/video.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -408,7 +408,7 @@ function thumbTimeline(x, X, h) {   // up.timelineOver: the stretch of the thumb
 // ---- downloads: an extract of frames (download.py on the server), the files of the session, its small files ----
 const size = b => b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1e3)) + ' kB';
 const DL = {fmt: 'bin', t: 0, seq: 0, crop: 'whole', speed: '1', vseq: 0, vt: 0, job: null, poll: 0,
-  ov: (localStorage.getItem('catalog_video_ov') ?? 'gt,time').split(',').filter(x => VIDEO_OVERLAYS.some(o => o[0] === x))};
+  ov: []};   // ov: what is drawn over a video, nothing unless it is asked
 
 function dlRange() {   // the object selected, with a second before and after; else two seconds around the frame shown
   return [...videoRange(), GT.sel || GT.trk];
@@ -442,7 +442,7 @@ function dlFill() {
         `<button type="button" data-vov="${v}" title="${esc(h)}">${esc(t)}</button>`).join('')}</span></div>
       <p class="note" id="dlv_note">…</p>
       <p class="note" id="dlv_queue"></p>
-      <div class="dlrow"><button class="btn" type="button" id="dlv_go">${icon('film')}Make the video</button><span id="dlv_job"></span></div></div>` : ''}
+      <div class="dlrow"><button class="btn" type="button" id="dlv_go">${icon('film')}Make the video</button><a class="btn" id="dlv_meta" download title="A file beside the video: the UTC time of each frame, the camera, the objects labelled and detected and where they are">${icon('file-text')}Metadata (.json)</a><span id="dlv_job"></span></div></div>` : ''}
     <div class="setgrp"><span class="t">The whole session</span>
       <p class="note">Too heavy for one file: its segments one by one, for a download tool that resumes where it stopped. The ${toolName} command${toolFor}
         is all you need: it reads the manifest (the list of the addresses of the files) itself. Another system: the page of the dataset gives each command.</p>
@@ -458,10 +458,10 @@ function dlFill() {
   for (const id of ['#dl_a', '#dl_b']) $(id).oninput = () => { clearTimeout(DL.t); DL.t = setTimeout(() => { dlCheck(); vidCheck(); }, 250); };
   for (const b of document.querySelectorAll('[data-vcrop]')) b.onclick = () => { DL.crop = b.dataset.vcrop; vidCheck(); };
   for (const b of document.querySelectorAll('[data-vspeed]')) b.onclick = () => { DL.speed = b.dataset.vspeed; vidCheck(); };
-  for (const b of document.querySelectorAll('[data-vov]')) b.onclick = () => {   // what is drawn: kept for the next videos
+  for (const b of document.querySelectorAll('[data-vov]')) b.onclick = () => {   // what is drawn
     const v = b.dataset.vov;
     DL.ov = DL.ov.includes(v) ? DL.ov.filter(x => x !== v) : [...DL.ov, v];
-    localStorage.setItem('catalog_video_ov', DL.ov.join(',')); vidCheck();
+    vidCheck();
   };
   if ($('#dlv_go')) $('#dlv_go').onclick = vidAsk;
   vidJobShow();   // the menu made again: the video being made, or made (its link), still there
@@ -480,12 +480,14 @@ async function vidCheck() {
   for (const x of document.querySelectorAll('[data-vov]')) x.setAttribute('aria-pressed', String(DL.ov.includes(x.dataset.vov)));
   const p = videoParams(a, b, DL.crop, DL.speed, DL.ov);
   go.disabled = true;
+  const mj = $('#dlv_meta'); mj.removeAttribute('href'); mj.classList.add('disabled');
   if (b < a || a < 0) { note.textContent = 'The end comes before the start.'; note.classList.add('err'); return; }
   const j = await videoCheck(p, CTX.headers());
   if (my !== DL.vseq) return;
   note.classList.toggle('err', !!j.error);
   if (j.error) { note.textContent = j.error; return; }
   note.textContent = videoNote(j, DL.speed);
+  mj.href = `${META_URL}?${p}`; mj.classList.remove('disabled');
   if (j.over_daily) { note.textContent += ' · nothing left of the downloads of today (starts again at 00:00 UTC)'; note.classList.add('err'); return; }
   const Q = j.queue || {};
   if (!Q.overlays) for (const x of document.querySelectorAll('[data-vov]')) { x.disabled = true; x.title = 'Needs numpy on the server'; }

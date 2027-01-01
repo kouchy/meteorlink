@@ -13,7 +13,7 @@ says the night is read only (`host.read_only`).
 | [`meteorlink.recording.events`](#meteorlink.recording.events) | An event: the frames kept around a meteor, copied out of the segments of a night as they are, with their rows and a sheet; written, read and checked. |
 | [`meteorlink.recording.fmdtlog`](#meteorlink.recording.fmdtlog) | The log FMDT writes for each frame, and the options of a run that change what it means. |
 | [`meteorlink.recording.fmdtparams`](#meteorlink.recording.fmdtparams) | The four detection settings of FMDT that an operator may change, their bounds and their check, one copy for Campaign (presets, start of a night, demo) and the Catalog (requests of computation: numbers checked against known bounds, never free text on a command line); also the other options a request of the Catalog may give (FMDT_MORE, FMDT_EXTRA). |
-| [`meteorlink.recording.extract`](#meteorlink.recording.extract) | Frames of a night in one file to take away: a ZIP of a range of frames, their times and their labels. |
+| [`meteorlink.recording.extract`](#meteorlink.recording.extract) | Frames of a night in one file to take away: a ZIP of a range of frames, their times and their metadata. |
 | [`meteorlink.recording.frames`](#meteorlink.recording.frames) | Frames: unpacking of the pixel formats, display image, PNG, latest frame of a folder, pixels at 0. |
 | [`meteorlink.recording.groundtruth`](#meteorlink.recording.groundtruth) | Ground truth of the meteor dashboard: objects labelled by a person on the replay timeline. |
 | [`meteorlink.recording.host`](#meteorlink.recording.host) | What recording/ asks of the application that embeds it. |
@@ -21,6 +21,7 @@ says the night is read only (`host.read_only`).
 | [`meteorlink.recording.launches`](#meteorlink.recording.launches) | The launches of the folder of a camera: what the night runner writes of each one, and what can be told from it. |
 | [`meteorlink.recording.layout`](#meteorlink.recording.layout) | The folder of a night: layout 3 (`night.json`, a folder per camera), the paths inside the folder of a camera, the name of a night, and the migration of the nights of layout 1 and 2 (`tools/night.py migrate`). |
 | [`meteorlink.recording.logz`](#meteorlink.recording.logz) | Per-frame logs of FMDT in one compressed file (frame_logs.logz): reference reader / writer and command line tool. |
+| [`meteorlink.recording.metadata`](#meteorlink.recording.metadata) | What goes with a passage of a night that is taken away, its frames (extract.py) or a video of it (video.py): metadata.json. |
 | [`meteorlink.recording.native`](#meteorlink.recording.native) | The optional C module of the decoding (fastpix.c), built on the machine by the installer (step decoder). |
 | [`meteorlink.recording.overlay`](#meteorlink.recording.overlay) | What a video may show over the frames (video.py), as the viewer draws it: the labels of the ground truth, the tracks FMDT found, the UTC time of each frame. Needs numpy (without it, no overlay is offered). |
 | [`meteorlink.recording.proposal`](#meteorlink.recording.proposal) | A file of labels proposed by somebody else, compared with the ground truth of a night: what it adds, what it changes. Nothing is written here: an operator accepts the differences through the usual save of the ground truth (signed, in the history, undoable). |
@@ -977,6 +978,11 @@ the labels of two files in the same spirit (its docstring says the rules).
       heading_level: 3
 
 ::: meteorlink.recording.logz
+    options:
+      show_root_heading: true
+      heading_level: 3
+
+::: meteorlink.recording.metadata
     options:
       show_root_heading: true
       heading_level: 3

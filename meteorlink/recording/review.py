@@ -13,6 +13,7 @@ from meteorlink.recording import extract
 from meteorlink.recording import groundtruth
 from meteorlink.recording import host
 from meteorlink.recording import layout
+from meteorlink.recording import metadata
 from meteorlink.recording import overlay
 from meteorlink.recording import proposal
 from meteorlink.recording import replay
@@ -570,8 +571,48 @@ def replay_video(q, out=None):
     info = video.make(n, a0, b0, s, out, about, objs=objs, show_time="time" in ov)
     if n.idx.epoch != idx.epoch:   # the frames changed their numbers while it was made: it may hold other frames
         raise video.VideoError(GT_MOVED.replace("nothing was saved", "no video was made"))
-    info["name"] = "night_%s_%d-%d.mp4" % (re.sub(r"[^\w.-]", "_", name, flags=re.ASCII), a0 + 1, b0 + 1)   # ASCII: a header
+    info["name"] = video_name(folder, a0, b0)
     return info
+
+
+def _passage(folder):
+    """What metadata.build() needs of a night: its labels, its detections, what names it."""
+    labels = GtContext({"folder": folder}).markers()
+    tracks = replay_info({"folder": [folder], "all": ["1"]})["detected"]
+    return labels, tracks, {"night": layout.label(folder)}
+
+
+def _place(q, n, a):
+    """Where the camera was, when the request asks for it (place=1): {"lat"...}, or {} when the night does not know."""
+    if (q.get("place") or ["0"])[0] != "1":
+        return None
+    return metadata.position(n, n.frame_utc(*n.locate(a)[1:])) or {}
+
+
+def replay_metadata(q):
+    """(name, bytes) of the metadata.json of a video of a passage: the request is the one of the video, and is refused when it is."""
+    info = replay_video(q)
+    folder = q.get("folder", [""])[0]
+    n, s = get_night(folder), video.settings(q)
+    a, b, w, h, crop = video.plan(n, info["first"], info["last"], s)
+    pieces = extract.plan(n, a, b)[2]
+    idx = n.look()
+    if not all(idx.holds(x) for x in _gens(q)):   # (they may have changed since replay_video looked)
+        raise video.VideoError(GT_MOVED.replace("nothing was saved", "nothing was made"))
+    name = video_name(folder, a, b)
+    (labels, tracks, source), place = _passage(folder), _place(q, n, a)
+    try:
+        body = metadata.dump(metadata.build(n, a, b, pieces, labels, tracks, source, name, place,
+                                            metadata.shown(s, crop, (w, h), video.fps_of(n), overlay.parse((q.get("ov") or [""])[0]))))
+    except extract.DownloadError as e:
+        raise video.VideoError(str(e))
+    if n.idx.epoch != idx.epoch:
+        raise video.VideoError(GT_MOVED.replace("nothing was saved", "nothing was made"))
+    return name[:-4] + ".json", body
+
+
+def video_name(folder, a, b):
+    return "night_%s_%d-%d.mp4" % (re.sub(r"[^\w.-]", "_", layout.label(folder), flags=re.ASCII), a + 1, b + 1)   # ASCII: a header
 
 
 EXTRACT_MAX_BYTES = 2 * 10 ** 9   # frames of one extract (of a 1920 x 1200 camera at 25 frames/s: 23 s on 12 bits packed, 35 s on 8)
@@ -601,7 +642,9 @@ def replay_extract(q, out=None, tmpdir=None):
     label = layout.label(folder)
     name = "night_%s_%d-%d" % (re.sub(r"[^\w.-]", "_", label, flags=re.ASCII), a + 1, b + 1)   # (the numbers the page shows)
     about = {"dataset": label, "name": name, "title": "Night %s: frames %d to %d of the Viewer" % (label, a + 1, b + 1), "origin": "MeteorLink Campaign"}
-    got = extract.extract(n, a, b, fmt, GtContext({"folder": folder}).markers(), about, out, tmpdir=tmpdir, max_bytes=EXTRACT_MAX_BYTES)
+    (labels, tracks, source), place = _passage(folder), _place(q, n, a)
+    meta = lambda a, b, pieces, name: metadata.dump(metadata.build(n, a, b, pieces, labels, tracks, source, name, place))
+    got = extract.extract(n, a, b, fmt, meta, about, out, tmpdir=tmpdir, max_bytes=EXTRACT_MAX_BYTES)
     if n.idx.epoch != idx.epoch:   # the frames changed their numbers while it was made: it may hold other frames
         raise extract.DownloadError(moved)
     return {"name": got[0], "frames": got[1], "bytes": got[2]}
