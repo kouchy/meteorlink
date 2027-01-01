@@ -1802,7 +1802,7 @@ def log_view(w, now, which, n_lines, run_name=""):
         if e:
             res["lines"] = codec.log_lines([json.dumps({"t": iso(run["t0"] + 1), "encoder": "started", "launch": 1})] + [json.dumps(
                 {"t": iso(run["t0"] + 120 * (k + 2)), "segment": "seg_" + ut(run["t0"] + 120 * k, "%Y%m%d_%H%M%S") + ".000000", "encoded": True, "raw_bytes": 2.65e9, "bytes": e["share"] * 2.65e9,
-                 "frames": 2974, "seconds": 2974 / e["rate"], "max_diff": 5 if e["codec"]["quality"] == "high" else 0, **e["codec"]}) for k in range(e["files"])])[-n_lines:]
+                 "frames": 2974, "seconds": 2974 / e["rate"], "max_diff": 5 if e["codec"]["quality"].endswith("high") else 0, **e["codec"]}) for k in range(e["files"])])[-n_lines:]
     elif which == "console" and run:
         res["path"] = run["console_log"]
         res["lines"] = console_lines(w, n, run, now)[-n_lines:]
@@ -1992,6 +1992,7 @@ def defaults(w, now):
             "cameras": cams, "drivers": manifests(), "presets": presets_api(w),
             "preset_for": {c["key"]: preset_for(c.get("model")) for c in cams},
             "codec": {"why": None, "formats": ["Mono10", "Mono12", "Mono12p", "Mono16", "Mono8"], "speeds": ["ultrafast", "superfast", "veryfast", "fast"], "speed": codec.SPEED,
+                      "qualities": {k: dict(q, why=None) for k, q in codec.qualities().items()},
                       "margin": codec.MARGIN, "known": codec_known(w, now)},
             "last": {"camera": "basler:40000000", "settings": {}, "compress": "none", "restart_after_reboot": True, "time_log": True},
             "last_preset": SHIPPED_BASLER, "mem_mb": 8064, "fmdt_bin": FMDT_BIN, "fmdt_built": True, "systemd": True, "unit": NIGHT_UNIT,
@@ -2371,7 +2372,14 @@ def compress_estimate(w, now):
 CODEC_RUN = {}   # the measure of this mock: {"camera", "quality", "t"}
 CODEC_KNOWN = {}
 CODEC_DEMO = {"high": {"ultrafast": (32, 23), "superfast": (24, 16), "veryfast": (24, 11), "fast": (20, 11)},
-              "lossless": {"ultrafast": (50, 84), "superfast": (30, 61), "veryfast": (25, 59), "fast": (16, 58)}}
+              "lossless": {"ultrafast": (50, 84), "superfast": (30, 61), "veryfast": (25, 59), "fast": (16, 58)},
+              "h264_10_lossless": {"ultrafast": (30, 694), "superfast": (15, 592), "veryfast": (12, 585), "fast": (8, 580)},
+              "h264_10_high": {"ultrafast": (26, 126)},
+              "h265_8_lossless": {"ultrafast": (14, 80), "superfast": (11, 76), "veryfast": (7, 74), "fast": (5, 73)},
+              "h265_10_lossless": {"ultrafast": (6, 666), "superfast": (5, 650), "veryfast": (3, 640), "fast": (2, 630)},
+              "h265_12_lossless": {"ultrafast": (4, 1303), "superfast": (3, 1290), "veryfast": (2, 1280), "fast": (1.5, 1270)},
+              "h265_8_high": {"superfast": (8, 9)},
+              "ffv1_8": {"standard": (110, 106)}, "ffv1_10": {"standard": (45, 726)}, "ffv1_12": {"standard": (28, 1181)}}
 
 
 def codec_known(w, now):

@@ -159,7 +159,7 @@ export function camPicked() {
     notify('warn', 'This camera is in another tab already');
     $('#f_cam').value = (TABS.list[TABS.cur] || {}).camera || '';
   }
-  if ($('#f_cam').value !== (TABS.list[TABS.cur] || {}).camera) $('#f_codec').value = 'raw';   // (the 8 bits were chosen for the camera of before)
+  if ($('#f_cam').value !== (TABS.list[TABS.cur] || {}).camera) $('#f_codec').value = 'raw';   // (the codec was chosen for the camera of before)
   camChanged(); markUsed(); saveCur(); renderTabs();
 }
 // Once the cameras are known (the page starts): the tabs of last time, their cameras still seen; else the camera of

@@ -1,5 +1,5 @@
 """Reader of the MeteorLink segments: a folder of seg_*.bin (raw frames, one after the other) or seg_*.binz
-(the same, compressed without loss: docs/segment-format.md) or seg_*.mkv (their 8 high bits in a video, once a
+(the same, compressed without loss: docs/segment-format.md) or seg_*.mkv (their high bits in a video, once a
 segment was encoded: docs/video-format.md), with the session_*.json written by the acquisition
 (image size, pixel format, frame rate) and, next to each segment, a .csv giving the UTC time of every frame.
 """
@@ -16,9 +16,9 @@ from meteorlink.recording import segz
 from meteorlink.recording import vidseg
 from meteorlink.recording.frames import frame_to_hi_lo
 
-# The pixel formats this reader knows (frames.frame_to_hi_lo reads no other: a Mono10 or Mono10p session is not read).
+# The pixel formats this reader knows (frames.frame_to_hi_lo reads no other: a Mono10p session is not read).
 # Mono16 is 16 bits as recorded, but pixels() gives its top 12 bits only.
-BIT_DEPTH = {"Mono8": 8, "Mono12p": 12, "Mono12": 12, "Mono16": 16}
+BIT_DEPTH = {"Mono8": 8, "Mono10": 10, "Mono12p": 12, "Mono12": 12, "Mono16": 16}
 
 
 class Session:
@@ -39,21 +39,22 @@ class Session:
 
     def frame(self, i):
         """The bytes of frame i (0 .. frames-1) as the camera gave them, in pixel_format; a frame of a segment that
-        was encoded: its 8 high bits, one byte per pixel (frame_format says which)."""
+        was encoded: its high bits (frame_format says how)."""
         self._check(i)
         return self.night.frame(i)[0]
 
     def frame_format(self, i):
-        """The pixel format of the bytes frame(i) gives: pixel_format, or "Mono8" for a segment that was encoded."""
+        """The pixel format of the bytes frame(i) gives: pixel_format, or for a frame that was encoded "Mono8", "Mono10" or
+        "Mono12" (its high bits)."""
         self._check(i)
         _, s, k = self.night.locate(i)
-        return "Mono8" if self.night.video_frames(s, k) else s.fmt
+        return self.night.frame(i)[1]["fmt"] if not s.video and self.night.video_frames(s, k) else s.fmt   # (an event encoded: its video says)
 
     def pixels(self, i):
         """Frame i as one value per pixel, row after row: a numpy uint16 array of shape (height, width) when numpy is
         installed, else an array.array('H') of width * height values. The values are on 8 bits (Mono8) or 12 bits
-        (Mono12, Mono12p, and Mono16, of which only the top 12 bits are kept: frame_to_hi_lo); on 8 bits too for a
-        frame of a segment that was encoded (its 8 high bits are all that is left: frame_format)."""
+        (Mono12, Mono12p, and Mono16, of which only the top 12 bits are kept: frame_to_hi_lo), on 10 bits for Mono10; for a
+        frame that was encoded, its high bits are all that is left (frame_format)."""
         self._check(i)
         data, meta = self.night.frame(i)
         hi, lo = frame_to_hi_lo(data, self.width, self.height, meta["fmt"])
@@ -63,10 +64,11 @@ class Session:
             np = None
         if lo is None:   # 8 bits
             return np.frombuffer(hi, np.uint8).astype(np.uint16).reshape(self.height, self.width) if np else array.array("H", list(hi))   # list: bytes would be read as 16-bit words
+        low = 2 if meta["fmt"] == "Mono10" else 0   # (frame_to_hi_lo gives 12 bits)
         if np:
             v = (np.frombuffer(hi, np.uint8).astype(np.uint16) << 4) | np.frombuffer(lo, np.uint8)
-            return v.reshape(self.height, self.width)
-        return array.array("H", ((a << 4) | b for a, b in zip(hi, lo)))
+            return (v >> low).reshape(self.height, self.width)
+        return array.array("H", (((a << 4) | b) >> low for a, b in zip(hi, lo)))
 
     def time_of(self, i):
         """UTC time of frame i, in seconds since 1970 (from the .csv of its segment, else from the frame rate)."""
@@ -144,7 +146,7 @@ class Session:
 
     def chunk_frames(self, name):
         """(UTC time, bytes as the camera gave them) of every frame of one piece of chunks(), in order. A compressed
-        segment is checked frame by frame against its CRC. A segment that was encoded gives its 8 high bits."""
+        segment is checked frame by frame against its CRC. A segment that was encoded gives its high bits."""
         x = next(x for x in self.night.segs if os.path.basename(x.path) == name)
         if x.video:
             for k, data in enumerate(vidseg.frames(x.path, x.w, x.h)):
@@ -180,7 +182,7 @@ class Session:
 
 class Reader:
     name = "meteorlink-segments"
-    description = "MeteorLink segments: raw frames (.bin), the same compressed without loss (.binz), or encoded on 8 bits (.mkv)"
+    description = "MeteorLink segments: raw frames (.bin), the same compressed without loss (.binz), or encoded in a video (.mkv)"
 
     @staticmethod
     def probe(path):

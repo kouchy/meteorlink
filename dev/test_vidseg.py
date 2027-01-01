@@ -257,7 +257,7 @@ def test_night(base):
             download.prepare(n1, 50, 70, fmt)
             check("the Catalog makes no %s extract of frames kept in a video" % fmt, False, "no error")
         except download.DownloadError as e:
-            check("the Catalog makes no %s extract of frames kept in a video" % fmt, "8-bit video" in str(e), e)
+            check("the Catalog makes no %s extract of frames kept in a video" % fmt, "kept as a video" in str(e), e)
     try:
         ok = download.prepare(n1, 0, 40, "bin")[2][0][0].stem == before[0][0]
     except download.DownloadError as e:
@@ -483,6 +483,38 @@ def test_place(base):
     vidseg.forget()
 
 
+def test_bits(base):
+    """A night of 12 bits whose segments became videos of 10 and 12: read on these bits everywhere."""
+    why = [w for w in map(encode.lacks, ("ffv1_10", "ffv1_12", "h264_10_high")) if w]
+    if why:
+        print("  (10 and 12 bits: %s)" % why[0])
+        return
+    cam = Cam(os.path.join(base, "bits"))
+    for i in range(4):
+        cam.seg(T0 + 60 * i, 60, 60 * i)
+    for i, q in ((1, "ffv1_10"), (2, "ffv1_12"), (3, "h264_10_high")):
+        encode.encode_file(cam.segs[i][0], q, encode.speeds(q)[0], geometry=(W, H, FMT), check="compare")
+        os.remove(cam.segs[i][0])
+    vidseg.forget()
+    n = cam.night()
+    got = {g: n.frame(g) for g in (5, 65, 130, 200)}
+    word = lambda data: [data[i] | data[i + 1] << 8 for i in range(0, len(data), 2)]
+    check("each segment says its own bits", [(s.fmt, s.codec) for s in n.idx.segs] == [(FMT, None), ("Mono10", "ffv1"), ("Mono12", "ffv1"), ("Mono10", "h264")], [(s.fmt, s.codec) for s in n.idx.segs])
+    check("its frames: the 10 high bits, or all 12", word(got[65][0]) == [v >> 2 for v in values(65)] and word(got[130][0]) == values(130)
+          and max(abs(a - (b >> 2)) for a, b in zip(word(got[200][0]), values(200))) <= encode.limits("h264_10_high")[0])
+    check("... and what the page is told", [(m["fmt"], m.get("encoded"), m.get("bits")) for _, m in got.values()] == [
+        (FMT, None, None), ("Mono10", "FFV1", 10), ("Mono12", "FFV1", 12), ("Mono10", "H.264", 10)], [m for _, m in got.values()])
+    raw, same = [review.display_png(n.frame(g)[0], dict(n.frame(g)[1]), {"auto": ["0"], "scale": ["1"], "gain": ["4"]})[0] for g in (130,)], pack(values(130))
+    check("the image of a frame on 12 bits is the one of its raw frame, low bits (gain) included", raw[0] == review.display_png(same, {"w": W, "h": H, "fmt": FMT}, {"auto": ["0"], "scale": ["1"], "gain": ["4"]})[0])
+    s = segments.Reader.open(cam.folder)
+    check("the reader of the formats: the values on their own bits", s.frame_format(65) == "Mono10" and list(int(v) for v in (s.pixels(65).reshape(-1) if hasattr(s.pixels(65), "reshape") else s.pixels(65))) == [v >> 2 for v in values(65)]
+          and [len(d) for _, d in s.chunk_frames(os.path.basename(n.idx.segs[1].path))] == [2 * W * H] * 60)
+    said = replay.night_summary(cam.folder)
+    check("the list of the nights says how", said["encoded"] == 3 and said["encoded_as"] == "10 bits (FFV1)", said.get("encoded_as"))   # (no register here: the first video speaks)
+    check("... and the night, all of them", review.replay_info({"folder": [cam.folder]})["fmt_shown"] == "%s + 10 bits (FFV1) + 12 bits (FFV1) + 10 bits (H.264)" % FMT)
+    vidseg.forget()
+
+
 def test_ahead(base):
     """One decoding for all who ask for a block, and the blocks a playback will ask decoded before it does."""
     cam = Cam(os.path.join(base, "ahead"))
@@ -493,7 +525,7 @@ def test_ahead(base):
           list(vidseg._layout(v1)[3]) == [0, 25, 50] and list(vidseg._cuts([0, 24, 48], 60, 25)) == [0, 24, 48]
           and list(vidseg._cuts([0, 7, 15, 20, 26], 30, 25)) == [0, 20] and list(vidseg._cuts([0, 25], 60, 10)) == [0, 10, 20, 25, 35, 45, 55]
           and list(vidseg._cuts([0], 60, 25)) == [0, 25, 50])
-    _, _, pts, keys, _ = vidseg._layout(v1)
+    _, _, pts, keys = vidseg._layout(v1)[:4]
     at = [vidseg._jump(pts, keys, k) for k in (0, 7, 25, 50)]
     check("a block that starts on a key frame is decoded from it: a place inside its group, the step back of ffmpeg taken or not", at[:2] == [None, None]
           and all(pts[k] < a - vidseg.SEEK_BACK and a < pts[min(k + 24, 59)] for k, a in ((25, at[2]), (50, at[3])))
@@ -754,7 +786,7 @@ def test_event(base):
         download.prepare(n2, 40 + 12, 40 + 20, "bin")
         check("... the Catalog makes no extract of them: they are not as the session file describes them", False, "no error")
     except download.DownloadError as e:
-        check("... the Catalog makes no extract of them: they are not as the session file describes them", "8-bit video" in str(e), e)
+        check("... the Catalog makes no extract of them: they are not as the session file describes them", "kept as a video" in str(e), e)
     ses = segments.Reader.open(cam.folder)
     check("... the reader of the formats says they are on 8 bits", ses.frame_format(40 + 15) == "Mono8" and ses.frame_format(5) == FMT
           and n2.has_video() and n2.video_frames(n2.idx.segs[1], 10, 20) and not n2.video_frames(n2.idx.segs[1], 0, 10))
@@ -781,6 +813,7 @@ def main():
         else:
             test_night(tmp)
             test_place(tmp)
+            test_bits(tmp)
             test_ahead(tmp)
             test_event(tmp)
     finally:

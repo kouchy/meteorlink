@@ -301,7 +301,7 @@ def _as_recorded(night, g, fb):
     read in a video (encoded since the extract was prepared) or of another size."""
     data, meta = night.frame(g)
     if meta.get("encoded") or len(data) != fb:
-        raise DownloadError("frame %d is not as the camera gave it any more%s" % (g, " (kept as an 8-bit video)" if meta.get("encoded") else ""))
+        raise DownloadError("frame %d is not as the camera gave it any more%s" % (g, " (kept as a video)" if meta.get("encoded") else ""))
     return data
 
 
@@ -310,8 +310,8 @@ def prepare(night, a, b, fmt, max_read=None):
     (first, last, pieces, bytes of frames, the description of its frames)."""
     a, b, pieces, size = plan(night, a, b)
     if any(night.video_frames(s, k, n) for s, k, n in pieces):
-        # (only their 8 high bits are left: neither the frames the session file describes nor what FMDT was given)
-        raise DownloadError("these frames are kept as an 8-bit video (H.264): no extract is made of them yet")
+        # (only their high bits are left: neither the frames the session file describes nor what FMDT was given)
+        raise DownloadError("these frames are kept as a video: no extract is made of them yet")
     if len({(s.w, s.h, s.fmt, s.fb) for s, _, _ in pieces}) > 1:   # one extract, one description of its frames
         raise DownloadError("these frames were recorded with two settings of the camera: extract them apart")
     desc = session_for(night.folder, pieces[0][0].utc0)

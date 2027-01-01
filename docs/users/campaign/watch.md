@@ -189,7 +189,7 @@ home, to change before a night in the field. These ask you to act:
   is over, the tile says what the last turn of the keeper left: **done** when what was left of the buffer is
   removed, how many segments had their images removed, *the buffer is kept* for a night that did not reach its end,
   and a warning for images not written, segments not read, or segments that could not be removed.
-- **Encoder**, a tile for a night kept in [8-bit videos](start.md#codec-raw-files-or-8-bit-videos): how many images per second it
+- **Encoder**, a tile for a night kept in [videos](start.md#codec-raw-files-or-videos): how many images per second it
   encodes, how many files wait and since when, how many are done and the room saved. *Up to date*: nothing waits.
   An encoder slower than the camera falls behind: a warning says how many segments wait and for how long. **Nothing is lost**:
   the raw files wait on the disk, and are encoded after the night (*finishing*, then *done*). Other warnings: a file that did
@@ -269,7 +269,7 @@ The **Logs** tab shows what each program writes, and the state of the services t
 | **night of** a camera | the log of its night runner: what was started, what ended, why. **This night** is its last night, with the works that follow its end; **All nights** is the journal of its service, where a night that could not start says why |
 | under it: **camera driver** | the log of the acquisition: a status every 10 s, the messages of the camera |
 | under it: **FMDT** | its console, as in a terminal. A night has several runs of FMDT: choose one in **FMDT run**, the newest first |
-| under it: **encoder** | file by file, what was encoded in an 8-bit video, in how much time and how much smaller; only for a night that has one |
+| under it: **encoder** | file by file, what was encoded in a video, in how much time and how much smaller; only for a night that has one |
 | **schedule of** a camera | the journal of the scheduler of its nights |
 | **dashboard** | its journal. While a camera preview runs, a line under it opens the log of the preview |
 | the other services | their journal. Not that of the network, which names the Wi-Fi networks around |

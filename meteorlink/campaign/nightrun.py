@@ -1614,8 +1614,10 @@ class Runner:
         self.encoder = subprocess.Popen(low + self.encoder_cmd + night + ["--with-parent", str(os.getpid())], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                         stderr=self.log_f or subprocess.DEVNULL, cwd=ROOT, env=dict(os.environ, **self.folders_env()))
         self.encoder_t = time.time()
-        self.say("(II) encoder started (%s, %s): the raw file of each %s is REPLACED by a checked 8-bit video, pid %d"
-                 % (self.launch_rec["codec"]["quality"], self.launch_rec["codec"]["speed"], "segment" if full else "event", self.encoder.pid))
+        from meteorlink.recording import encode
+        want = self.launch_rec["codec"]
+        self.say("(II) encoder started (%s%s): the raw file of each %s is REPLACED by a checked video, pid %d"
+                 % (encode.title(want["quality"]), ", " + want["speed"] if want["speed"] in encode.SPEEDS else "", "segment" if full else "event", self.encoder.pid))
 
     def end_encoder(self, out, quick):
         """At the end of the launch, after the last turn of the keeper was handed over: the encoder is stopped (the file it

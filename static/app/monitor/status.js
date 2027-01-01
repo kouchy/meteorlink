@@ -93,14 +93,14 @@ export function drawCharts(s) {
 }
 // ---------------- the camera Monitor shows: one block of the status per camera (its night runner) ----------------
 export const MON = {rid: null, raw: null, phases: {}};   // rid: the runner shown ('' the runner of before)
-// The encoder of a night kept in 8-bit videos (campaign/codec.py, info): what it does, what waits, how late, the room it saved
+// The encoder of a night kept in videos (campaign/codec.py, info): what it does, what waits, how late, the room it saved
 const size = b => b >= 1e12 ? num(b / 1e12, 2) + ' TB' : b >= 1e9 ? num(b / 1e9, b < 1e10 ? 1 : 0) + ' GB' : num(b / 1e6) + ' MB';
 function encTile(e) {
   const c = e.codec || {}, full = e.mode === 'full', what = full ? 'segment' : 'event', p = e.phase, n = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
   const word = {off: 'off', error: 'error', starting: 'starting…', encoding: 'encoding', idle: e.waiting ? 'trying again' : 'up to date', blocked: 'waiting', silent: 'no news', finishing: 'finishing', done: 'done', left: 'stopped'}[p] || p;
   const slow = full && e.rate && e.fps && e.rate < e.fps, saved = e.raw_bytes != null && e.bytes != null ? e.raw_bytes - e.bytes : 0;
   return tile('Encoder', p === 'encoding' && full && e.rate ? `${num(e.rate)} fps` : word, [
-    c.quality ? `<span title="Codec: each raw file is replaced by a video of its 8 high bits, compared with it image by image">${esc({lossless: 'lossless', high: 'high quality'}[c.quality] || c.quality)}, ${esc(c.speed)}</span>` : '',
+    c.quality ? `<span title="Codec: each raw file is replaced by a video, compared with it image by image">${esc(e.title || c.quality)}${c.speed && c.speed !== 'standard' ? `, ${esc(c.speed)}` : ''}</span>` : '',
     slow ? `<span title="It is slower than the camera: nothing is lost, what waits is encoded after the night">the camera gives ${num(e.fps)}</span>` : '',
     e.waiting ? `${n(e.waiting, what)} ${p === 'left' ? 'still raw' : e.waiting === 1 ? 'waits' : 'wait'}${e.waiting_bytes ? ` (${size(e.waiting_bytes)})` : ''}` : '',
     e.waiting && e.late_s != null && p !== 'finishing' ? `<span title="Since when the oldest closed segment waits. Up to the length of a segment or two is as it should be">${fmtDur(e.late_s)} behind</span>` : '',

@@ -8,6 +8,10 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **Codec: H.264, H.265 or FFV1, on 8, 10 or 12 bits, lossless or of high quality** (Start, 4 Camera, in the Advanced
+  mode). Three lists take the place of the two 8-bit choices, which are still there. H.264 on 10 bits of high quality is the
+  new middle way: 7 times smaller than the raw files on real nights, and 19 of the 20 meteors tried found again by the
+  detection. What a machine or a camera cannot do is greyed, with why, and Start warns when the videos are larger than the raw files.
 - **A Standard mode, for a first night, and an Advanced one, with everything** (⚙, Mode). The page now opens in
   Standard: fewer tiles in Monitor, fewer fields in Start, a simpler Viewer, three logs, six sections in Machine. It hides
   and changes nothing: a night is recorded the same way, what warns is always shown, and so is a setting that is not at its

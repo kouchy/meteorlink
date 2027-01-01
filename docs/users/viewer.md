@@ -104,7 +104,7 @@ WebAssembly module unpacks in JavaScript.
 
 ## Images per second
 
-**A night kept as a video** (8 bits, [Codec](campaign/start.md)) is decoded by blocks of about a second. When you stop
+**A night kept as a video** ([Codec](campaign/start.md#codec-raw-files-or-videos)) is decoded by blocks of about a second. When you stop
 on a frame, what follows is made ready at once, and a thin bar at the foot of **Play** fills meanwhile. Play can be pressed
 before it is full: it starts when it is ready, and skips nothing (after 4 seconds it starts anyway, and may then skip frames). The details under the timeline are greyed while another
 image is on its way. While a night is recorded nothing is made ready, the recording comes first: the playback of a

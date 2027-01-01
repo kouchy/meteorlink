@@ -3,12 +3,13 @@
     raw         the files of the camera driver, .bin or .binz (the default; nothing here is used)
     lossless    8-bit lossless: the 8 high bits of every pixel in an H.264 video, back bit for bit
     high        8-bit high quality: the same, a few gray levels away at most, several times smaller
+    ...         the other names of encode.QUALITIES: H.264, H.265 or FFV1, on 8, 10 or 12 bits
 
 The driver records as always. The encoder of the night (recording/encoder.py) then replaces each raw file, an event when
 the night keeps its meteors only, a segment when it is recorded in full, by a video that was compared with it. THE LOW BITS
-ARE THEN GONE. What Start sends: codec ("raw", "lossless", "high") and codec_speed (one of encode.SPEEDS); the plan holds
+ARE THEN GONE (on 12 bits, of a camera of 12, none is). What Start sends: codec ("raw" or one of encode.QUALITIES) and codec_speed (one of encode.speeds(quality)); the plan holds
 
-    "codec": {"quality": "lossless" or "high", "speed": ...}
+    "codec": {"quality": one of encode.QUALITIES, "speed": ...}
 
 which the night runner writes in the record of each launch. What cannot be encoded is refused by hand (refusal()), and
 recorded raw, with why, by a scheduled evening. A machine too slow for the camera is never a refusal: nothing is lost, the
@@ -33,11 +34,11 @@ from meteorlink.recording import encode, encoder, events, launches, layout, segz
 
 RAW = "raw"
 SPEED = "superfast"        # when Start gives none
-NAMES = {"lossless": "8-bit lossless", "high": "8-bit high quality"}
 MARGIN = 2.0               # with the camera and the detection beside it the encoder does about half of what was measured alone
                            # (Raspberry Pi 5, 2048 x 1536, high, superfast: 12 frames/s before the night, 6.6 during it)
 SEGMENT_S = 120            # the length of a segment when Start gives none (the driver's)
 FRAMES = 150               # encoded at each speed ...
+FRAMES_SLOW = 50           # ... by libx265, several times slower
 FRAMES_LEAST = 25          # ... made of this many different ones at least, or of 2 s of them (a preview keeps the last seconds only)
 FRAMES_BYTES = 400e6       # ... and of at most this many raw bytes, all in RAM
 MOST_S = 240               # a measure is stopped after that long
@@ -60,22 +61,35 @@ def asked(p):
         return None, None
     if q not in encode.QUALITIES:
         return None, "codec: %s" % ", ".join([RAW] + list(encode.QUALITIES))
-    speed = str(p.get("codec_speed") or SPEED).strip().lower()
-    if speed not in encode.SPEEDS:
-        return None, "speed of the codec: %s" % ", ".join(encode.SPEEDS)
+    offered = encode.speeds(q)
+    speed = str(p.get("codec_speed") or SPEED).strip().lower() if len(offered) > 1 else offered[0]   # (some have one only)
+    if speed not in offered:
+        return None, "speed of the codec: %s" % ", ".join(offered)
     return {"quality": q, "speed": speed}, None
 
 
-def refusal(pixel_format, features, full):
+def qualities():
+    """What the form offers: {name: {"codec", "bits", "lossless", "speeds", "why" (why this machine cannot, None when it can)}}."""
+    return {k: {"codec": encode.CODECS[q.codec], "bits": q.bits, "lossless": q.lossless, "speeds": list(encode.speeds(k)), "why": encode.lacks(k)}
+            for k, q in encode.QUALITIES.items()}
+
+
+def refusal(pixel_format, features, full, codec=None):
     """Why the frames of a night cannot be encoded, None when they can. pixel_format: None when it is not known (the
-    encoder then leaves raw what it cannot encode); features: what the driver said it does; full: recorded in full."""
+    encoder then leaves raw what it cannot encode); features: what the driver said it does; full: recorded in full; codec:
+    what is asked ("codec" of the plan)."""
+    q = (codec or {}).get("quality")
     why = encode.available()
     if why:
-        return "8-bit video: %s. Choose Raw" % why
-    if pixel_format and encode.refusal(pixel_format):
-        return "8-bit video: %s. Choose Raw" % encode.refusal(pixel_format)
+        return "video: %s. Choose Raw" % why
+    why = encode.lacks(q) if q else None
+    if why:
+        return "video: %s. Choose Raw, or another codec" % why
+    why = encode.refusal(pixel_format, q) if pixel_format else None
+    if why:
+        return "video: %s. Choose Raw%s" % (why, ", or fewer bits" if not encode.refusal(pixel_format) else "")
     if full and "segment_lines" not in (features or []):
-        return "8-bit video: the driver of this camera does not announce its segments: nothing says which ones may be replaced. Choose Raw"
+        return "video: the driver of this camera does not announce its segments: nothing says which ones may be replaced. Choose Raw"
     return None
 
 
@@ -134,12 +148,15 @@ def rate_left(rate_gb_h, m, fps):
 
 def say(codec, full, k, want, rate_gb_h=None, hours=None, segment_s=None, keep_gb=None):
     """The checks of a night whose frames are encoded, once refusal() found nothing: [(name, level, what)]."""
-    name = "Codec: %s, %s" % (NAMES[codec["quality"]], codec["speed"])
-    gone = "the raw files are REMOVED once their video was compared with them: 8 bits stay, the low bits cannot be brought back"
+    q, offered = encode.QUALITIES[codec["quality"]], encode.speeds(codec["quality"])
+    name = "Codec: %s%s" % (encode.title(codec["quality"]), ", " + codec["speed"] if len(offered) > 1 else "")
+    had = encode.BITS.get(want[0])
+    gone = "the raw files are REMOVED once their video was compared with them: " + (
+        "every bit of the camera stays" if q.lossless and had == q.bits else "%d bits stay, the low bits cannot be brought back" % q.bits)
     if not full:
         return [(name, "ok", "each event kept is encoded after it is written; %s" % gone)]
     out = [(name, "ok", "each segment is encoded during the night; %s" % gone)]
-    fps, m = want[3] or k.get("fps"), measured(k, codec, want)
+    fps, m, large = want[3] or k.get("fps"), measured(k, codec, want), None
     if not m or not fps:
         out.append(("Codec: speed", "warn", "not measured for this camera as it is set (Start, Measure the encoder). A machine that is too slow "
                     "loses nothing while the disk has room: the raw files wait there and are encoded after the night"))
@@ -153,16 +170,23 @@ def say(codec, full, k, want, rate_gb_h=None, hours=None, segment_s=None, keep_g
                 txt += "; after %.1f h the encoder needs about %.1f h more" % (hours, hours * (fps / m["fps"] - 1.0 / MARGIN))
                 if rate_gb_h:
                     txt += ", and about %.0f GB of raw files wait (fewer when they are compressed)" % (hours * rate_gb_h * (1.0 - m["fps"] / (MARGIN * fps)))
-            other = {s: x for s in encode.SPEEDS if (x := measured(k, dict(codec, speed=s), want))}
+            other = {s: x for s in offered if (x := measured(k, dict(codec, speed=s), want))}
             holds, quick = [s for s, x in other.items() if pace(x, fps) == "ok"], [s for s, x in other.items() if x["fps"] > 1.1 * m["fps"]]
             if holds or quick:
                 txt += ". %s" % ("It holds with %s" % " or ".join(holds) if holds else "Less late with %s" % " or ".join(quick))
         out.append(("Codec: speed", "ok" if p == "ok" else "warn", txt))
+        if rate_gb_h and m["kb"] * 1e3 * fps * 3600 / 1e9 > rate_gb_h:
+            large = "%.0f kB a frame measured here: these videos take MORE room than the raw files, compressed or not" % m["kb"]
+    if q.lossless and q.bits == 12 and not large:   # (how much the compression of the driver gains is not known here)
+        large = "without loss on 12 bits, the videos of the night skies measured were a third LARGER than the raw files compressed with zstd"
+    if large:
+        out.append(("Codec: size", "warn", large))
     if rate_gb_h and keep_gb is not None:
         seg = rate_gb_h * (segment_s or SEGMENT_S) / 3600.0
         # (the driver looks at the room when it opens a segment: it stops with one segment less than what is kept, and the
-        # encoder needs the room of a video then, a quarter of the raw file when none was made: encoder.FIRST_SHARE)
-        if keep_gb < (1 + encoder.FIRST_SHARE) * seg + 0.3:
+        # encoder needs the room of a video then, a part of the raw file when none was made: encoder.first_share)
+        share = encoder.first_share(codec["quality"])
+        if keep_gb < (1 + share) * seg + (encoder.GROWS_LEFT / 1e9 if share > 1 else 0.3):
             out.append(("Codec: room", "warn", "%.0f GB are kept free on the disk, and a raw segment takes %.0f GB: on a disk that fills, the encoder and the "
                         "recording could wait for each other's room. Keep more free, or make the segments shorter" % (keep_gb, seg)))
     return out
@@ -224,7 +248,9 @@ def info(out, plan, run, now, running=True):
         late_for = min(late, max(0.0, now - (_num(st.get("began")) or 0))) if late is not None else None
         fail = st.get("last_failure") if isinstance(st.get("last_failure"), dict) else {}
         say = lambda k: _num(st.get(k)) if mine else None
-        return {"codec": r.get("codec") or want, "mode": r.get("mode"), "why": why, "phase": phase, "lack": lack, "age_s": age if mine else None,
+        asks = r.get("codec") or want
+        q = asks.get("quality") if isinstance(asks, dict) else None
+        return {"codec": asks, "title": encode.title(q) if q in encode.QUALITIES else None, "mode": r.get("mode"), "why": why, "phase": phase, "lack": lack, "age_s": age if mine else None,
                 "starts": r.get("starts"), "waiting": say("waiting"), "waiting_bytes": say("waiting_bytes"), "late_s": late, "late_for": late_for,
                 "late": late_for is not None and late_for >= after, "late_after": after, "rate": say("rate"), "fps": say("fps"), "share": say("share"),
                 "files": _num(total.get("files")), "raw_bytes": _num(total.get("raw_bytes")), "bytes": _num(total.get("bytes")),
@@ -245,7 +271,7 @@ def alerts(i, running, alert):
     if p == "error":   # (what Monitor could not read says nothing of the encoder)
         return
     if p == "off":
-        alert("warn", "8-bit videos were asked, and nothing is encoded (%s): the files stay raw, and the disk fills at the rate of the camera" % i["why"], key="encoder-off")
+        alert("warn", "videos were asked, and nothing is encoded (%s): the files stay raw, and the disk fills at the rate of the camera" % i["why"], key="encoder-off")
         return
     if p == "silent":
         alert("warn", "the encoder has given no news for %s: the files wait raw; nothing is lost" % (span(i["age_s"]) if i["age_s"] is not None else "a while"), key="encoder-silent")
@@ -270,7 +296,7 @@ def stays(rate_gb_h, i):
     if not i or i["phase"] not in ("encoding", "idle") or i["mode"] != launches.FULL or not i["rate"] or not i["fps"] or i["share"] is None:
         return None
     done = min(1.0, i["rate"] / i["fps"])
-    return rate_gb_h * (1.0 - done + done * min(1.0, i["share"]))
+    return rate_gb_h * (1.0 - done + done * i["share"])
 
 
 def log_lines(data):
@@ -283,7 +309,7 @@ def log_lines(data):
             name = x.get("segment") or x.get("event")
             if x.get("encoded"):
                 out.append(t + "(II) %s: %.1f MB -> %.1f MB (%s, %s), %d frames in %.0f s%s%s" % (
-                    name, x["raw_bytes"] / 1e6, x["bytes"] / 1e6, x.get("quality"), x.get("speed"), x["frames"], x["seconds"],
+                    name, x["raw_bytes"] / 1e6, x["bytes"] / 1e6, encode.title(x["quality"]) if x.get("quality") in encode.QUALITIES else x.get("quality"), x.get("speed"), x["frames"], x["seconds"],
                     "" if x.get("again") else ", %.0f frames/s" % (x["frames"] / max(x["seconds"], 0.1)),
                     ", compared: at most %d gray levels away" % x["max_diff"] if x.get("max_diff") else ", compared: identical" if x.get("max_diff") == 0 else ""))
             elif x.get("failed") and name:
@@ -319,7 +345,7 @@ def measure(p):
     camera, q = p.get("camera"), p.get("quality")
     if not isinstance(camera, str) or not camera or q not in encode.QUALITIES:
         return 400, {"error": "camera, quality: %s" % ", ".join(encode.QUALITIES)}
-    why = encode.available()
+    why = encode.available() or encode.lacks(q)
     if why:
         return 409, {"error": why}
     if recording():
@@ -335,7 +361,7 @@ def measure(p):
             return 409, {"error": str(e), "idle": True}
         except ValueError as e:
             return 409, {"error": str(e), "wait": True}
-        why = encode.refusal(got["fmt"])
+        why = encode.refusal(got["fmt"], q)
         if why:
             return 409, {"error": why}
         need = max(2, min(FRAMES_LEAST, int(2 * got["fps"]), int(FRAMES_BYTES // len(got["frames"][0]))))
@@ -343,7 +369,7 @@ def measure(p):
             return 409, {"error": "%d frames so far, %d needed" % (len(got["frames"]), need), "wait": True}
         sweep()
         folder = tempfile.mkdtemp(prefix="%s%d-" % (PREFIX, os.getpid()), dir=RAM if os.access(RAM, os.W_OK) else None)
-        path = _segment(folder, got)
+        path = _segment(folder, got, FRAMES_SLOW if encode.QUALITIES[q].codec == "hevc" else FRAMES)
         _JOB.clear()
         _JOB.update(camera=camera, quality=q, busy=True, step="", error=None)
         n = len(got.pop("frames"))   # (hundreds of MB: they are in the segment now)
@@ -377,10 +403,10 @@ def sweep():
         pass
 
 
-def _segment(folder, got):
+def _segment(folder, got, most=FRAMES):
     """A closed segment, as a driver writes it, made of these frames there and back until there are enough."""
     fr, fb = got["frames"], len(got["frames"][0])
-    n = max(2, min(FRAMES, int(FRAMES_BYTES // fb)))
+    n = max(2, min(most, int(FRAMES_BYTES // fb)))
     there = list(range(len(fr))) + list(range(len(fr) - 2, 0, -1))
     path = os.path.join(folder, "seg_20260101_000000.000000" + segz.EXT)
     w = segz.Writer(path, got["w"], got["h"], got["fmt"], fb, codec="zstd" if segz.codec_available(segz.CODEC_ZSTD)[0] else "none")
@@ -401,7 +427,7 @@ def _work(folder, path, camera, q, got):
     """The measure itself, in a process of its own: as the encoder of a night, not in the threads of the page."""
     proc, res = None, {}
     try:
-        cmd = [sys.executable, "-B", "-m", "meteorlink.recording.encode", path, q, "--fps", "%g" % got["fps"], "--with-parent", str(os.getpid())] + list(encode.SPEEDS)
+        cmd = [sys.executable, "-B", "-m", "meteorlink.recording.encode", path, q, "--fps", "%g" % got["fps"], "--with-parent", str(os.getpid())] + list(encode.speeds(q))
         proc = subprocess.Popen(cmd, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
         over = threading.Event()
 
@@ -409,7 +435,7 @@ def _work(folder, path, camera, q, got):
             t0 = time.monotonic()
             while not over.wait(1.0):
                 try:
-                    why = "stopped: it took too long" if time.monotonic() - t0 > MOST_S else "stopped: a night started" if recording() else None
+                    why = "stopped: it took too long (what was measured is kept)" if time.monotonic() - t0 > MOST_S else "stopped: a night started" if recording() else None
                 except Exception as e:   # noqa: BLE001 (nothing says that no night starts)
                     why = "stopped: whether a night records cannot be told (%s)" % e
                 if why:

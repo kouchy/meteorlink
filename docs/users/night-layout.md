@@ -340,7 +340,7 @@ every frame of the night are kept. What is kept of the images is in **`events/`*
 | `evt_<time>_L<launch>_F<frame>.binz` (or `.bin`), `.csv`, `.json` | one event: the frames of a meteor with its margin, of a short moment FMDT did not look at, or of a passage that was labelled; their rows of the `.csv` of the segments, as they were; and its sheet (why it is kept, where it comes from) |
 | `removed.jsonl` | the register: one line per segment whose images were removed, written before the file goes |
 | `keeper.jsonl`, `keeper_state.json` | the journal and the state of the keeper, the program that writes the events and removes the images |
-| `evt_….mkv`, `evt_….mkv.json` | in the place of the `.binz` or `.bin` of an event that was [encoded](../video-format.md): its frames in an 8-bit video, and what says which one it is. The `.csv` and the `.json` stay |
+| `evt_….mkv`, `evt_….mkv.json` | in the place of the `.binz` or `.bin` of an event that was [encoded](../video-format.md): its frames in a video, and what says which one it is. The `.csv` and the `.json` stay |
 | `encoder.jsonl`, `encoder_state.json` | the journal and the state of the encoder, the program that makes these videos |
 
 The Viewer reads such a night as any other: a frame that is in an event is shown from it, the others are said to be
@@ -349,7 +349,7 @@ only what was not removed yet.
 
 ### A full recording whose segments were encoded
 
-The raw file of a segment may have been replaced by an [8-bit video](../video-format.md): `seg_<time>.mkv` is then in the
+The raw file of a segment may have been replaced by a [video](../video-format.md): `seg_<time>.mkv` is then in the
 place of the `.binz` or `.bin`, next to the same `.csv`. `recording/encoded.jsonl` has a line for each one: the raw file it
 replaced, the size and the SHA-256 of the video, and how it was compared with the raw file before that one was removed.
 `events/` then holds only `encoder.jsonl` and `encoder_state.json`, the journal and the state of the encoder.

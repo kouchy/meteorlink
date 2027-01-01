@@ -66,7 +66,7 @@ export function updKeep() {
   if (none && keepMeteors()) return setKeep('full');
   const on = keepMeteors(), why = keepIssue(), rate = rateNow(), margin = keepNum('#f_keepMargin', 2), buffer = keepNum('#f_keepBuffer', 60);
   $('#f_keepRow').hidden = !on;
-  $('#f_keepNote').innerHTML = !on ? (codecAny() ? 'Every image of the night stays on the disk, in an 8-bit video for the cameras whose Codec (4 Camera) is not Raw.' : 'Every raw segment of the night stays on the disk.') + (none ? ` Meteors only needs the detection: ${esc(NO_FMDT)}.` : '')
+  $('#f_keepNote').innerHTML = !on ? (codecAny() ? 'Every image of the night stays on the disk, in a video for the cameras whose Codec (4 Camera) is not Raw.' : 'Every raw segment of the night stays on the disk.') + (none ? ` Meteors only needs the detection: ${esc(NO_FMDT)}.` : '')
     : (why ? `<span class="lvl error">${esc(why)}</span><br>` : '') +
       `<span class="lvl warn">While the night records, the images that hold no meteor are REMOVED once they are ${esc(buffer)} min old.</span> ` +
       `Kept, in <span class="mono">events/</span> of the night: each meteor FMDT finds with ${esc(margin)} s before and after, the short moments FMDT did not look at (30 s at most), ` +
@@ -90,7 +90,7 @@ export function updMode() {
     const cam = camOf(t.camera);
     if (!cam) return {cls: '', text: many || t.camera ? 'A camera of this start is not seen by the drivers now (Look again once it is plugged in)' : 'No camera: the drivers see none (Look again once it is plugged in)'};
     const folder = out && !ev ? outPath(out, base(t)) : (DEF ? `${base(t)}/${ev ? '<evening>' : $('#f_night').value}/${cam.name || '<camera>'}` : '');   // layout 3: the folder of each camera in the night
-    const eight = codecOn(t) ? ' · 8-BIT VIDEO: the raw files are removed' : '';
+    const eight = codecOn(t) ? ' · VIDEO: the raw files are removed' : '';
     return cam.simulated ? {cls: 'demo', sim: true, text: `Mode: SIMULATED ${ev ? 'NIGHTS' : 'NIGHT'} · ${cam.model || cam.id} (${cam.driver_label}) · no real camera · data in ${folder} ${when}${eight}`}
       : {cls: 'camera', real: true, text: `Mode: REAL ${ev ? 'NIGHTS' : 'NIGHT'} · ${cam.model || ''} ${cam.serial ? 'SN ' + cam.serial : ''} records ${t.pix} raw data into ${folder} ${when}${eight}`};
   });

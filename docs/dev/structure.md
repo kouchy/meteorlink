@@ -21,18 +21,18 @@ meteorlink/               the Python package
     launches.py           the record of each start of the driver, and the segments of each launch
     removed.py            the register of the segments whose images were removed (read)
     events.py             an event: frames copied out of the segments as they are, written, read and checked
-    encode.py             a file of raw frames encoded in a checked 8-bit H.264 video (docs/video-format.md); removes nothing
+    encode.py             a file of raw frames encoded in a checked video (docs/video-format.md); removes nothing
     vidseg.py             a segment or an event that is such a video: listed with the others, read frame by frame through ffmpeg
     fmdtlog.py            the log FMDT writes for each frame, and the options of a run that change what it means
     keep.py               which frames are kept when only the meteors are: the decisions, nothing read nor written
     keeper.py             the keeper of a launch: writes its events, tells what could go; removes nothing in witness mode, the default
-    encoder.py            the raw file of an event, or of a closed segment, replaced by a checked 8-bit video, for the launches that asked for it
+    encoder.py            the raw file of an event, or of a closed segment, replaced by a checked video, for the launches that asked for it
     encoded.py            the register of the segments that were encoded (recording/encoded.jsonl)
     catchup.py            a second look of FMDT: frames of the segments given again to a run of FMDT of its own
     fastpix.c  native.py  the slow steps of the decoding, in C (optional)
   campaign/               drives a night: drivers, night runner, FMDT, checks, status
     keepkey.py            the trial key of the keeper: a night recorded in full with a witness keeper
-    codec.py              Codec, as Start asks it: 8-bit videos in the place of the raw files; the speed of the encoder measured
+    codec.py              Codec, as Start asks it: videos in the place of the raw files; the speed of the encoder measured
     keepmode.py           Keep = Meteors only, as Start asks it: its settings, when it is refused
     keepleft.py           the buffer a night of that mode kept when it did not reach its end: the list, its removal
     diskspeed.py          how fast the disks of the nights read and write, measured when a disk is mounted (Monitor, Disk free)

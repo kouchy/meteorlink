@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""The encoder of a night: raw files of frames replaced by checked H.264 videos of their 8 high bits.
+"""The encoder of a night: raw files of frames replaced by checked videos of their high bits.
 
     python3 tools/encoder.py CAMERA_FOLDER [--launch N] [--every 5] [--once]
 
 THE RAW FILE IS REMOVED once its video was compared with it: the low bits of its pixels are gone for good. Only what a
 launch that asked for it recorded is touched, and its record is what says so (launches.py, written by the night runner):
 
-    "codec": {"quality": "lossless" or "high", "speed": one of encode.SPEEDS}
+    "codec": {"quality": one of encode.QUALITIES, "speed": one of encode.speeds(quality)}
 
     mode "meteors"   its events (events/evt_*): convert(). Its segments are the buffer of the keeper, never touched here
     mode "full"      its segments (recording/seg_*), each one once it is closed: convert_segment()
@@ -69,7 +69,9 @@ RETRY_S = 60.0              # ... after that long
 QUIET_S = 60.0              # the launch is over, nothing to do and no keeper at work for that long: the program ends
 STATE_S = 30.0
 IDLE_MOST_S = 6 * 3600.0    # nothing to do and no keeper at work for that long, and nobody can say that the launch is over: the program ends too
-FIRST_SHARE = 0.25          # of its raw file: what a video is taken for before one was made (0.02 to 0.1 measured on a night sky)
+FIRST_SHARE = 0.25          # of its raw file: what a video of 8 bits is taken for before one was made (0.02 to 0.1 measured on a night sky)
+FIRST_SHARES = {(10, False): 0.5, (10, True): 0.9, (12, True): 1.5}   # ... of (bits, without loss): 0.3, 0.65 to 0.8, 1.3 to 1.4 measured
+GROWS_LEFT = 20 * 10 ** 9   # kept free when a video may be larger than its raw file: each one then takes room, a camera may need what is left
 WRITTEN_S = 30.0            # a segment that grew since then is being written
 SPAN_MOST_S = 4000.0        # no segment lasts longer (an hour, launch.recording_options)
 LATE_S = 600.0              # the oldest closed segment waits for that long: said, and again each time that doubles
@@ -94,7 +96,13 @@ def asked(rec):
     c = rec.get("codec") if isinstance(rec, dict) and rec.get("mode") in (launches.METEORS, launches.FULL) and not rec.get("unreadable") else None
     if not isinstance(c, dict) or not isinstance(c.get("quality"), str) or not isinstance(c.get("speed"), str):
         return None
-    return (c["quality"], c["speed"]) if c["quality"] in encode.QUALITIES and c["speed"] in encode.SPEEDS else None
+    return (c["quality"], c["speed"]) if c["quality"] in encode.QUALITIES and c["speed"] in encode.speeds(c["quality"]) else None
+
+
+def first_share(quality):
+    """What the video of a file is taken for, of its size, before one was made."""
+    q = encode.QUALITIES[quality]
+    return FIRST_SHARES.get((q.bits, q.lossless), FIRST_SHARE)
 
 
 def _remove(folder, path):
@@ -112,13 +120,13 @@ def _reads(path, info, stop=None):
     """The video read as a night is read: every frame, in order (EventError otherwise)."""
     h = hashlib.sha256()
     try:
-        for px in vidseg.frames(path, info["width"], info["height"], limit=encode._limit(info["frames"])):
+        for px in vidseg.frames(path, info["width"], info["height"], limit=encode._limit(info["frames"], info["quality"])):
             if stop and stop():
                 raise encode.Stopped("stopped while %s was read back" % path)
             h.update(px)
     except vidseg.VideoError as e:
         raise events.EventError("its video does not read back: %s" % e)
-    if info["quality"] == "lossless" and h.hexdigest() != info["pixels_sha256"]:
+    if encode.QUALITIES[info["quality"]].lossless and h.hexdigest() != info["pixels_sha256"]:
         raise events.EventError("its video does not read back as its frames")
 
 
@@ -206,8 +214,8 @@ def _shown(raw, video, source, info):
                 with open(raw, "rb") as f:
                     f.seek(k * source.fb)
                     data = f.read(source.fb)
-            top, _ = encode._differ(vidseg.read_frame(video, k, w, h), encode.high8(data, w, h, source.fmt))
-            if top > (encode.MAX_DIFF if info["quality"] == "high" else 0):
+            top, _ = encode._differ(vidseg.read_frame(video, k, w, h), encode.high_bits(data, w, h, source.fmt, info["bits"]), info["bits"])
+            if top > encode.limits(info["quality"])[0]:
                 raise events.EventError("%s: frame %d does not read back as the one of its segment" % (video, k))
     except (vidseg.VideoError, segz.SegzError) as e:
         raise events.EventError("the video of a segment does not read back: %s" % e)
@@ -489,12 +497,12 @@ class Encoder:
 
     def _room(self, quality, size):
         """The room to ask for the video of a segment whose raw file has this size."""
-        share = self._share(quality)
+        share, first = self._share(quality), first_share(quality)
         if self._recorded():   # (the segment being written keeps its room; twice what the last video took, all of it when none was made)
-            return size + (size if share is None else min(size, 2 * share * size))
+            return size + size * (max(1.0, first) if share is None else max(1.2 * share, min(1.0, 2 * share)))
         # nothing is written: the driver may be waiting for room, which only the encoder can make. A video that does not
         # fit costs nobody anything then: little is asked
-        return size * min(1.0, FIRST_SHARE if share is None else 1.2 * share)
+        return size * (first if share is None else 1.2 * share)
 
     def _share(self, quality):
         """The size of the last video of a segment of this quality over the one of its raw file, None when none was made:
@@ -520,9 +528,11 @@ class Encoder:
         except OSError:
             size, free = 0, None
         quality, speed = asked(rec)
-        need = self._room(quality, size) if segment else size
-        if free is not None and free < need + ROOM_LEFT:
-            raise NoRoom("no room on the disk for the video of %s" % ("a segment" if segment else "an event"))
+        grows = first_share(quality) if self._share(quality) is None else self._share(quality)
+        need = self._room(quality, size) if segment else size * max(1.0, 1.2 * grows)
+        if free is not None and free < need + (GROWS_LEFT if grows > 1 else ROOM_LEFT):
+            raise NoRoom("no room on the disk for the video of %s%s" % ("a segment" if segment else "an event", "" if grows <= 1 else
+                         " (larger than its raw file here: %d GB are kept free)" % (GROWS_LEFT / 1e9)))
         geometry, fps, given = self._form(rec, after)
         self.busy = name
         self.publish(waiting)

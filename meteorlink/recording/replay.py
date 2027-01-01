@@ -7,8 +7,9 @@ layout.Paths says where each file is) holds:
                             Local_UT,Hardware_BlockID,Status,Frame_Index,Camera_Timestamp; only Local_UT (column 0)
                             and Frame_Index (column 3) are read, a row without its fifth column is not complete yet
   recording/seg_<UTC>.binz  the same frames compressed without loss (tools/segz.py, docs/segment-format.md), read the same way
-  recording/seg_<UTC>.mkv   their 8 high bits in a video, once the raw file was encoded and removed (vidseg.py,
-                            docs/video-format.md): frame k of it is row k of the same .csv, and is given as Mono8
+  recording/seg_<UTC>.mkv   their high bits in a video, once the raw file was encoded and removed (vidseg.py,
+                            docs/video-format.md): frame k of it is row k of the same .csv, and is given as Mono8,
+                            Mono10 or Mono12
   acquisition/session_<UTC>.json  width, height, pixel format, frame_bytes (one per acquisition start)
   fmdt/live/<launch>_run_<N>/  tracks.txt (written when the FMDT run ends), fmdt_params.txt
   fmdt/live/fmdt_index.csv  FMDT_Session,FMDT_Frame,Frame_Index,... (a header line per acquisition process)
@@ -38,6 +39,7 @@ import re
 import threading
 import time
 
+from meteorlink.recording import encoded
 from meteorlink.recording import events
 from meteorlink.recording import fmdtlog
 from meteorlink.recording import host
@@ -97,13 +99,13 @@ class Segment:
     """One segment of a night. gone: its images were removed (the register of the night says how many it held), its
     .csv is read as before. launch: the number of the launch that is proven to have written it, else None."""
     __slots__ = ("path", "stem", "utc0", "size", "fb", "n", "w", "h", "fmt", "fps", "first_fi", "fis", "uts", "csv_size", "csv_t",
-                 "csv_pos", "gone", "launch", "video")
+                 "csv_pos", "gone", "launch", "video", "codec")
 
     def __init__(self, path, utc0):
         self.path, self.utc0, self.stem = path, utc0, segz.stem(path)
         self.size, self.fb, self.n, self.first_fi = -1, 0, 0, None
         self.fis, self.uts, self.csv_size, self.csv_t, self.csv_pos = None, None, -1, 0.0, 0
-        self.gone, self.launch, self.video = False, None, False
+        self.gone, self.launch, self.video, self.codec = False, None, False, None
 
 
 HOLE_S = 1.0   # Night.holes(): the time missing between two frames that follow each other, from which it is a hole
@@ -290,8 +292,27 @@ class Night:
                 info = inf
         s.fb, s.w, s.h, s.fmt, s.fps = info["fb"], info["w"], info["h"], info["fmt"], info["fps"]
         s.video = vidseg.is_video(s.path)
-        if s.video:   # the 8 high bits of what the camera gave: read as Mono8, whatever the session says
-            s.fb, s.fmt = s.w * s.h, "Mono8"
+        if s.video:   # the high bits of what the camera gave: read as Mono8, Mono10 or Mono12, whatever the session says
+            s.codec, bits = self._kind(s.path)
+            s.fb, s.fmt = vidseg.frame_size(s.w, s.h, bits), "Mono%d" % bits
+
+    def _kind(self, path):
+        """(codec, bits) of the video of a segment: what the register of the encoder says (one file for the night), else the
+        video itself."""
+        try:
+            st = os.stat(os.path.join(self.paths.recording, encoded.FILE))
+            sig = (st.st_mtime_ns, st.st_size)
+            if self.__dict__.get("kinds", (None,))[0] != sig:
+                self.kinds = (sig, {k: (v["video"].get("codec"), v["video"].get("bits")) for k, v in encoded.read(self.paths.recording).items()})
+            codec, bits = self.kinds[1].get(os.path.splitext(os.path.basename(path))[0]) or (None, None)
+            if codec in vidseg.CODECS and bits in (8,) + vidseg.WORDS:
+                return codec, bits
+        except OSError:
+            pass
+        try:
+            return vidseg.kind(path)
+        except (OSError, vidseg.VideoError):   # (said when a frame is asked)
+            return "", 8
 
     def _removed(self):
         """What the register of the segments removed says now ({stem: its line}, removed.py), read again when the
@@ -547,7 +568,7 @@ class Night:
             path, j, fb = s.path, k, s.fb
         fmt = s.fmt
         if vidseg.is_video(path):   # (a segment, or the event that holds the frame of a segment that is gone)
-            data, fmt = vidseg.read_frame(path, j, s.w, s.h), "Mono8"
+            data, fmt = vidseg.read_frame(path, j, s.w, s.h), vidseg.pixel_format(path)
         elif segz.is_compressed(path):
             data = read(path, j)
         else:
@@ -558,7 +579,8 @@ class Night:
         meta = {"g": idx.starts[i] + k, "w": s.w, "h": s.h, "fmt": fmt, "segment": os.path.basename(s.path),
                 "frame": k, "frames": s.n, "utc": utc}
         if vidseg.is_video(path):
-            meta["encoded"] = "H.264"   # (8 bits of the camera's, kept in a video: the page says so)
+            codec, meta["bits"] = vidseg.kind(path)   # (so many bits of the camera's, kept in a video: the page says so)
+            meta["encoded"] = vidseg.CODECS.get(codec, codec or "video")
         if event:
             meta["event"] = event   # (its image comes from this event: the segment itself was not kept)
         return data, meta
@@ -760,7 +782,7 @@ class Night:
     # --- per-frame CSV (UTC, Frame_Index) ----------------------------------------------------------------------- #
     def video_frames(self, s, k, n=1):
         """True when one of the frames k .. k+n-1 of a segment is read in a video (vidseg.py): the segment itself,
-        or the event that holds a frame of a segment that is gone. Such a frame is given on 8 bits, not as the
+        or the event that holds a frame of a segment that is gone. Such a frame is given on its high bits, not as the
         session file of the segment describes it."""
         if s.video:
             return True
@@ -2047,6 +2069,22 @@ def _detections(night, keep, paths=None, idx=None):
     return keep.out
 
 
+def _kinds(videos, recording):
+    """["8 bits (H.264)", ...]: what these videos of segments are, by the register of the encoder, else by the first of them."""
+    try:
+        reg = encoded.read(recording)
+    except OSError:
+        reg = {}
+    said = {os.path.splitext(os.path.basename(p))[0] for p in videos}
+    kinds = {(v["video"].get("codec"), v["video"].get("bits")) for k, v in reg.items() if k in said}
+    if not kinds:
+        try:
+            kinds = {vidseg.kind(videos[0])}
+        except (OSError, vidseg.VideoError):
+            pass
+    return sorted("%s bits (%s)" % (bits, vidseg.CODECS[codec]) for codec, bits in kinds if codec in vidseg.CODECS)
+
+
 def night_summary(folder):
     """Short description of a night folder for the source list."""
     paths = layout.Paths(folder)
@@ -2085,6 +2123,8 @@ def night_summary(folder):
     out = {"folder": folder, "segments": len(names), "removed": len(gone), "gb": round(size / 1e9, 1),
            "start": ts(*m0.groups()) if m0 else None, "end": (ts(*m1.groups()) + 60) if m1 else None,
            "clips": len(paths.clip_files()), "clips_dir": paths.clips, "compressed": nz, "encoded": nv, "layout": paths.layout}
+    if nv:   # how: "10 bits (FFV1)", both when the night has two
+        out["encoded_as"] = " + ".join(_kinds([p for p in segs if vidseg.is_video(p)], paths.recording)) or None
     if nz and zdisk:   # what the compressed segments would take raw, for the ratio shown next to the size on disk
         out.update(ratio=round(zraw / zdisk, 2))
     sess = paths.sessions()

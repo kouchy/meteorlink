@@ -18,7 +18,7 @@ fields: **Keep** is not there, and the others move up by one.
 | **1 Duration** | **Single night** (**Stop at**, in UTC or in local time, or a duration in minutes; both empty: until you stop it) or [**Multiple nights**](#multiple-nights) |
 | **2 Destination** | the night (named after the date of its evening), the name of its **campaign** and how much space to **keep free on the disk** |
 | **3 Keep** | **Full recording**, or [**Meteors only**](#keep-the-full-recording-or-the-meteors-only): what stays on the disk |
-| **4 Camera** | the camera, its name, its preset or its settings, its folder of the nights, the compression, the [codec](#codec-raw-files-or-8-bit-videos) |
+| **4 Camera** | the camera, its name, its preset or its settings, its folder of the nights, the compression, the [codec](#codec-raw-files-or-videos) |
 | **5 Detection** | the FMDT preset made for your camera and lens, or **No detection** (not with **Meteors only**) |
 | **6 Options** | the **Time log** (keep it ticked), and **Restart acquisition automatically after reboot** |
 
@@ -127,41 +127,61 @@ another one here. Your choice holds for this camera until you choose the one wit
 *zstd* and *lz4* lose nothing: every frame is given back bit for bit. The gain depends on your sky: **Measure the
 compression** tries it on the frames of the camera and says how many hours the disk would then hold.
 
-### Codec: raw files, or 8-bit videos
+### Codec: raw files, or videos
 
-The compression above loses nothing. The **Codec** goes further: once a raw file is closed, a program encodes it in a video,
-compares the video with it image by image, then **removes the raw file**. It works with **Full recording** (each segment)
-and with **Meteors only** (each event).
+The compression above loses nothing. The **Codec**, in the Advanced mode, goes further: once a raw file is closed, a program
+encodes it in a video, compares the video with it image by image, then **removes the raw file**. It works with **Full
+recording** (each segment) and with **Meteors only** (each event).
 
-| Choice | What stays | Size of an image, 1920 × 1200, a night sky |
-|---|---|---|
-| *Raw* | the files of the camera, every bit | about 900 kB with *zstd* |
-| *8-bit lossless* | the 8 high bits of every pixel, exactly | 60 to 85 kB |
-| *8-bit high quality* | the same, a few gray levels away at most | 10 to 25 kB |
+*Raw* keeps the files of the camera. Else three choices make the video, which fit your camera, your disk and your machine:
 
-!!! danger "8 bits: there is no way back"
-    A 12-bit camera loses its 4 low bits for good, and with them the finest shades of the sky. FMDT works on 8 bits, so the
+- **Codec**: *H.264* is the quickest for its size. *H.265* is slower, and smaller in high quality. *FFV1* never loses anything and
+  shows any image at once in the Viewer.
+- **Bits**: how many of the bits of each pixel are kept, the high ones. *8* makes the smallest files, and FMDT works on 8
+  bits. *10* keeps more of the faint trail of a meteor.
+- **Quality**: *lossless* gives these bits back exactly; *high quality* is a few gray levels away at most, and smaller.
+
+| | Size of an image | Images per second | Meteors FMDT finds again |
+|---|---|---|---|
+| *Raw*, with *zstd*, 12 bits | 915 kB | | all |
+| H.264, 8 bits, lossless | 64 kB | 25 | all |
+| H.264, 8 bits, high quality | 19 kB | 22 | 37 of 38 |
+| H.264, 10 bits, lossless | 592 kB | 6 | all |
+| H.264, 10 bits, high quality | 120 kB | 9 | 19 of 20 |
+| H.265, 8 bits, lossless | 70 kB | 3.5 | all |
+| H.265, 8 bits, high quality | 9 kB | 4 | 19 of 20 |
+| H.265, 10 and 12 bits, lossless | 663 and 1299 kB | 1.4 and 1.3 | all |
+| FFV1, 8 bits | 106 kB | 49 | all |
+| FFV1, 10 and 12 bits | 726 and 1181 kB | 13 and 8 | all |
+
+Measured on real nights, 1920 × 1200 on 12 bits. The images per second are those encoded **and compared** by a Raspberry Pi 5
+that did nothing else, at the speed *superfast* where there is a choice: *ultrafast* does about twice as many on 10 bits. The meteors
+are labelled ones the detection had found: a difference of one or two says little.
+
+- **Without loss, 10 and 12 bits are large**: most of what they keep is the noise of the sky. On 12 bits a video is larger than the raw files
+  compressed with *zstd*; its use is to be read by other programs.
+- **H.265 of high quality is offered on 8 bits only.** On 10 and 12 bits, at the settings tried, the detection lost up to a
+  quarter of the meteors.
+- What your camera cannot give (10 bits of an 8-bit one) or your ffmpeg cannot make is greyed, with the reason.
+
+!!! danger "There is no way back"
+    A 12-bit camera kept on 8 bits loses its 4 low bits for good, and with them the finest shades of the sky. The
     detection does not need them; a precise measure of brightness does. When in doubt, keep *Raw*. The codec goes back to
     *Raw* each time the page is opened, after each start, and when another camera is chosen in the tab.
 
-**Speed** is the time the encoder takes for each image: *ultrafast* makes the largest files, *fast* the smallest. With **Full
+**Speed** is the time the encoder takes for each image: *ultrafast* makes the largest files, *fast* the smallest (some choices have one speed only). With **Full
 recording** the encoder has to follow the camera. **Measure the encoder** says whether it does: it takes real
-images from the preview of the camera, encodes them at the four speeds in about half a minute, and shows how many images
+images from the preview of the camera, encodes them at each speed in about half a minute (longer for H.265), and shows how many images
 per second this machine does. It does nothing while a camera records.
 
 A machine that is **too slow loses nothing** while the disk has room: the raw files wait on the disk, take their room, and are encoded after the
-night. Start warns you, with how long that takes and how much room it needs, and lets you go on. Measured on a Raspberry Pi 5 with
-nothing else running, for a camera that gives 25 images per second:
+night. Start warns you, with how long that takes and how much room it needs, and lets you go on. It warns too when the videos
+measured are larger than the raw files.
 
-| | ultrafast | superfast | veryfast | fast |
-|---|---|---|---|---|
-| *8-bit lossless* | 50 | 30 | 25 | 16 |
-| *8-bit high quality* | 32 | 24 | 24 | 20 |
-
-The detection and the camera take their part of the processor during a night, and the encoder then does about half of these
-numbers: only a speed that does twice the rate of the camera follows it. Any other falls behind, and the raw files that wait
+The detection and the camera take their part of the processor during a night, and the encoder then does about half of what was
+measured: only a speed that does twice the rate of the camera follows it. Any other falls behind, and the raw files that wait
 take room until the encoder is done after the night: Start counts them in what the disk holds. In the
-Viewer nothing changes, but the line of the image says *8 bits (H.264)*. With **Multiple nights**, an evening that cannot be
+Viewer nothing changes, but the line of the image says *10 bits (H.264)*. With **Multiple nights**, an evening that cannot be
 encoded is recorded raw, and so is one asked for the meteors only that has to be recorded in full. ffmpeg is needed; without it only *Raw* can be chosen.
 
 ### Black level

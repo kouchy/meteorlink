@@ -1,11 +1,13 @@
-"""A file of raw frames (a segment or an event, .bin or .binz) and its .csv -> a checked 8-bit H.264 video next to it.
+"""A file of raw frames (a segment or an event, .bin or .binz) and its .csv -> a checked video next to it.
 
     seg_<UTC>.binz + seg_<UTC>.csv   ->   seg_<UTC>.mkv      (the .csv is not touched: row k is frame k of the video)
 
-The format is in docs/video-format.md. In short: Matroska, H.264 (libx264) in gray, the 8 HIGH BITS of every pixel
-(a Mono12 or Mono12p value >> 4, Mono10 >> 2, Mono16 >> 8, Mono8 as it is), one frame out for each frame in, a key
-frame every KEYINT frames. Two qualities: "lossless" (crf 0: the 8 high bits come back bit for bit) and "high"
-(crf 8: a few gray levels of difference at most). Going to 8 bits cannot be undone: the low bits are not in the video.
+The format is in docs/video-format.md. In short: Matroska, in gray, the 8, 10 or 12 HIGH BITS of every pixel (on 8 bits a
+Mono12 or Mono12p value >> 4, Mono10 >> 2, Mono16 >> 8, Mono8 as it is), one frame out for each frame in, a key frame every
+KEYINT frames. What is offered is QUALITIES: H.264 (libx264), H.265 (libx265) or FFV1, without loss (the high bits come back
+bit for bit) or of high quality (a few gray levels of difference at most). "lossless" and "high", the first ones, are H.264 on
+8 bits. H.265 of high quality on 10 and 12 bits is not offered: at the settings tried, the detection lost meteors in it.
+Bits that were dropped cannot be brought back: they are not in the video.
 
 This module makes ONE video and says what it is; it removes nothing and keeps no register. The raw file is only
 read. What decides that a raw file may go, and when, is its caller.
@@ -20,7 +22,7 @@ leaves the raw file as it was and no video that counts:
     3. the file is synced, then read again FROM THE DISK (the cache of the system dropped where the system can):
        its size and SHA-256;
     4. it is checked, at the level asked (CHECKS):
-         "count"    ffprobe finds H.264 frames of the right size, as many as the source holds;
+         "count"    ffprobe finds frames of the codec asked, of the right size, as many as the source holds;
          "read"     also: ffmpeg decodes the whole file without an error, and gives that many frames;
          "compare"  also: the decoded frames are compared with the source. Lossless: the same SHA-256 as what was
                     given. High: the source is read a second time, and no pixel is further than MAX_DIFF gray
@@ -45,6 +47,7 @@ as a list, never through a shell. numpy, when it is installed, makes the 8 high 
 same is done in plain Python.
 """
 
+import collections
 import hashlib
 import os
 import queue
@@ -54,7 +57,7 @@ import tempfile
 import threading
 import time
 
-from meteorlink.recording import events, host, segz, video
+from meteorlink.recording import events, host, segz, video, vidseg
 from meteorlink.recording.formats import video as videofiles
 from meteorlink.recording.frames import frame_to_hi_lo
 
@@ -66,18 +69,31 @@ except ImportError:   # the plain Python ways below do the same, slower
 VERSION = 1
 EXT = ".mkv"
 PART = ".part"
-QUALITIES = {"lossless": 0, "high": 8}                     # name -> crf of libx264
-SPEEDS = ("ultrafast", "superfast", "veryfast", "fast")    # presets of libx264 that are offered
+Format = collections.namedtuple("Format", "codec bits lossless crf")   # codec: as ffprobe names it; crf: None when it has none
+QUALITIES = {                                              # what a night may ask for (the first two names are older than the others)
+    "lossless": Format("h264", 8, True, 0), "high": Format("h264", 8, False, 8),
+    "h264_10_lossless": Format("h264", 10, True, None), "h264_10_high": Format("h264", 10, False, 8),
+    "h265_8_lossless": Format("hevc", 8, True, None), "h265_10_lossless": Format("hevc", 10, True, None),
+    "h265_12_lossless": Format("hevc", 12, True, None), "h265_8_high": Format("hevc", 8, False, 4),
+    "ffv1_8": Format("ffv1", 8, True, None), "ffv1_10": Format("ffv1", 10, True, None), "ffv1_12": Format("ffv1", 12, True, None)}
+CODECS = vidseg.CODECS
+ENCODERS = {"h264": "libx264", "hevc": "libx265", "ffv1": "ffv1"}         # of ffmpeg
+PIX_FMTS = {8: "gray", 10: "gray10le", 12: "gray12le"}
+SPEEDS = ("ultrafast", "superfast", "veryfast", "fast")    # presets of libx264 and libx265 that are offered
+ONE_SPEED = ("standard",)                                  # ffv1 has none
+ONLY = {"h264_10_high": ("ultrafast",),                    # on a night sky the others are slower AND larger (noise kept by their choices)
+        "h265_8_high": ("superfast",)}                     # the only one the detection was tried with without the blocks left out (command())
 CHECKS = ("count", "read", "compare")                      # each one does what the ones before do
 BITS = {"Mono8": 8, "Mono10": 10, "Mono12": 12, "Mono12p": 12, "Mono16": 16}   # pixel formats that can be encoded
 KEYINT = 25            # a key frame every 25 frames: any frame is found in a fraction of a second (measured)
 THREADS = 2            # of libx264: more brings nothing next to the detection (measured)
-MAX_DIFF = 16          # "high": gray levels (of 255) between a pixel and its source, at most (2 measured on a night sky, 8 on the demo videos)
-MEAN_DIFF = 1.0        # ... and between the mean of the absolute differences of a frame
+MAX_DIFF = 16          # not lossless, 8 bits: gray levels (of 255) between a pixel and its source, at most (2 measured on a night sky, 8 on the demo videos)
+MEAN_DIFF = 1.0        # ... and the mean of the absolute differences of a frame (both 4 times more on 10 bits, of 1023)
 TIMEOUT_S = 120        # ffmpeg is stopped beyond this, plus TIMEOUT_FRAME_S per frame
-TIMEOUT_FRAME_S = 2.0
+TIMEOUT_FRAME_S = {"h264": 2.0, "hevc": 12.0, "ffv1": 2.0}   # (libx265 without loss: a frame or two per second on a small machine)
 FRAMES_MAX = events.FRAMES_MAX
 CHUNK = 1 << 22
+_CAN = {}              # (ffmpeg path, its date, encoder) -> the pixel formats it takes (cached: asking costs a process)
 _VERSIONS = {}         # ffmpeg path -> the first line of its -version (cached: asking costs a process)
 
 
@@ -105,11 +121,59 @@ def frame_bytes(w, h, fmt):
     return 2 * n
 
 
-def refusal(fmt):
-    """None, or why frames of this pixel format cannot be encoded (for the page that offers the codec)."""
-    if fmt in BITS:
+def refusal(fmt, quality=None):
+    """None, or why frames of this pixel format cannot be encoded, at all or as quality asks (for the page that offers
+    the codec)."""
+    if fmt not in BITS:
+        return "the pixel format %s cannot be encoded in gray (only %s)" % (fmt or "?", ", ".join(sorted(BITS)))
+    if quality and QUALITIES[quality].bits > max(8, BITS[fmt]):
+        return "%s has %d bits, not %d" % (fmt, BITS[fmt], QUALITIES[quality].bits)
+    return None
+
+
+def speeds(quality):
+    """The speeds of a quality, the quickest first."""
+    return ONE_SPEED if QUALITIES[quality].codec == "ffv1" else ONLY.get(quality, SPEEDS)
+
+
+def limits(quality):
+    """(how far a pixel may be from its source, how far the pixels of a frame may be on average), in levels of its bits."""
+    q = QUALITIES[quality]
+    return (0, 0.0) if q.lossless else (MAX_DIFF << (q.bits - 8), MEAN_DIFF * (1 << (q.bits - 8)))
+
+
+def title(quality):
+    """"H.264, 10 bits, lossless"."""
+    q = QUALITIES[quality]
+    return "%s, %d bits, %s" % (CODECS[q.codec], q.bits, "lossless" if q.lossless else "high quality")
+
+
+def _takes(ff, encoder):
+    """The pixel formats an encoder of this ffmpeg takes, () when it has not that encoder."""
+    try:
+        k = (ff, os.stat(ff).st_mtime_ns, encoder)
+    except OSError:
+        return ()
+    if k not in _CAN:
+        try:
+            out = subprocess.run([ff, "-hide_banner", "-h", "encoder=" + encoder], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL).stdout
+        except (OSError, subprocess.SubprocessError, ValueError):
+            return ()   # (asked again next time)
+        _CAN[k] = tuple(w for line in out.split("\n") if "pixel formats:" in line.lower() for w in line.split(":", 1)[1].split())
+    return _CAN[k]
+
+
+def lacks(quality, ff=None):
+    """None, or why this machine cannot make the videos of this quality, once tools() said that it makes some."""
+    q, ff = QUALITIES[quality], ff or videofiles.tools()[0]
+    if q.bits > 8 and np is None:
+        return "python3-numpy is not installed: 8 bits only"
+    if (q.codec, q.bits) == ("h264", 8):   # (what tools() asks for)
         return None
-    return "the pixel format %s cannot be encoded in 8-bit gray (only %s)" % (fmt or "?", ", ".join(sorted(BITS)))
+    takes = _takes(ff, ENCODERS[q.codec]) if ff else ()
+    if not takes:
+        return "this ffmpeg has no %s (%s)" % (ENCODERS[q.codec], CODECS[q.codec])
+    return None if PIX_FMTS[q.bits] in takes else "the %s of this ffmpeg does not take %d bits" % (ENCODERS[q.codec], q.bits)
 
 
 def tools():
@@ -166,14 +230,31 @@ def high8(data, w, h, fmt):
     return bytes(frame_to_hi_lo(data, w, h, fmt)[0])
 
 
-def _differ(a, b):
-    """(largest, sum) of the absolute differences between two frames of 8-bit pixels."""
+def high_bits(data, w, h, fmt, bits):
+    """The high bits of every pixel of a raw frame, as the video holds them: a byte each (high8), or a little endian 16-bit
+    word each for 10 and 12 (with numpy only: lacks())."""
+    if bits == 8:
+        return high8(data, w, h, fmt)
+    n = w * h
+    if fmt == "Mono12p":
+        b = np.frombuffer(data, np.uint8, 3 * n // 2).reshape(-1, 3).astype(np.uint16)
+        v = np.empty(n, "<u2")
+        v[0::2] = b[:, 0] | ((b[:, 1] & 0x0F) << 8)
+        v[1::2] = (b[:, 1] >> 4) | (b[:, 2] << 4)
+    else:
+        v = np.frombuffer(data, "<u2", n)
+    return ((v >> (BITS[fmt] - bits)) & ((1 << bits) - 1)).astype("<u2").tobytes()
+
+
+def _differ(a, b, bits=8):
+    """(largest, sum) of the absolute differences between two frames, as high_bits() gives them."""
     if a == b:
         return 0, 0
     if np is not None:
-        x, y = np.frombuffer(a, np.uint8), np.frombuffer(b, np.uint8)
+        t = np.uint8 if bits == 8 else "<u2"
+        x, y = np.frombuffer(a, t), np.frombuffer(b, t)
         d = np.maximum(x, y)
-        d -= np.minimum(x, y)   # (in 8 bits: twice as fast as the difference of wider numbers)
+        d -= np.minimum(x, y)   # (in their own width: twice as fast as the difference of wider numbers)
         return int(d.max()), int(d.sum(dtype=np.uint64))
     top = total = 0
     for x, y in zip(a, b):
@@ -293,13 +374,13 @@ class Source:
         except OSError:
             return False
 
-    def pixels(self):
+    def pixels(self, bits=8):
         """As _pixels(), read by a thread a few frames ahead: the disk and the decompression do not wait for ffmpeg, nor
         ffmpeg for them (measured on a Raspberry Pi 5: without it a segment took longer to compare than to record)."""
-        return _ahead(self._pixels())
+        return _ahead(self._pixels(bits))
 
-    def _pixels(self):
-        """The 8 high bits of each frame, in order. A .binz: every frame is checked against its CRC-32. A .bin, which
+    def _pixels(self, bits):
+        """The high bits of each frame (high_bits()), in order. A .binz: every frame is checked against its CRC-32. A .bin, which
         has none: sha256 is the one of the bytes that were read, once all of them were (who removes the file asks
         whether they were the ones it knows)."""
         n = self.w * self.h
@@ -307,12 +388,12 @@ class Source:
             if self.packed:
                 # (split Mono12p: the 8 high bits are in the file as they are; view() checks the CRC-32 of the frame as read()
                 # does, without making the frame when the C module is there)
-                split = self.fmt == "Mono12p" and self.reader.transform == segz.T_SPLIT12P
+                split = bits == 8 and self.fmt == "Mono12p" and self.reader.transform == segz.T_SPLIT12P
                 for k in range(self.frames):
                     data = self.reader.view(k) if split else self.reader.read(k)
                     if len(data) != self.fb:
                         raise EncodeError("%s: frame %d has %d bytes" % (self.path, k, len(data)))
-                    yield bytes(memoryview(data.planes)[:n]) if split and data.planes is not None else high8(data, self.w, self.h, self.fmt)
+                    yield bytes(memoryview(data.planes)[:n]) if split and data.planes is not None else high_bits(data, self.w, self.h, self.fmt, bits)
             else:
                 h = hashlib.sha256()
                 with open(self.path, "rb") as f:
@@ -321,7 +402,7 @@ class Source:
                         if len(data) != self.fb:
                             raise EncodeError("%s: frame %d is cut short" % (self.path, k))
                         h.update(data)
-                        yield high8(data, self.w, self.h, self.fmt)
+                        yield high_bits(data, self.w, self.h, self.fmt, bits)
                 if self.sha256 not in (None, h.hexdigest()):
                     raise EncodeError("%s does not read twice the same" % self.path)
                 self.sha256 = h.hexdigest()
@@ -338,15 +419,26 @@ def _arg(path):
 
 
 def command(ff, w, h, fps, quality, speed, threads, out):
-    """The command that encodes 8-bit gray frames given on its standard input into the file out."""
+    """The command that encodes gray frames, as high_bits() gives them, given on its standard input into the file out."""
+    q = QUALITIES[quality]
+    pix, gop = PIX_FMTS[q.bits], ["-g", str(KEYINT), "-keyint_min", str(KEYINT)]
     # "+gray": ffmpeg ends with an error rather than choosing another pixel format, and converts nothing by itself;
     # full range said on both sides: no value is scaled; passthrough: no frame is repeated nor dropped to hold a rate
     # mbtree=0: veryfast and fast give fewer bits to what does not last, a meteor for one (on the
-    # demo videos a pixel was 64 gray levels away from its source with fast, 8 without it); ultrafast and superfast never do
+    # demo videos a pixel was 64 gray levels away from its source with fast, 8 without it); ultrafast and superfast never do.
+    # cutree=0: the same of libx265, whose quick presets leave out blocks that
+    # changed little (early-skip, rskip): with them the detection lost 4 or 5 meteors of 20, with none 1; open-gop=0: without it a frame could need the group before its key frame. On 10 bits libx264 is
+    # without loss with qp 0 only, crf 0 is not. ffv1: each frame apart, in slices that have a CRC each
+    if q.codec == "h264":
+        enc = ["-c:v", "libx264", "-preset", speed] + (["-qp", "0"] if q.crf is None else ["-crf", str(q.crf)]) + gop + ["-x264-params", "mbtree=0"]
+    elif q.codec == "hevc":
+        enc = ["-c:v", "libx265", "-preset", speed] + ([] if q.crf is None else ["-crf", str(q.crf)]) + gop + [
+            "-x265-params", "log-level=error:cutree=0:open-gop=0:pools=%d%s" % (threads, ":lossless=1" if q.lossless else ":early-skip=0:rskip=0")]
+    else:
+        enc = ["-c:v", "ffv1", "-level", "3", "-g", "1", "-slices", "4", "-slicecrc", "1"]
     return [ff, "-hide_banner", "-nostdin", "-loglevel", "error", "-xerror", "-y",
-            "-f", "rawvideo", "-pix_fmt", "gray", "-color_range", "pc", "-s", "%dx%d" % (w, h), "-r", "%g" % fps, "-i", "pipe:0", "-an",
-            "-c:v", "libx264", "-preset", speed, "-crf", str(QUALITIES[quality]), "-g", str(KEYINT), "-keyint_min", str(KEYINT),
-            "-x264-params", "mbtree=0", "-pix_fmt", "+gray", "-color_range", "pc", "-fps_mode", "passthrough", "-threads", str(threads), "-f", "matroska", _arg(out)]
+            "-f", "rawvideo", "-pix_fmt", pix, "-color_range", "pc", "-s", "%dx%d" % (w, h), "-r", "%g" % fps, "-i", "pipe:0", "-an"] + enc + [
+            "-pix_fmt", "+" + pix, "-color_range", "pc", "-fps_mode", "passthrough", "-threads", str(threads), "-f", "matroska", _arg(out)]
 
 
 class _Run:
@@ -400,8 +492,8 @@ class _Run:
         return rc, ("took too long, stopped" if self.late else " ".join(said.split())[-300:])
 
 
-def _limit(frames):
-    return TIMEOUT_S + TIMEOUT_FRAME_S * frames
+def _limit(frames, quality="high"):
+    return TIMEOUT_S + TIMEOUT_FRAME_S[QUALITIES[quality].codec] * frames
 
 
 def _go_on(stop, folder, k, what):
@@ -416,10 +508,10 @@ def _go_on(stop, folder, k, what):
             raise EncodeError(closed)
 
 
-def _feed(cmd, src, folder, stop, say):
+def _feed(cmd, src, folder, quality, stop, say):
     """Gives the frames of the source to ffmpeg. Returns the SHA-256 of what it was given."""
-    run = _Run(cmd, _limit(src.frames), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
-    h, broken, pixels = hashlib.sha256(), False, src.pixels()
+    run = _Run(cmd, _limit(src.frames, quality), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+    h, broken, pixels = hashlib.sha256(), False, src.pixels(QUALITIES[quality].bits)
     try:
         for k, px in enumerate(pixels):
             _go_on(stop, folder, k, "%s was encoded" % src.path)
@@ -469,8 +561,8 @@ def _on_disk(path):
     return n, h.hexdigest(), _state(path)
 
 
-def _probe(fp, path, src):
-    """ffprobe: H.264 frames of the size of the source, as many as it holds (the packets, not decoded). (The pixel
+def _probe(fp, path, src, quality="high"):
+    """ffprobe: frames of this codec, of the size of the source, as many as it holds (the packets, not decoded). (The pixel
     format is not asked: a decoder gives these gray frames as gray or as 4:2:0 with an even chroma, as it likes.)"""
     cmd = [fp, "-v", "error", "-f", "matroska", "-select_streams", "v:0", "-count_packets", "-show_entries",
            "stream=codec_name,width,height,nb_read_packets", "-of", "default=noprint_wrappers=1", _arg(path)]
@@ -479,7 +571,7 @@ def _probe(fp, path, src):
     except (OSError, subprocess.SubprocessError) as e:
         raise EncodeError("ffprobe could not read %s: %s" % (path, type(e).__name__))
     got = dict(line.split("=", 1) for line in out.stdout.decode("utf-8", "replace").split("\n") if "=" in line)
-    want = {"codec_name": "h264", "width": str(src.w), "height": str(src.h), "nb_read_packets": str(src.frames)}
+    want = {"codec_name": QUALITIES[quality].codec, "width": str(src.w), "height": str(src.h), "nb_read_packets": str(src.frames)}
     wrong = ["%s is %s, not %s" % (k, got.get(k, "missing"), v) for k, v in want.items() if got.get(k) != v]
     if out.returncode != 0 or wrong:
         said = " ".join(out.stderr.decode("utf-8", "replace").split())[-200:]
@@ -489,11 +581,14 @@ def _probe(fp, path, src):
 def _decode(ff, path, src, threads, fed, quality, compare, folder, stop, say):
     """Decodes the whole file. compare: its frames are compared with the source (see the top of the module).
     Returns (largest difference, mean difference) when compared, else (None, None)."""
+    q, (most, mean) = QUALITIES[quality], limits(quality)
     cmd = [ff, "-v", "error", "-nostdin", "-xerror", "-err_detect", "explode", "-threads", str(threads), "-f", "matroska", "-i", _arg(path),
-           "-map", "0:v:0", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", "-"]   # (passthrough: a frame lost is not filled)
-    run = _Run(cmd, _limit(src.frames), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
-    fb, n, h, top, total = src.w * src.h, 0, hashlib.sha256(), 0, 0
-    again = src.pixels() if compare and quality != "lossless" else None
+           "-map", "0:v:0", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", PIX_FMTS[q.bits], "-"]   # (passthrough: a frame lost is not filled)
+    run = _Run(cmd, _limit(src.frames, quality), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+    n, h, top, total = 0, hashlib.sha256(), 0, 0
+    pixels = src.w * src.h
+    fb = pixels * (1 if q.bits == 8 else 2)
+    again = src.pixels(q.bits) if compare and not q.lossless else None
     try:
         while True:
             _go_on(stop, folder, n, "%s was checked" % path)
@@ -505,10 +600,10 @@ def _decode(ff, path, src, threads, fed, quality, compare, folder, stop, say):
             if n >= src.frames:
                 raise EncodeError("%s decodes more frames than the %d of its source" % (path, src.frames))
             if again is not None:
-                big, add = _differ(px, next(again))
-                if big > MAX_DIFF or add > MEAN_DIFF * fb:
+                big, add = _differ(px, next(again), q.bits)
+                if big > most or add > mean * pixels:
                     raise EncodeError("%s: frame %d is too far from its source (a pixel %d gray levels away, %.2f on average)" % (
-                        path, n, big, add / fb))
+                        path, n, big, add / pixels))
                 top, total = max(top, big), total + add
             elif compare:
                 h.update(px)
@@ -532,9 +627,9 @@ def _decode(ff, path, src, threads, fed, quality, compare, folder, stop, say):
         return None, None
     if again is None:
         if h.hexdigest() != fed:
-            raise EncodeError("%s does not decode to the 8 high bits of its source" % path)
+            raise EncodeError("%s does not decode to the %d high bits of its source" % (path, q.bits))
         return 0, 0.0
-    return top, round(total / (fb * n), 4)
+    return top, round(total / (pixels * n), 4)
 
 
 # ------------------------------------------------------------------------------------------------------------------ #
@@ -597,7 +692,7 @@ def encode_file(src, quality, speed="superfast", check="read", geometry=None, fp
     Returns the sheet of the video (see docs/video-format.md). EncodeError when it cannot be made or does not pass
     its check: nothing is left then (but in a folder marked read only meanwhile, where nothing is removed either),
     and the raw file is as it was in every case."""
-    if quality not in QUALITIES or speed not in SPEEDS or check not in CHECKS:
+    if quality not in QUALITIES or speed not in speeds(quality) or check not in CHECKS:
         raise EncodeError("quality %r, speed %r, check %r: not offered" % (quality, speed, check))
     check_threads = threads if check_threads is None else check_threads
     if any(type(t) is not int or not 1 <= t <= 64 for t in (threads, check_threads)) or not isinstance(fps, (int, float)) or not 1 <= fps <= 1000:
@@ -608,7 +703,10 @@ def encode_file(src, quality, speed="superfast", check="read", geometry=None, fp
         raise EncodeError("%s: a video is named %s" % (dst, EXT))
     folder, part = os.path.dirname(dst), dst + PART
     ff, fp = tools()
-    source = Source(src, geometry)
+    source, q = Source(src, geometry), QUALITIES[quality]
+    why = refusal(source.fmt, quality) or lacks(quality, ff)
+    if why:
+        raise EncodeError("%s: %s" % (src, why))
     if os.path.lexists(dst):
         raise EncodeError("%s exists: nothing is replaced" % dst)
     _at("part")
@@ -624,13 +722,13 @@ def encode_file(src, quality, speed="superfast", check="read", geometry=None, fp
     try:
         t0 = time.monotonic()
         _at("encode")
-        fed = _feed(command(ff, source.w, source.h, fps, quality, speed, threads, part), source, folder, stop, say)
+        fed = _feed(command(ff, source.w, source.h, fps, quality, speed, threads, part), source, folder, quality, stop, say)
         t1 = time.monotonic()
         _at("sync")
         _go_on(stop, folder, 0, "%s was encoded" % src)
         size, digest, state = _on_disk(part)
         _at("check")
-        _probe(fp, part, source)
+        _probe(fp, part, source, quality)
         top = mean = None
         if check != "count":
             top, mean = _decode(ff, part, source, check_threads, fed, quality, check == "compare", folder, stop, say)
@@ -658,11 +756,11 @@ def encode_file(src, quality, speed="superfast", check="read", geometry=None, fp
             raise EncodeError("%s could not be encoded: %s" % (src, e))
         raise
     sheet = {"version": VERSION, "file": os.path.basename(dst), "bytes": size, "sha256": digest,
-             "container": "matroska", "codec": "h264", "quality": quality, "crf": QUALITIES[quality], "speed": speed,
-             "keyint": KEYINT, "frames": source.frames, "width": source.w, "height": source.h, "fps": float(fps), "bits": 8,
+             "container": "matroska", "codec": q.codec, "quality": quality, "crf": q.crf, "speed": speed,
+             "keyint": 1 if q.codec == "ffv1" else KEYINT, "frames": source.frames, "width": source.w, "height": source.h, "fps": float(fps), "bits": q.bits,
              "pixels_sha256": fed,
              "source": {"file": os.path.basename(src), "bytes": source.stat[0], "pixel_format": source.fmt,
-                        "bits": BITS[source.fmt], "shift": BITS[source.fmt] - 8, "frame_bytes": source.fb},
+                        "bits": BITS[source.fmt], "shift": BITS[source.fmt] - q.bits, "frame_bytes": source.fb},
              "check": {"level": check}, "seconds": {"encode": round(t1 - t0, 3), "check": round(t2 - t1, 3)},
              "encoder": ffmpeg_version(ff)}
     if source.sha256:
@@ -680,7 +778,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=main.__doc__)
     ap.add_argument("file")
     ap.add_argument("quality", choices=list(QUALITIES))
-    ap.add_argument("speeds", nargs="+", choices=SPEEDS)
+    ap.add_argument("speeds", nargs="+", choices=SPEEDS + ONE_SPEED)
     ap.add_argument("--fps", type=float, default=25.0)
     ap.add_argument("--with-parent", type=int, metavar="PID", help="end once this program is no more the child of that process")
     a = ap.parse_args(argv)

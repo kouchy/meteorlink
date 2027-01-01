@@ -858,7 +858,7 @@ def camera_status(now, night, procs, state, fl, disks, internal, many, alert):
 def disk_rate(on):
     """(GB/h that stay on a disk, GB still to come before anything goes) for the cameras (their blocks) that record on it. A night
     that keeps only its meteors fills its buffer, then only its events stay (counted as a share of the raw data); one recorded in
-    full in 8-bit videos keeps the videos, and the raw files its encoder does not get to (once a first one was encoded)."""
+    full in videos keeps the videos, and the raw files its encoder does not get to (once a first one was encoded)."""
     rate = room = 0.0
     for x in on:
         r = x["disk"]["rate_gb_h"] or 0

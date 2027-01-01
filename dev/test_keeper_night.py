@@ -347,7 +347,7 @@ def test_encoder(tmp):
         state, out = night(tmp, name, key=name == "enc-witness", key_mode="witness", keep=keep is not None, mode="meteors", more=keep, fmdt=trk)
         p = nightrun.read_json(nightrun.files(state)["plan"], {})
         if name == "enc-why":   # (what Campaign writes for a scheduled evening whose codec cannot be made)
-            nightrun.write_json(nightrun.files(state)["plan"], dict(p, codec_why="8-bit video: no ffmpeg"))
+            nightrun.write_json(nightrun.files(state)["plan"], dict(p, codec_why="video: no ffmpeg"))
         if codec:
             nightrun.write_json(nightrun.files(state)["plan"], dict(p, codec=codec, **({"driver": dict(p["driver"], features=["fmdt_run"])} if name == "enc-mute" else {})))
         pr = tr.start(state, {"FAKE_DRIVER_SEGMENTS": "1"})
@@ -367,7 +367,7 @@ def test_encoder(tmp):
         if want:
             check("a plan that asks for the events in a video: the record of the launch says so, an encoder is started for it, and the log says what it replaces",
                   rec.get("codec") == good and rec["mode"] == ("meteors" if keep else "full") and ("--threads 2 --check-threads 1" in cmd) == (keep is None) and "tools/encoder.py" in cmd and "--launch 1" in cmd
-                  and "--with-parent %d" % pr.pid in cmd and ("each event is" if keep else "each segment is") + " REPLACED by a checked 8-bit video" in log, (rec, cmd, log[-400:]))
+                  and "--with-parent %d" % pr.pid in cmd and ("each event is" if keep else "each segment is") + " REPLACED by a checked video" in log, (rec, cmd, log[-400:]))
             check("... after the driver and FMDT for the processor", nice == min(19, os.getpriority(os.PRIO_PROCESS, 0) + (19 if keep else 10)), nice)
             check("... and run.json, for Monitor: its pid, its codec, the launch; then that the launch is over", said and (said["pid"], said["codec"], said["n"], said["mode"], said["off"], said["why"])
                   == (pid, good, 1, rec["mode"], None, None) and tr.run_of(state)["encoder"]["pid"] is None and tr.run_of(state)["encoder"]["off"] == "the launch is over", (said, tr.run_of(state).get("encoder")))
@@ -381,7 +381,7 @@ def test_encoder(tmp):
         else:
             check("%s: no encoder, no codec in the record of the launch%s" % (name, ", and the log says why" if codec else ""), rc == 0 and "codec" not in rec
                   and (said is None if not codec and name != "enc-why" else said["why"] and said["pid"] is None) and pid is None and not lines(out) and ("what it records stays raw" in log) == bool(codec)
-                  and ("8-bit video: no ffmpeg: this night stays raw" in log) == (name == "enc-why") and ("does not announce its segments" in log) == (name == "enc-mute"), (rec, log[-300:]))
+                  and ("video: no ffmpeg: this night stays raw" in log) == (name == "enc-why") and ("does not announce its segments" in log) == (name == "enc-mute"), (rec, log[-300:]))
 
 
 def main():

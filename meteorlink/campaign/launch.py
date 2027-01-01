@@ -236,12 +236,12 @@ def plan_of(p, unattended=False):
             keep, why = None, "the trial key of the keeper could not be looked at (%s: %s)" % (type(e).__name__, e)
         if keep or why:
             plan["keep"] = keep or {"mode": keepmode.FULL, "why": why}
-    want, err = codec.asked(p)   # Codec: the raw files, or a checked 8-bit video in their place (the encoder of the night)
+    want, err = codec.asked(p)   # Codec: the raw files, or a checked video in their place (the encoder of the night)
     if err and unattended is not True:
         return None, err
     if want or err:
         kept = plan.get("keep") or {}
-        why = err or codec.refusal(codec.pixel_format(m, settings), chk.get("features"), kept.get("mode") != keepmode.METEORS)
+        why = err or codec.refusal(codec.pixel_format(m, settings), chk.get("features"), kept.get("mode") != keepmode.METEORS, want)
         if not why and kept.get("asked") == keepmode.METEORS and kept.get("mode") == keepmode.FULL:   # asked for the events, not for a whole night
             why = "the codec was chosen for the meteors only"
         if why and unattended is not True:
@@ -465,7 +465,7 @@ def defaults():
             "until": (day.date() + dt.timedelta(days=1)).strftime("%Y-%m-%dT05:45:00"),
             "cameras": cams, "drivers": ds, "presets": presets.listing(),
             "preset_for": {c["key"]: presets.for_camera(c.get("model")) for c in cams if c.get("key")},
-            "codec": {"why": encode.available(), "formats": sorted(encode.BITS), "speeds": list(encode.SPEEDS), "speed": codec.SPEED, "margin": codec.MARGIN,
+            "codec": {"why": encode.available(), "formats": sorted(encode.BITS), "speeds": list(encode.SPEEDS), "qualities": codec.qualities(), "speed": codec.SPEED, "margin": codec.MARGIN,
                       "known": codec.known()},
             "last": dict({k: plan.get(k) for k in ("settings", "compress", "restart_after_reboot",
                                                    "segment_s", "min_free_gb", "ram_mb", "campaign")},

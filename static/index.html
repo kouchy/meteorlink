@@ -266,8 +266,13 @@
       <span class="note" id="pixInfo"></span>
     </div>
     <div class="row" id="codecSel" data-adv>
-      <label title="What the night is kept in. Raw: the files of the camera driver, every bit. 8-bit: while the night records, each raw file is encoded in a video of the 8 high bits of its pixels, compared with it image by image, then REMOVED. Lossless: these 8 bits come back exactly. High quality: a few gray levels of difference at most, and smaller files. FMDT works on 8 bits too. Chosen again for each start">Codec
-        <select name="codec" id="f_codec"></select></label>
+      <label title="What the night is kept in. Raw: the files of the camera driver, every bit. Else, while the night records, each raw file is encoded in a video, compared with it image by image, then REMOVED. H.264: the quickest to encode for its size. H.265: slower, smaller in high quality. FFV1: no loss ever, quick, and any image is shown at once. Chosen again for each start">Codec
+        <select id="f_codecName"></select></label>
+      <select name="codec" id="f_codec" hidden></select>
+      <label id="f_codecBitsL" hidden title="How many of the bits of each pixel are kept, the high ones. 8: the smallest files; FMDT works on 8 bits too. 10 and 12: more of the faint trail of a meteor, and files several times larger (without loss, most of it is the noise of the sky)">Bits
+        <select id="f_codecBits"></select></label>
+      <label id="f_codecLossL" hidden title="Lossless: the bits kept come back exactly. High quality: a few gray levels of difference at most, and smaller files">Quality
+        <select id="f_codecLoss"></select></label>
       <label id="f_codecSpeedL" hidden title="How much time the encoder takes for each image: ultrafast is the quickest and makes the largest files, fast the slowest and the smallest. A full recording needs a speed that holds the rate of the camera: Measure the encoder says which ones do on this machine">Speed
         <select name="codec_speed" id="f_codecSpeed"></select></label>
       <span class="note" id="f_codecNote"></span>

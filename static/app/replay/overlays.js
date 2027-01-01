@@ -375,7 +375,7 @@ function rShow(f) {   // a frame that came: drawn, with its facts
     .concat(gtEntries().filter(e => R.g >= e.gbeg && R.g <= e.gend).map(e => 'truth: ' + e.class));
   $('#r_info').classList.remove('err');
   $('#r_info').removeAttribute('data-changed');
-  $('#r_info').textContent = `${utcStr(meta.utc)} · ${meta.video || (meta.event ? meta.event + ' (event)' : meta.segment)}${meta.encoded ? ` · 8 bits (${meta.encoded})` : meta.fmt ? ' · ' + meta.fmt : ''} · frame ${meta.frame + 1}/${meta.frames} · global ${meta.g + 1}/${I.total}` +
+  $('#r_info').textContent = `${utcStr(meta.utc)} · ${meta.video || (meta.event ? meta.event + ' (event)' : meta.segment)}${meta.encoded ? ` · ${meta.bits || 8} bits (${meta.encoded})` : meta.fmt ? ' · ' + meta.fmt : ''} · frame ${meta.frame + 1}/${meta.frames} · global ${meta.g + 1}/${I.total}` +
     (I.live ? (R.follow ? ' · LIVE' : ` · ${fmtDur(rSecs(meta.g, I.total - 1))} behind live`) : '') +
     ` · levels ${meta.black}-${meta.white}` + (here.length ? ' · ' + here.join(', ') : '') +
     ` · ${f.kb < 10 ? f.kb.toFixed(1) : Math.round(f.kb)} kB ${packName(meta)} · ${Math.round(f.ms)} ms`;

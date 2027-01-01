@@ -343,7 +343,7 @@ writing.
 |---|---|
 | `list_segments(folder, both=False)` | one file per segment in time order; `both=True`: every file, for the sizes on disk |
 | `frame_count(path)` | the rows of the `.csv` next to the video (the encoder checked that they are as many as its frames); `ffprobe` counts them when there is no `.csv` |
-| `read_frame(path, k, w, h)` | frame k, 8-bit gray: `ffmpeg` decodes the block that holds it (from a key frame to a later one, 25 frames at most; the key frames are read in the file), and the last blocks are kept in memory (400 MiB for the whole process); several requests for one block share its decoding |
+| `read_frame(path, k, w, h)` | frame k, in the format `pixel_format(path)` says (`Mono8`, `Mono10`, `Mono12`): `ffmpeg` decodes the block that holds it (from a key frame to a later one, 25 frames at most; the key frames are read in the file), and the last blocks are kept in memory (400 MiB for the whole process); several requests for one block share its decoding |
 | `read_ahead(places)` | the blocks of these places (path, k, w, h) are decoded meanwhile, two that follow each other with one `ffmpeg` (`RUN`), by one thread for the whole process that ends when nothing is wanted any more; no decoding is awaited, no error is said; nothing is made ahead when it would push out a block in use (a second playback at the same time). While the layout of a file is not known, it is read first: its blocks are to be asked again |
 | `prepare(places)` | the same for a page that stands on a frame: what another place wanted so is dropped, and the answer is how far all is, 0 to 1 |
 | `played(path, k, w, h)` | a playback has gone past the block of frame k: the first one to leave the memory |
@@ -365,18 +365,18 @@ in a small temporary file of the system (`-f framecrc`), and those times must be
 many frames from another place are refused. `Night.video_frames(s, k, n)` and `Night.has_video()` tell who must know that a
 frame is not as its session file describes it (the extracts and the runs of the Catalog refuse those).
 
-In `replay.Night` a segment that is a video has `video` true, `fmt` `"Mono8"` and `fb` width × height, whatever its
-session file says; the `meta` of each of its frames has `"fmt": "Mono8"` and `"encoded": "H.264"`, so that all
-that turns a frame into an image treats it as an 8-bit one. Its numbers, its times (`_load_csv`) and its place in
+In `replay.Night` a segment that is a video has `video` true, `codec`, and the `fmt` (`"Mono8"`, `"Mono10"`, `"Mono12"`) and `fb` of its
+video, whatever its session file says: read in the register of the encoder, else in the file. The `meta` of each of its frames has that
+`"fmt"`, `"encoded": "H.264"` and `"bits"`, so that all that turns a frame into an image treats it as such a one. Its numbers, its times (`_load_csv`) and its place in
 the night are those of the segment: nothing is read in the video for them. `events.images_path` gives the video of
 an event when it is all that is left of its frames, and `Night._frame` reads it the same way for a segment that
 is gone. `events.verify` refuses such an event for now: its sheet describes the file it was made from.
 
 ### encode: a file of raw frames in a checked video
 
-`encode.py` turns one closed file of raw frames (a segment or an event, `.bin` or `.binz`) into an 8-bit H.264 video
+`encode.py` turns one closed file of raw frames (a segment or an event, `.bin` or `.binz`) into a video
 of the same name next to it ([the format](../../video-format.md)). It makes one video and returns its sheet: it
-**removes nothing** and keeps no register, and the raw file is only read. Nothing calls it yet.
+**removes nothing** and keeps no register, and the raw file is only read. The encoder calls it.
 
 ```python
 sheet = encode.encode_file(src, "high", speed="superfast", check="read")   # EncodeError: no video is left
@@ -384,12 +384,14 @@ sheet = encode.encode_file(src, "high", speed="superfast", check="read")   # Enc
 
 | Name | What it is |
 |---|---|
-| `QUALITIES` | `lossless` (crf 0) and `high` (crf 8) |
-| `SPEEDS` | the presets of libx264 that are offered: `ultrafast`, `superfast`, `veryfast`, `fast` |
+| `QUALITIES` | name → `Format(codec, bits, lossless, crf)`: [the list](../../video-format.md#3-the-file). `lossless` and `high` are H.264 on 8 bits |
+| `speeds(quality)` | `SPEEDS`, the presets of libx264 and libx265 that are offered (`ultrafast`, `superfast`, `veryfast`, `fast`); FFV1: `standard` alone; `h264_10_high`: `ultrafast` alone, `h265_8_high`: `superfast` alone (`ONLY`) |
+| `limits(quality)`, `title(quality)` | how far a pixel may be from its source; its name in words |
+| `lacks(quality)` | `None`, or why this machine cannot make it (the encoder or its bits missing from ffmpeg, no numpy for 10 and 12 bits) |
 | `CHECKS` | `count`, `read`, `compare`: each does what the ones before do |
-| `BITS` | the pixel formats that can be encoded, and their bits; `refusal(fmt)` says why another one cannot |
+| `BITS` | the pixel formats that can be encoded, and their bits; `refusal(fmt, quality)` says why another one cannot, or has fewer bits than the quality |
 | `available()` | `None`, or why no video can be encoded here (no ffmpeg, no ffprobe, no libx264) |
-| `high8(data, w, h, fmt)` | the 8 high bits of every pixel of a raw frame |
+| `high8(data, w, h, fmt)`, `high_bits(..., bits)` | the 8 high bits of every pixel of a raw frame; the 8, 10 or 12 ones |
 | `Stopped` | the `EncodeError` raised when `stop()` of the caller said to end |
 
 The source must be closed and whole: a `.binz` with its footer, a `.bin` of a whole number of frames (its size and
@@ -563,7 +565,7 @@ it stops by itself once it is no more the child of that process.
 #### encoder: the events and the segments in videos
 
 `encoder.py` (the program `tools/encoder.py`) replaces the raw file of each event by a [checked video](../../video-format.md)
-of its 8 high bits, or, in a full recording, the one of each segment. It is a program apart from the keeper, which never knows of it: `events.verify` answers for an event
+of its high bits, or, in a full recording, the one of each segment. It is a program apart from the keeper, which never knows of it: `events.verify` answers for an event
 whether its frames are in the raw file or in the video. Only a launch whose record holds `"codec": {"quality", "speed"}`
 is touched: its events when its mode is `meteors`, its segments when it is `full`. The night runner writes `codec` from the plan of the night, where Start puts it (`campaign/codec.py`).
 

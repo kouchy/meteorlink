@@ -6,7 +6,7 @@ import {camBusy, fillFolders, nightBase, outPath, tabFolder, updActions} from '.
 import {tzLabel} from '../header.js';
 import {poll} from '../monitor/status.js';
 import {blackCalibrate, blackText, blackUncalibrated, cmpMeasure, updBlack, updCmp} from './camera.js';
-import {codecOn, codecRaw, codecText} from './codec.js';
+import {codecKeepsAll, codecOn, codecRaw, codecText} from './codec.js';
 import {campreFill, camFill, camOf, camScan, driverOf, hasSetting, setCams, setEffective, setFields, setSetting, setValues} from './drivers.js';
 import {durMin, durTyped, effPix, fillCodecs, rateNow, untilNow, untilSet, untilUtc, untilVal, updPix} from './kind.js';
 import {setKeep, updMode} from './options.js';
@@ -234,14 +234,14 @@ export function init() {
     const bad = common.filter(c => c.level === 'error'), warn = common.filter(c => c.level === 'warn');
     const row = (k, v) => `<tr><td>${k}</td><td class="mono">${esc(v)}</td></tr>`;
     const adds = [...new Set(all.flat().filter(c => c.appends).map(c => c.appends))];   // folders that already hold a recording
-    const eight = tabs.filter(codecOn).map(x => (camOf(x.camera) || {}).name || x.camera);
+    const cut = tabs.filter(x => codecOn(x) && !codecKeepsAll(x)), eight = tabs.filter(codecOn).map(x => (camOf(x.camera) || {}).name || x.camera);
     const where = [...new Set(tabs.map(x => (x.base || {}).name).filter(Boolean))];   // the folders of the nights written (each camera its own)
     const html = `<div class="srcbar ${real ? 'camera' : 'demo'}">${real ? `⚠ REAL NIGHT · ${real > 1 ? real + ' REAL CAMERAS record' : 'the REAL CAMERA records'} into ${esc(where.join(' and ') || 'the chosen folder')}`
       : `SIMULATED NIGHT · no real camera`}</div>` +
       (fd.keep === 'meteors' ? `<p class="lvl warn"><b>METEORS ONLY: the images that hold no meteor are REMOVED during the night</b>, once they are ${esc(fd.keep_buffer_min || 60)} min old, ` +
         `and cannot be brought back. Each meteor FMDT finds stays with ${esc(fd.keep_margin_s || 2)} s before and after; a meteor FMDT misses is lost. For a night to keep whole, cancel and choose <b>Full recording</b>.</p>` : '') +
-      (eight.length ? `<p class="lvl warn"><b>8 BITS, NO WAY BACK${eight.length < tabs.length ? ` for ${esc(eight.join(', '))}` : ''}: the raw file of each ${fd.keep === 'meteors' ? 'event' : 'segment'} is REMOVED</b> once its video was compared with it. ` +
-        'The low bits of the pixels cannot be brought back. To keep them, cancel and choose the codec <b>Raw</b>.</p>' : '') +
+      (eight.length ? `<p class="lvl warn"><b>${cut.length ? 'FEWER BITS, NO WAY BACK' : 'VIDEOS IN THE PLACE OF THE RAW FILES'}${eight.length < tabs.length ? ` for ${esc(eight.join(', '))}` : ''}: the raw file of each ${fd.keep === 'meteors' ? 'event' : 'segment'} is REMOVED</b> once its video was compared with it. ` +
+        (cut.length ? 'The low bits of the pixels cannot be brought back. ' : 'Every bit of the camera stays. ') + 'To keep the raw files, cancel and choose the codec <b>Raw</b>.</p>' : '') +
       (adds.length ? `<p class="lvl warn"><b>${adds.length > 1 ? 'These folders exist already' : 'This folder exists already'} and ${adds.length > 1 ? 'hold' : 'holds'} a recording:</b> ${adds.map(a => `<span class="mono">${esc(a)}</span>`).join(', ')}. ` +
         `The new acquisition is added to it: nothing is erased, the Viewer shows both one after the other, as one night. For a night of its own, cancel and give another name.</p>` : '') +
       (bad.length ? `<p class="lvl error">${bad.length} pre-flight check${bad.length > 1 ? 's' : ''} FAILED${many ? ' (every camera)' : ''}:</p><table class="pft">${pfRows(bad)}</table>` : '') +

@@ -41,6 +41,7 @@ def test_asked():
     check("nothing asked, or Raw: the files of the driver", ask({}) == ask({"codec": "raw"}) == ask({"codec": ""}) == ask({"codec": "raw", "codec_speed": "x"}) == (None, None))
     check("a codec with its speed; superfast when none is given", ask({"codec": "high"}) == (HIGH, None)
           and ask({"codec": "Lossless", "codec_speed": "fast"}) == ({"quality": "lossless", "speed": "fast"}, None))
+    check("ffv1 has one speed, whatever the page sends", ask({"codec": "ffv1_10", "codec_speed": "fast"}) == ({"quality": "ffv1_10", "speed": "standard"}, None))
     for bad in ({"codec": "h265"}, {"codec": "high", "codec_speed": "slow"}, {"codec": ["high"]}):
         c, why = ask(bad)
         check("refused, and why: %r" % (bad,), c is None and why, (c, why))
@@ -53,6 +54,11 @@ def test_refusal():
         check("a colour format: refused", "BayerRG8" in (ref("BayerRG8", ok, True) or ""))
         check("a driver that does not announce its segments: refused for a full recording, not for the events", "segments" in (ref("Mono12p", [], True) or "")
               and ref("Mono12p", None, False) is None)
+        with mock.patch.object(encode, "lacks", lambda q: None):
+            check("more bits than the camera gives: refused; as many: not", "fewer bits" in ref("Mono8", ok, True, {"quality": "ffv1_10"}) and ref("Mono10", ok, True, {"quality": "ffv1_10"}) is None)
+        with mock.patch.object(encode, "lacks", lambda q: "this ffmpeg has no libx265 (H.265)"):
+            check("an encoder that is not there: refused, with another codec as a way out", "another codec" in ref("Mono12p", ok, True, {"quality": "h265_8_high"}) and ref("Mono12p", ok, True) is None)
+            check("the form is told which qualities this machine cannot make", all(x["why"] and x["bits"] in (8, 10, 12) for x in codec.qualities().values()) and len(codec.qualities()) == len(encode.QUALITIES))
     with mock.patch.object(encode, "available", lambda: "ffmpeg is not installed: x"):
         check("no ffmpeg: refused", "ffmpeg" in (ref("Mono12p", ok, True) or ""))
     check("the frames of the night: the settings, else the camera; not the rates of the driver, which are an example", codec.shape(MAN, SET, None) == WANT
@@ -75,11 +81,18 @@ def test_say():
     r = {n: (lv, t) for n, lv, t in say()}
     check("too slow: a warning with how late, how much waits, and which speed is quicker; never an error", r["Codec: speed"][0] == "warn" and "TOO SLOW" in r["Codec: speed"][1]
           and "7.5 h more" in r["Codec: speed"][1] and "1866 GB" in r["Codec: speed"][1] and "Less late with ultrafast" in r["Codec: speed"][1], r)
-    check("... the low bits are said to be gone, and the room kept is enough", "cannot be brought back" in r["Codec: 8-bit high quality, superfast"][1] and "Codec: room" not in r, r)
+    check("... the low bits are said to be gone, and the room kept is enough", "cannot be brought back" in r["Codec: H.264, 8 bits, high quality, superfast"][1] and "Codec: room" not in r, r)
     check("fast enough alone only: a warning; with room to spare: none", [x[1] for x in say(dict(HIGH, speed="ultrafast"))] == ["ok", "warn"]
           and [x[1] for x in say({"quality": "lossless", "speed": "ultrafast"})] == ["ok", "ok"])
     check("the camera says no rate: the one that was measured of it counts", "gives 25" in codec.say(HIGH, True, KNOWN, ("Mono12p", None, None, None))[1][2]
           and "1920 x 1200" in codec.say(HIGH, True, KNOWN, ("Mono12p", None, None, None))[1][2])
+    big = {"speeds": {"ffv1_12": {"standard": {"fps": 99.0, "kb": 4000.0}}}, "fps": 25.0}
+    r = {n: (lv, t) for n, lv, t in codec.say({"quality": "ffv1_12", "speed": "standard"}, True, dict(KNOWN, **big), WANT, 311.0, 10.0)}
+    check("every bit kept is said; videos larger than the raw files: a warning", "every bit of the camera stays" in r["Codec: FFV1, 12 bits, lossless"][1] and r["Codec: size"][0] == "warn", r)
+    small = {"speeds": {"ffv1_12": {"standard": {"fps": 99.0, "kb": 1300.0}}, "ffv1_10": {"standard": {"fps": 99.0, "kb": 700.0}}}, "fps": 25.0}
+    size = lambda q: [t for n, lv, t in codec.say({"quality": q, "speed": "standard"}, True, dict(KNOWN, **small), WANT, 311.0, 10.0) if n == "Codec: size"]
+    check("... and on 12 bits without loss, what was seen of the compressed ones", "zstd" in size("ffv1_12")[0] and not size("ffv1_10"), size("ffv1_12"))
+    check("what stays when the videos are larger: more than the camera gives", abs(codec.stays(100.0, {"phase": "idle", "mode": "full", "rate": 30.0, "fps": 25.0, "share": 1.4}) - 140.0) < 0.01)
     check("not measured: a warning", [x[1] for x in say(k={})] == ["ok", "warn"] and "not measured" in say(k={})[1][2])
     check("little room kept on the disk: a warning", [x[0] for x in say(keep_gb=5.0)][-1] == "Codec: room" and [x[0] for x in say(segment_s=600)][-1] == "Codec: room")
     check("the events have no rate to hold", len(say(full=False, k={})) == 1)
@@ -166,7 +179,7 @@ def test_measure(tmp):
         check("... the other codec is added to it", sorted(codec.known("cam:0")["speeds"]) == ["high", "lossless"] and codec.state()["known"]["cam:0"])
         check("... nothing is left in RAM", left() == before, left())
         real = codec._segment
-        with mock.patch.object(codec, "_segment", lambda folder, g: open(os.path.join(folder, "seg_x.binz"), "wb").close() or os.path.join(folder, "seg_x.binz")):
+        with mock.patch.object(codec, "_segment", lambda folder, g, n: open(os.path.join(folder, "seg_x.binz"), "wb").close() or os.path.join(folder, "seg_x.binz")):
             ask()
             s = ended()
         check("frames that cannot be encoded: the error is said, what was measured stays, the next measure runs", s["error"] and codec.known("cam:0")["speeds"]["high"]
@@ -183,7 +196,7 @@ def test_measure(tmp):
         with mock.patch.object(codec, "MOST_S", 0), mock.patch.object(codec, "ROOT", sleeper):
             ask()
             s = ended()
-        check("one that never ends is stopped", s["error"] == "stopped: it took too long" and left() == before, s)
+        check("one that never ends is stopped", s["error"] == "stopped: it took too long (what was measured is kept)" and left() == before, s)
     folder = os.path.join(tmp, "own")
     os.makedirs(folder)
     path = codec._segment(folder, got)
@@ -294,7 +307,7 @@ def test_monitor(tmp):
     lines = [{"t": "T", "encoder": "started", "launch": 1}, {"t": "T", "segment": "seg_a", "encoded": True, "raw_bytes": 2.6e9, "bytes": 5e7, "frames": 3000, "quality": "high", "speed": "fast", "max_diff": 5, "again": False, "seconds": 120.0},
              {"t": "T", "event": "evt_b", "failed": "no", "tries": 3}, {"t": "T", "late_s": 900, "waiting": 4}, {"t": "T", "late_s": 0}, {"t": "T", "encoder": "ended", "why": None, "done": 1, "failed": 1}]
     got = codec.log_lines([json.dumps(x) for x in lines] + ["{cut", "[1]"])
-    check("Logs: its journal in words, a line it cannot read as it is", got[0] == "[T] (II) encoder started (launch 1)" and "2600.0 MB -> 50.0 MB (high, fast), 3000 frames in 120 s, 25 frames/s" in got[1]
+    check("Logs: its journal in words, a line it cannot read as it is", got[0] == "[T] (II) encoder started (launch 1)" and "2600.0 MB -> 50.0 MB (H.264, 8 bits, high quality, fast), 3000 frames in 120 s, 25 frames/s" in got[1]
           and got[2].startswith("[T] (EE) evt_b: not encoded") and "late: 4 segment(s) wait, the oldest for 15 min" in got[3] and "no longer late" in got[4] and "1 done, 1 given up" in got[5] and got[6:] == ["{cut", "[1]"], got)
 
 

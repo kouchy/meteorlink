@@ -1,9 +1,9 @@
 # Encoded videos (.mkv)
 
-The frames of a segment or of an event, reduced to 8 bits and encoded in H.264: ten to a hundred times smaller
-than the raw frames. This page says what such a file holds, so that it can be read without MeteorLink.
+The frames of a segment or of an event, in gray on 8, 10 or 12 bits, encoded in H.264, H.265 or FFV1. On 8 bits they are ten to
+a hundred times smaller than the raw frames. This page says what such a file holds, so that it can be read without MeteorLink.
 
-Campaign makes these files when the [Codec](users/campaign/start.md#codec-raw-files-or-8-bit-videos) chosen in Start is not
+Campaign makes these files when the [Codec](users/campaign/start.md#codec-raw-files-or-videos) chosen in Start is not
 *Raw*: `meteorlink/recording/encode.py` makes and checks each one, and `meteorlink/recording/encoder.py` puts it in the
 place of the raw file of an event or of a segment. The Viewer and the readers of a night read them
 ([section 6](#6-how-meteorlink-reads-them)).
@@ -11,7 +11,7 @@ place of the raw file of an event or of a segment. The Viewer and the readers of
 ## 1. What goes where
 
 ```text
-seg_<UTC>.mkv     the frames, 8 bits, H.264 in a Matroska file
+seg_<UTC>.mkv     the frames, in a Matroska file
 seg_<UTC>.csv     one row per frame, as the driver wrote it: not touched
 ```
 
@@ -22,41 +22,49 @@ second from 0) mean nothing, and no creation time is written in it.
 
 ## 2. The pixels
 
-Each pixel of the video is the **8 high bits** of the pixel the camera gave:
+Each pixel of the video is the **high bits** of the pixel the camera gave, 8, 10 or 12 of them as the quality asks:
 
-| Pixel format of the camera | Bits | In the video |
-|---|---|---|
-| `Mono8` | 8 | the value |
-| `Mono10` | 10 | the value >> 2 |
-| `Mono12`, `Mono12p` | 12 | the value >> 4 |
-| `Mono16` | 16 | the value >> 8 |
+| Pixel format of the camera | Bits | On 8 bits | On 10 bits | On 12 bits |
+|---|---|---|---|---|
+| `Mono8` | 8 | the value | | |
+| `Mono10` | 10 | the value >> 2 | the value | |
+| `Mono12`, `Mono12p` | 12 | the value >> 4 | the value >> 2 | the value |
+| `Mono16` | 16 | the value >> 8 | the value >> 6 | the value >> 4 |
 
-Nothing is stretched, rounded nor scaled, and no display setting is applied. **The low bits are not in the video:
-going to 8 bits cannot be undone.** A colour format is not encoded.
+Nothing is stretched, rounded nor scaled, and no display setting is applied. **Low bits that were dropped are not in
+the video: that cannot be undone.** A colour format is not encoded.
 
 ## 3. The file
 
 | | |
 |---|---|
 | Container | Matroska (`.mkv`), one video stream, no sound |
-| Codec | H.264, encoded by libx264 with `-pix_fmt gray` (no chroma), full range (0 to 255, `-color_range pc`) |
+| Codec | H.264 (libx264), H.265 (libx265) or FFV1, with `-pix_fmt gray`, `gray10le` or `gray12le` (no chroma), full range (`-color_range pc`) |
 | Frames | one for each frame of the source, in order, none repeated nor dropped (`-fps_mode passthrough`); the size of the source |
-| Key frames | one every 25 frames at least: any frame is reached by decoding 25 frames at most |
+| Key frames | one every 25 frames at least: any frame is reached by decoding 25 frames at most. FFV1: every frame. H.265: closed groups (`open-gop=0`) |
 | Frame rate | nominal (25 by default), constant; it says nothing of the real times |
 
-Two qualities:
+The qualities (`encode.QUALITIES`), the name the sheet of a video gives:
 
-| Quality | libx264 | What comes back |
-|---|---|---|
-| `lossless` | `-crf 0` | the 8 high bits of every pixel, bit for bit |
-| `high` | `-crf 8` | a few gray levels of difference at most (2 of 255 measured on a night sky, 8 on the demo videos) |
+| Quality | Codec | Bits | Setting | What comes back |
+|---|---|---|---|---|
+| `lossless` | H.264 | 8 | `-crf 0` | the high bits, bit for bit |
+| `high` | H.264 | 8 | `-crf 8` | a few gray levels of difference at most (2 of 255 measured on a night sky, 8 on the demo videos) |
+| `h264_10_lossless` | H.264 | 10 | `-qp 0` | the high bits, bit for bit (`-crf 0` is not without loss on 10 bits) |
+| `h264_10_high` | H.264 | 10 | `-preset ultrafast -crf 8` | a few gray levels of difference at most (9 of 1023 measured on a night sky) |
+| `h265_8_lossless`, `h265_10_lossless`, `h265_12_lossless` | H.265 | 8, 10, 12 | `lossless=1` | the high bits, bit for bit |
+| `h265_8_high` | H.265 | 8 | `-preset superfast -crf 4`, `early-skip=0:rskip=0` | a few gray levels of difference at most (9 of 255 measured on a night sky) |
+| `ffv1_8`, `ffv1_10`, `ffv1_12` | FFV1 version 3 | 8, 10, 12 | 4 slices, a CRC each | the high bits, bit for bit |
+
+Videos of 10 and 12 bits are made with numpy only; all are read without it.
 
 The speed (`-preset`) is one of `ultrafast`, `superfast`, `veryfast`, `fast`: it changes the size of the file and
 the time it takes, never what `lossless` gives back. `-x264-params mbtree=0` is given at every speed: without
-it, `veryfast` and `fast` would give fewer bits to what does not last, a meteor for one.
+it, `veryfast` and `fast` would give fewer bits to what does not last, a meteor for one (`cutree=0` is the same of libx265). FFV1 has one
+speed, `standard`, and the high qualities of H.264 on 10 bits and of H.265 are offered at one speed each.
 
 Some decoders say that the frames are `gray`, others that they are 4:2:0 with an even chroma (`yuvj420p`): the
-luminance is the same. To read the frames as bytes, one byte per pixel:
+luminance is the same. To read the frames as bytes, one byte per pixel (`-pix_fmt gray10le` or `gray12le`: a little endian 16-bit word):
 
 ```bash
 ffmpeg -i seg_20261213_213015.mkv -fps_mode passthrough -f rawvideo -pix_fmt gray frames.gray
@@ -69,11 +77,11 @@ Three levels, each one doing what the ones before do:
 
 | Level | What is checked |
 |---|---|
-| `count` | `ffprobe` finds H.264 frames of the right size, as many as the source holds |
+| `count` | `ffprobe` finds frames of the codec asked, of the right size, as many as the source holds |
 | `read` | the whole file is decoded without an error, and gives that many frames (it says that the file reads whole, not that its pixels are the ones of the source) |
-| `compare` | the decoded frames are compared with the source. `lossless`: the same SHA-256 as the 8 high bits that were encoded. `high`: no pixel further than 16 gray levels from its source, and no more than 1 on average over a frame |
+| `compare` | the decoded frames are compared with the source. `lossless`: the same SHA-256 as the high bits that were encoded. High quality: no pixel further than 16 gray levels from its source, and no more than 1 on average over a frame (64 and 4 on 10 bits) |
 
-`ffmpeg` 5.1 or later and `ffprobe`, with libx264, are needed to make these files.
+`ffmpeg` 5.1 or later and `ffprobe`, with libx264, are needed to make these files; libx265 for H.265.
 
 The file is synced and read again before it is checked, from the disk itself where the system can drop its cache
 (Linux). A video that does not pass is removed, and the raw file is left as it was. In a folder that was marked
@@ -94,8 +102,9 @@ What `encode.encode_file` returns, for whoever keeps the record of what was enco
  "seconds": {"encode": 88.2, "check": 41.7}, "encoder": "ffmpeg version 8.0.1"}
 ```
 
-`sha256` is of the file as the disk gave it back. `pixels_sha256` is of the 8 high bits of every frame of the
-source, one after the other, as they were given to the encoder: what a `lossless` video decodes to. A raw `.bin` has no
+`sha256` is of the file as the disk gave it back. `pixels_sha256` is of the high bits of every frame of the
+source, one after the other, as they were given to the encoder: what a video without loss decodes to. `codec` is `h264`, `hevc` or
+`ffv1`; `crf` is null where the quality has none; `bits` is what the video holds, `shift` what was dropped. A raw `.bin` has no
 checksum of its own: `source` then also has the `sha256` of the bytes that were read to encode it. `max_diff` and
 `mean_diff` are there when the level is `compare`.
 
@@ -115,8 +124,8 @@ file that is there**: `seg_<UTC>.bin`, else `seg_<UTC>.binz`, else `seg_<UTC>.mk
 - **The numbers, the times and the labels do not change** when a segment becomes a video: a frame keeps its
   segment, its rank in it and its row of the `.csv`, and the labels of the ground truth, which are written by
   segment name, rank and time, stay on the same frames.
-- **A frame of a video is given on 8 bits**, one byte per pixel (`Mono8`), whatever the camera recorded. The Viewer
-  says `8 bits (H.264)` for such a frame, and `Mono12p + 8 bits (H.264)` for a night that holds both.
+- **A frame of a video is given on its own bits**: one byte per pixel (`Mono8`), or a 16-bit word (`Mono10`, `Mono12`), whatever the camera recorded. The Viewer
+  says `8 bits (H.264)`, `10 bits (FFV1)`... for such a frame, and `Mono12p + 8 bits (H.264)` for a night that holds both.
 - **A frame is never another one.** Before a frame is decoded, `ffprobe` lists the frames of the file with the
   time written for each: there must be as many as the `.csv` has rows, the first one at the time 0 and all at the same distance from
   each other (within a millisecond; 3 ms apart at least), as the encoder writes them. `ffmpeg` is then sent just before the frame

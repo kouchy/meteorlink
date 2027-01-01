@@ -48,7 +48,7 @@ An event exists when its file of frames has its name. A .part, and a .csv or a s
 stop left (leftovers(), clean()). An event that is written is never written again nor replaced, and verify() is
 what says that one is whole.
 
-Once written, the frames of an event may be replaced by a video of their 8 high bits (encoder.py), when its launch
+Once written, the frames of an event may be replaced by a video of their high bits (encoder.py), when its launch
 asked for it. Its sheet and its .csv are never touched: the video has a sheet of its own, next to it,
 
     events/evt_....mkv         the frames, one for each row of the same .csv
@@ -504,7 +504,7 @@ def clean(folder):
 
 def images_path(folder, name):
     """The file of frames of an event, None when it has none: as write() made it, or the video that took its
-    place once it was encoded (vidseg.py: its 8 high bits, a frame per row of the same .csv)."""
+    place once it was encoded (vidseg.py: its high bits, a frame per row of the same .csv)."""
     for ext in IMAGES_EXT:
         p = os.path.join(folder, name + ext)
         if os.path.isfile(p):

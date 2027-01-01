@@ -53,7 +53,7 @@ SEGMENT_NAME_RE = re.compile(r"seg_[0-9_.]+\.binz?$")
 
 def stem(name):
     """What names a segment whatever the file: seg_X for seg_X.bin, seg_X.binz (the same frames, compressed later),
-    seg_X.mkv (their 8 high bits, encoded later) and seg_X.csv, with or without a folder."""
+    seg_X.mkv (their high bits, encoded later) and seg_X.csv, with or without a folder."""
     name = os.path.basename(name)
     for ext in (".binz", ".bin", ".mkv", ".csv"):
         if name.endswith(ext):

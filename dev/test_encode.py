@@ -23,7 +23,7 @@ import threading
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from meteorlink.recording import encode, host, segz  # noqa: E402
+from meteorlink.recording import encode, host, segz, vidseg  # noqa: E402
 
 FAILS = []
 N = [0]
@@ -217,7 +217,7 @@ def test_sources(tmp):
         p = os.path.join(d, "seg_colour.bin")
         with open(p, "wb") as f:
             f.write(b"\0" * 48)
-        refused("a pixel format that is not gray", lambda: encode.encode_file(p, "lossless", geometry=(4, 4, "RGB8")), "cannot be encoded in 8-bit gray")
+        refused("a pixel format that is not gray", lambda: encode.encode_file(p, "lossless", geometry=(4, 4, "RGB8")), "cannot be encoded in gray")
         refused("a file that is not raw frames", lambda: encode.encode_file(segz.csv_path(ok), "lossless"), "not a file of raw frames")
         refused("a quality that is not offered", lambda: encode.encode_file(ok, "h265"), "not offered")
         refused("a speed that is not offered", lambda: encode.encode_file(ok, "high", speed="placebo"), "not offered")
@@ -259,7 +259,7 @@ def test_fakes(tmp):
     for what, body, word in cases:
         ff = script(d, "ff.py", body)
         probe = shutil.which("ffprobe") or script(d, "fp.py", "sys.exit(1)")
-        with patched(encode, "tools", lambda: (ff, probe)), patched(encode, "TIMEOUT_S", 2 if "sleep" in body else 120), patched(encode, "TIMEOUT_FRAME_S", 0):
+        with patched(encode, "tools", lambda: (ff, probe)), patched(encode, "TIMEOUT_S", 2 if "sleep" in body else 120), patched(encode, "TIMEOUT_FRAME_S", {"h264": 0}):
             refused(what, lambda: encode.encode_file(src, "lossless"), word)
         for made in ("ff.py", "fp.py"):
             if os.path.exists(os.path.join(d, made)):
@@ -324,7 +324,7 @@ def test_real(tmp):
     check("what does not last is as near its source at every speed (no mbtree)", all(isinstance(x, int) and x <= 4 for x in far.values()), far)
     src, want = make(d, "seg_levels", 60)
     for level in encode.CHECKS:
-        for quality in encode.QUALITIES:
+        for quality in ("lossless", "high"):
             for speed in ("ultrafast", "fast") if level == "compare" else ("superfast",):
                 dst = os.path.join(d, "lv_%s_%s_%s.mkv" % (level, quality, speed))
                 s = encode.encode_file(src, quality, speed=speed, check=level, dst=dst)
@@ -353,6 +353,55 @@ def test_real(tmp):
     src, want = make(d, "evt_20261218_132000.000000_L2_F0", 1)
     encode.encode_file(src, "high", check="compare")
     check("a file of one frame", len(decoded(os.path.join(d, "evt_20261218_132000.000000_L2_F0.mkv"))) == 1)
+
+
+def test_formats(tmp):
+    """Every codec, on 8, 10 and 12 bits: made, checked, and read as the Viewer reads them, in any order."""
+    print("every codec and number of bits")
+    d, n, made = os.path.join(tmp, "formats"), 60, 0
+    check("the speeds: those of x264 and x265; ffv1 has one", encode.speeds("h265_8_lossless") == encode.SPEEDS and encode.speeds("h265_8_high") == ("superfast",) and encode.speeds("ffv1_10") == encode.ONE_SPEED and encode.speeds("h264_10_high") == ("ultrafast",))
+    check("how far a pixel may be: nothing without loss, 4 times more levels on 10 bits", encode.limits("ffv1_12") == (0, 0.0)
+          and encode.limits("high") == (encode.MAX_DIFF, encode.MEAN_DIFF) and encode.limits("h264_10_high") == (4 * encode.MAX_DIFF, 4 * encode.MEAN_DIFF))
+    check("more bits than the camera gives: refused, with the reason", "8 bits, not 10" in encode.refusal("Mono8", "ffv1_10") and "not 12" in encode.refusal("Mono10", "ffv1_12")
+          and encode.refusal("Mono8", "high") is None and encode.refusal("Mono16", "ffv1_12") is None)
+    src, _ = make(d, "seg_plain8", 3, "Mono8", False)
+    refused("... by who encodes too", lambda: encode.encode_file(src, "ffv1_10", "standard", geometry=(W, H, "Mono8")), "not 10")
+    with patched(encode, "_takes", lambda ff, e: ()):
+        refused("an encoder this ffmpeg has not: refused", lambda: encode.encode_file(src, "ffv1_8", "standard", geometry=(W, H, "Mono8")), "has no ffv1")
+    with patched(encode, "_takes", lambda ff, e: ("gray",)):
+        check("... one that takes 8 bits only", "does not take 10 bits" in encode.lacks("h264_10_high") and encode.lacks("high") is None)
+    with patched(encode, "np", None):
+        check("without numpy: 8 bits only", "numpy" in encode.lacks("ffv1_10") and "numpy" not in (encode.lacks("ffv1_8") or ""))
+    if encode.np is None:
+        print("  (no numpy here: 8 bits only)")
+    for fmt in ("Mono12p", "Mono10", "Mono12", "Mono16"):
+        px = values(3, bits=encode.BITS[fmt])
+        if encode.np is not None:
+            for bits in (10, 12)[:1 if fmt == "Mono10" else 2]:
+                check("%s: its %d high bits" % (fmt, bits), encode.high_bits(pack(px, fmt), W, H, fmt, bits) == b"".join(
+                    (v >> (encode.BITS[fmt] - bits)).to_bytes(2, "little") for v in px))
+    for q, f in encode.QUALITIES.items():
+        why = encode.lacks(q)
+        if why:
+            print("  (%s: %s)" % (q, why))
+            continue
+        src, _ = make(d, "seg_%s" % q, n)
+        want = list(encode.Source(src).pixels(f.bits))
+        s = encode.encode_file(src, q, encode.speeds(q)[0], check="compare")
+        mkv = os.path.splitext(src)[0] + ".mkv"
+        vidseg.forget()
+        head = vidseg.kind(mkv)
+        got = list(vidseg.frames(mkv, W, H))
+        far = max(encode._differ(a, b, f.bits)[0] for a, b in zip(got, want))
+        check("%s: %d frames, %s" % (encode.title(q), len(got), "bit for bit" if f.lossless else "%d levels of %d away at most" % (far, (1 << f.bits) - 1)),
+              len(got) == n and far <= encode.limits(q)[0] and s["check"]["max_diff"] == far and (s["codec"], s["bits"], s["source"]["shift"]) == (f.codec, f.bits, 12 - f.bits), s)
+        vidseg.forget()
+        order = list(range(n))
+        random.Random(5).shuffle(order)
+        check("... read in any order, each frame its own; its codec and its bits are said", all(vidseg.read_frame(mkv, k, W, H) == got[k] for k in order)
+              and head == vidseg.kind(mkv) == (f.codec, f.bits) and vidseg.pixel_format(mkv) == "Mono%d" % f.bits, head)
+        made += 1
+    check("every format this ffmpeg makes was tried", made >= 2)
 
 
 def test_checks(tmp):
@@ -579,6 +628,7 @@ def main():
             print("SKIPPED: the videos (%s)" % why)
         else:
             test_real(tmp)
+            test_formats(tmp)
             test_checks(tmp)
             test_steps(tmp)
     finally:

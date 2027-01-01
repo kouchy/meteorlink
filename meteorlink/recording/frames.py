@@ -64,6 +64,11 @@ def frame_to_hi_lo(data, w, h, fmt):
         F = _mask(m, 0x0F)
         x, y = int.from_bytes(l8, "big"), int.from_bytes(h8, "big")
         return (((x >> 4) & F) | ((y & F) << 4)).to_bytes(m, "big"), (x & F).to_bytes(m, "big")
+    if fmt == "Mono10":   # the same, 10 bits: its two low bits are the high ones of lo
+        l8, h8 = data[0:2 * n:2], data[1:2 * n:2]
+        m = len(l8)
+        x, y = int.from_bytes(l8, "big"), int.from_bytes(h8, "big")
+        return (((x >> 2) & _mask(m, 0x3F)) | ((y & _mask(m, 0x03)) << 6)).to_bytes(m, "big"), ((x & _mask(m, 0x03)) << 2).to_bytes(m, "big")
     raise ValueError("pixel format %s not supported by the live view" % fmt)
 
 
@@ -143,7 +148,7 @@ def display_image(data, w, h, fmt, gain_pow, black, white, auto, stretch, f, pac
     the part of it that deflate or zstd took, for a compact form)."""
     n = w * h
     t0 = time.perf_counter()
-    need = {"Mono8": n, "Mono12p": 3 * n // 2, "Mono12": 2 * n, "Mono16": 2 * n}.get(fmt)
+    need = {"Mono8": n, "Mono12p": 3 * n // 2, "Mono10": 2 * n, "Mono12": 2 * n, "Mono16": 2 * n}.get(fmt)
     if np is None or need is None or n % 2 or len(data) < need:   # anything unusual: the reference way
         if np is not None and isinstance(data, np.ndarray):
             data = data.tobytes()   # (segz.Pixels)
@@ -178,6 +183,8 @@ def display_image(data, w, h, fmt, gain_pow, black, white, auto, stretch, f, pac
         l8, h8 = t[:, 0], t[:, 1]
         if fmt == "Mono16":
             hi, lo = h8, (l8 >> 4) & 0x0F
+        elif fmt == "Mono10":
+            hi, lo = (l8 >> 2) | ((h8 & 0x03) << 6), (l8 & 0x03) << 2
         else:
             hi, lo = (l8 >> 4) | ((h8 & 0x0F) << 4), l8 & 0x0F
     glut = np.frombuffer(_gain_lut(1 << gain_pow), u8) if gain_pow else None

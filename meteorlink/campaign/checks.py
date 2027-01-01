@@ -179,7 +179,7 @@ def preflight(camera=None, settings=None, hours=None, folder=None, night=None, k
     mo_note = (" (meteors only: a buffer of %.0f GB, then the events, counted as %d %% of the raw data: an estimate)"
                % (buf_gb, round(100 * EVENTS_SHARE))) if mo else ""
 
-    # in 8-bit videos, recorded in full: what stays on the disk, when the encoder was measured for this camera
+    # in videos, recorded in full: what stays on the disk, when the encoder was measured for this camera
     co, co_err = codec.asked(keep_mode) if isinstance(keep_mode, dict) else (None, None)
     shape = codec.shape(d["manifest"], vals or {}, cam) if d else (None,) * 4
     speed = codec.known(camera) if co and camera else {}
@@ -308,7 +308,7 @@ def preflight(camera=None, settings=None, hours=None, folder=None, night=None, k
         elif night_out and (there := keepmode.mixed(night_out, keepmode.FULL)):
             add("Keep: Full recording", "warn" if schedule else "error", there + (": the schedule is made all the same" if schedule else ""))
         if co or co_err:
-            why = co_err or codec.refusal(codec.pixel_format(d["manifest"], vals), chk.get("features"), not mo)
+            why = co_err or codec.refusal(codec.pixel_format(d["manifest"], vals), chk.get("features"), not mo, co)
             try:
                 seg = float(str(keep_mode.get("segment_s") or "").strip() or codec.SEGMENT_S)
             except ValueError:

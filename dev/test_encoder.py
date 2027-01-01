@@ -945,7 +945,12 @@ def test_segment_which(base):
     e2.open = e.open
     check("... and then asks twice that share, and the room of the segment being written", abs(e2._room("lossless", 1000) - (1000 + min(1000, 2000 * share))) < 1
           and e2._room("high", 1000) == 2000, (share, e2._room("lossless", 1000)))
+    e2.ratio = ("ffv1_12", 1.4)
+    check("a video larger than its raw file: its room is asked, and the one of the segment being written", e2._room("ffv1_12", 1000) == 2680, e2._room("ffv1_12", 1000))
     os.utime(cam.segs[2][0], (1, 1))
+    check("... nothing is written: all of its room too", abs(e2._room("ffv1_12", 1000) - 1680) < 1)
+    e2.ratio = None
+    check("... before one was made: what this quality usually takes", [e2._room(q, 1000) for q in ("h264_10_high", "h264_10_lossless", "h265_12_lossless", "h265_8_high")] == [500, 900, 1500, 250])
     check("nothing is written (a driver that waits for room, a night that is over): little is asked, whatever is known", e2._room("high", 1000) == 250
           and abs(e2._room("lossless", 1000) - 1000 * min(1, 1.2 * share)) < 1)
     size = os.path.getsize(cam.segs[1][0])
