@@ -8,6 +8,7 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **Viewer: a click on a cut of the timeline goes to the first frame after it**, where the recording starts again.
 - **Viewer: how many frames before a meteor the previous and next buttons land** is now yours to choose, 0 to 50 (it was 5):
   a slider in **Draw ▾**, kept by the browser. It counts for a click in the list and on the timeline too.
 - **Codec: H.264, H.265 or FFV1, on 8, 10 or 12 bits, lossless or of high quality** (Start, 4 Camera, in the Advanced

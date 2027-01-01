@@ -233,7 +233,7 @@ export function init() {
     rActions(); rDrawImage(); rDrawTimeline(); rLoadInfo(false);
   };
   (() => {   // timeline: click/drag = move, wheel = zoom, double-click = everything
-    const c = $('#r_tl'); let drag = false;
+    const c = $('#r_tl'); let drag = false, downX = null;   // downX: where the button was pressed, until the mouse really moves (a click that trembles stays where it went)
     const at = e => { const r = c.getBoundingClientRect(); return R.v0 + (e.clientX - r.left) / r.width * (R.v1 - R.v0); };
     const snap = g => {   // a click near an object: a few frames before its start. Several objects under the click
       // (a long satellite label over a short meteor): the shortest one, i.e. the one really aimed at, not the first in time
@@ -241,9 +241,12 @@ export function init() {
       const m = rMeteors().filter(t => g >= t.gbeg - px && g <= t.gend + px).sort((a, b) => (a.gend - a.gbeg) - (b.gend - b.gbeg))[0];
       return m ? rLeadOf(m) : g;
     };
+    // the nearest cut (a moment with no frame) within 4 px of frame g, null when there is none
+    const cutAt = g => rHoles().filter(h => Math.abs(h[0] - g) <= 4 * (R.v1 - R.v0) / Math.max(1, c.clientWidth) && (h[1] >= 0.05 || h[2])).sort((a, b) => Math.abs(a[0] - g) - Math.abs(b[0] - g))[0] || null;
     let edge = null;   // 'beg' / 'end' of the selected ground truth label being dragged
     c.onmousedown = e => {
       if (!R.info) return;
+      downX = e.clientX;
       const g = at(e), y = e.clientY - c.getBoundingClientRect().top, {L, sn, snY, snH} = tlGeo(c), fpp = (R.v1 - R.v0) / c.clientWidth;
       const lane = y < 4 + L ? 'det' : y < 4 + 2 * L ? 'gt' : sn && y >= snY - 2 && y < snY + snH ? 'sn' : '';
       const ly = lane === 'sn' ? Math.max(0, Math.min(0.999, (y - snY) / snH)) : (y - 4 - (lane === 'det' ? 0 : L)) / L;   // 0..1 inside the lane
@@ -251,6 +254,10 @@ export function init() {
         const row = lst === tlList('gt') ? rRows(lst) : rRowsM(lst), c = lst.filter(t => g >= t.gbeg - 4 * fpp && g <= t.gend + 1 + 4 * fpp);
         return c.find(t => { const [r, n] = row(t); return Math.floor(ly * n) === r; }) || c[0];
       };
+      // a cut: the first frame after it. An object right under the pointer comes first, but on the arrow at the top of the cut
+      const cut = cutAt(g), lst = lane === 'gt' ? tlList('gt') : lane === 'sn' ? rOthers() : lane ? tlList('dm') : [];
+      const held = lane === 'gt' && !rReadOnly() && GT.sel && g >= GT.sel.gbeg - 6 * fpp && g <= GT.sel.gend + 1 + 6 * fpp;   // (an end of the selected label, resized below)
+      if (cut && !held && !(GT.arm === 'link' && hit(lst)) && (y < 6 || !lst.some(t => g >= t.gbeg - fpp && g <= t.gend + 1 + fpp))) { drag = true; rSeek(cut[0]); return; }
       const onSel = s => { const [r, n] = rRows(tlList('gt'))(s); return n === 1 || Math.floor(ly * n) === r; };
       if (lane === 'gt') {
         const s = rReadOnly() ? null : GT.sel;   // read only: the ends of a label are not dragged
@@ -268,6 +275,8 @@ export function init() {
       drag = true; rSeek(snap(g));
     };
     window.addEventListener('mousemove', e => {
+      if (!edge && downX != null && Math.abs(e.clientX - downX) < 3) return;
+      downX = null;
       if (edge && GT.sel) {
         const s = GT.sel, g = Math.max(0, Math.min(rTotal() - 1, Math.round(at(e))));
         if (edge === 'beg') s.gbeg = Math.min(g, s.gend); else s.gend = Math.max(g, s.gbeg);
@@ -277,6 +286,7 @@ export function init() {
       if (drag) { R.g = Math.max(0, Math.min(rTotal() - 1, Math.round(at(e)))); rDrawTimeline(); if (!R.loading) rFetch(R.g); }
     });
     window.addEventListener('mouseup', () => {
+      downX = null;
       if (edge) {   // (always let go: with no label selected any more, the next move of the mouse would change another one)
         edge = null;
         if (GT.sel) { const near = GT.sel.gbeg; rFetch(R.g); gtSave({...GT.sel}, near); }
@@ -292,10 +302,9 @@ export function init() {
     c.ondblclick = rZoomAll;
     c.onmousemove = e => {
       if (!R.info) return;
-      const g = Math.round(at(e)), near = 4 * (R.v1 - R.v0) / Math.max(1, c.clientWidth);   // (4 px each side of a cut)
-      const hl = rHoles().filter(h => Math.abs(h[0] - g) <= near && (h[1] >= 0.05 || h[2])).sort((a, b) => Math.abs(a[0] - g) - Math.abs(b[0] - g))[0];   // (the nearest cut)
+      const g = Math.round(at(e)), hl = cutAt(at(e));
       c.title = `frame ${g}` + (rGone(g) ? ' · not kept' : '') +
-        (hl ? ` · before frame ${hl[0]}: ` + (hl[1] >= 0.05 ? `nothing recorded for ${rSpan(hl[1])}` : 'no time missing') + (hl[2] ? ', the recording was started again' : '') : '');
+        (hl ? ` · before frame ${hl[0]}: ` + (hl[1] >= 0.05 ? `nothing recorded for ${rSpan(hl[1])}` : 'no time missing') + (hl[2] ? ', the recording was started again' : '') + ' (click: this frame, the first after it)' : '');
     };
     window.addEventListener('resize', rDrawTimeline);
     // the strip of the whole night, under a timeline that is zoomed: its frame is dragged (mouse or finger) to move
