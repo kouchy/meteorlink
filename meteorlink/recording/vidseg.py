@@ -35,6 +35,7 @@ import bisect
 import collections
 import json
 import math
+import mmap
 import os
 import shutil
 import subprocess
@@ -357,7 +358,7 @@ class _Run:
 
 
 def _decode(path, w, h, k0, count, made=None):
-    """Frames k0 .. k0+count-1 of the video, each w * h bytes. made: a list whose first item says how many came so far."""
+    """Frames k0 .. k0+count-1 of the video, each a buffer of w * h bytes. made: a list whose first item says how many came so far."""
     _, _, pts, keys, _ = _layout(path)
     at = _jump(pts, keys, k0) if k0 < len(pts) and not _ASTRAY[0] else None
     if at is not None:
@@ -376,10 +377,16 @@ def _take(run, w, h, count, made):
     fb, out = w * h, []
     try:
         while len(out) < count:
-            data = run.proc.stdout.read(fb)
-            if len(data) < fb:
+            frame = memoryview(mmap.mmap(-1, fb))   # (given back to the system as soon as its block leaves the memory:
+            got = 0                                 # freed as usual, blocks of this size stayed in the process, twice KEPT_BYTES)
+            while got < fb:
+                n = run.proc.stdout.readinto(frame[got:])
+                if not n:
+                    break
+                got += n
+            if got < fb:
                 break
-            out.append(data)
+            out.append(frame)
             if made is not None:
                 made[0] = len(out)
     except BaseException:
@@ -491,7 +498,7 @@ def read_frame(path, k, w, h):
     """Frame k of a video segment, 8-bit gray (w * h bytes). VideoError when it cannot be decoded: never another
     frame in its place."""
     key, k0, n = _place(path, k, w, h)
-    return _block(key, path, w, h, k0, n)[k - k0]
+    return bytes(_block(key, path, w, h, k0, n)[k - k0])
 
 
 def span(path, k, w, h):
