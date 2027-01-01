@@ -8,7 +8,7 @@ import {
   gtPick, gtSelect, gtSelectTrack, gtSetFrame, gtStep, gtToggleLink, rActions, rLoadSources, rRows, rSelect, rSrcValue,
 } from './groundtruth.js';
 import {rLoadInfo} from './load.js';
-import {keysHelp, LIVE_PIPE, ovHide, rFetch, rLive, rNote, rPause, rPeriod, rRate, rSeek} from './overlays.js';
+import {keysHelp, LIVE_PIPE, ovHide, rFetch, rLive, rNote, rPause, rPeriod, rRate, rSeek, rSeekCut} from './overlays.js';
 import {
   R, rDetected, rExpected, rFixedRO, rGone, rHoles,
   rLeadOf, rMeteors, rReadOnly, rRowsM, rSpan, rStillOn, rTotal, tlList,
@@ -257,7 +257,7 @@ export function init() {
       // a cut: the first frame after it. An object right under the pointer comes first, but on the arrow at the top of the cut
       const cut = cutAt(g), lst = lane === 'gt' ? tlList('gt') : lane === 'sn' ? rOthers() : lane ? tlList('dm') : [];
       const held = lane === 'gt' && !rReadOnly() && GT.sel && g >= GT.sel.gbeg - 6 * fpp && g <= GT.sel.gend + 1 + 6 * fpp;   // (an end of the selected label, resized below)
-      if (cut && !held && !(GT.arm === 'link' && hit(lst)) && (y < 6 || !lst.some(t => g >= t.gbeg - fpp && g <= t.gend + 1 + fpp))) { drag = true; rSeek(cut[0]); return; }
+      if (cut && !held && !(GT.arm === 'link' && hit(lst)) && (y < 6 || !lst.some(t => g >= t.gbeg - fpp && g <= t.gend + 1 + fpp))) { drag = true; rSeekCut(cut); return; }
       const onSel = s => { const [r, n] = rRows(tlList('gt'))(s); return n === 1 || Math.floor(ly * n) === r; };
       if (lane === 'gt') {
         const s = rReadOnly() ? null : GT.sel;   // read only: the ends of a label are not dragged

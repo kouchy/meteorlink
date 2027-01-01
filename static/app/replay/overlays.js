@@ -297,9 +297,12 @@ export function rNote(text) {
 const NEAR = 2000;
 function rCrossed(a, b) {
   if (a == null || a === b || Math.abs(b - a) > NEAR) return;
-  const H = rHolesIn(Math.min(a, b), Math.max(a, b)); if (!H.length) return;
+  rSayHoles(rHolesIn(Math.min(a, b), Math.max(a, b)), b > a);
+}
+function rSayHoles(H, before) {   // before: they are before the frame shown, else after it
+  if (!H.length) return;
   const s = H.reduce((t, h) => t + Math.max(0, h[1]), 0), launch = H.some(h => h[2]);
-  rNote((s >= 0.05 ? `nothing recorded for ${rSpan(s)}` : 'no time missing') + (launch ? ' · the recording was started again' : '') + (b > a ? ' (before this frame)' : ' (after this frame)'));
+  rNote((s >= 0.05 ? `nothing recorded for ${rSpan(s)}` : 'no time missing') + (launch ? ' · the recording was started again' : '') + (before ? ' (before this frame)' : ' (after this frame)'));
 }
 function rFailed(f) {   // a frame that did not come: said, and the playback stops
   rStale(false);
@@ -359,7 +362,8 @@ function rPrepare(g) {
 function rShow(f) {   // a frame that came: drawn, with its facts
   const I = R.info, meta = f.meta, t0 = performance.now();
   if ((f.era || 0) !== (R.era || 0)) return;   // asked before the frames changed their numbers: its number may name another frame now
-  rCrossed(R.shownG, meta.g);
+  if (R.cut && R.cut[0] === meta.g) rSayHoles([R.cut], true); else rCrossed(R.shownG, meta.g);
+  R.cut = null;
   rStale(false);
   R.img = f.bmp; R.meta = meta; R.g = meta.g; R.gone = null; R.shownG = meta.g; rNew(meta); rMeteorNav();
   // More frames than the timeline knows: the page takes the state this frame was read in, which the server checked
@@ -399,6 +403,7 @@ export async function rFetch(g) {
   const I = R.info; if (!I || !I.total) { $('#r_info').classList.remove('err'); $('#r_info').setAttribute('data-changed', ''); $('#r_info').textContent = 'no frame yet'; return; }
   const live = g < 0;
   if (!live) g = Math.max(0, Math.min(I.total - 1, Math.round(g)));
+  if (R.cut && R.cut[0] !== g) R.cut = null;
   const id = ++R.req; R.loading = true;
   if (!live) { rPrepStop(); rStale(true); }
   try {
@@ -417,6 +422,8 @@ export function rSeek(g) {
   if (R.g < R.v0 || R.g > R.v1) { const s = R.v1 - R.v0; R.v0 = Math.max(0, R.g - s / 2); R.v1 = R.v0 + s; }
   rDrawTimeline(); rFetch(R.g);
 }
+// A cut of the timeline was clicked: the first frame after it, and what was missing is said with it, however far one comes from
+export function rSeekCut(h) { R.cut = h; rSeek(h[0]); }
 export function rPause() { R.playing = false; $('#r_play').textContent = '▶ Play'; $('#r_play').className = 'btn primary rnav'; }
 // Playback: the frames are asked ahead, PIPE at a time, each for the moment it will be shown (the server makes
 // several at once, the network brings the next ones while one is drawn), and shown in order at their time. The clock

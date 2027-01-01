@@ -57,7 +57,7 @@ stripes jump.
 
 Such a moment is a **hole**, and it is shown: a vertical cut with a small arrow at its top, where the frames stop and
 start again. The line is solid when the recording was stopped and started again, dashed when frames were lost while it
-ran (one second or more missing between two frames). Leave the pointer on a cut to read how long nothing was recorded; click it to go to the first frame after it (an object right under the pointer comes first, but on the arrow).
+ran (one second or more missing between two frames). Leave the pointer on a cut to read how long nothing was recorded; click it to go to the first frame after it, where a line over the image says it too (an object right under the pointer comes first, but on the arrow).
 When the playback or a step goes through a hole, a line over the image says so for a few seconds, with the time
 missing. The durations (of an object in the list and in its card, of the zoom, of the night, *behind live*) count the
 holes: they are real times, not a number of frames divided by the rate of the camera.
