@@ -40,12 +40,13 @@ ID_RE = re.compile(r"[0-9a-f]{24}")
 # of a video: bytes per pixel of it, seconds per frame, seconds per million pixels (Raspberry Pi 5, a dark sky, video.py)
 BYTES_PX, FRAME_S, MPIX_S = 0.082, 0.035, 0.026
 JOBS, LOCK, ASK = {}, threading.Lock(), threading.Lock()
-HEVC = (0.36, 2.2)              # ... in H.265: its bytes and its time, against those of H.264
+HEVC = (0.36, 3.9)              # ... in H.265: its bytes and its time, against those of H.264
 # of frames encoded as the codec of a night: bytes per pixel, frames of 1920 x 1200 encoded and compared per second, on
 # 12 bits, superfast (Raspberry Pi 5, real nights): one for each of encode.QUALITIES
 CODED = {"lossless": (0.028, 25), "high": (0.0083, 22), "h264_10_lossless": (0.257, 6), "h264_10_high": (0.052, 9), "h265_8_lossless": (0.030, 3.5),
          "h265_8_high": (0.0039, 4), "h265_10_high": (0.046, 1.6), "h265_12_high": (0.045, 1.4), "h265_10_lossless": (0.288, 1.4),
          "h265_12_lossless": (0.564, 1.3), "ffv1_8": (0.046, 49), "ffv1_10": (0.315, 13), "ffv1_12": (0.513, 8)}
+READ_S = 0.05                   # ... and to read each of them in the night first
 SEEN = {}                       # (folder, how) -> (bytes per pixel, how much slower than expected) of the last one made of it
 
 
@@ -238,7 +239,7 @@ def _expected(how, w, h):
     """(bytes per pixel, seconds per frame) measured once: a video as it is shown ("h264", "h265"), frames encoded ((quality, speed))."""
     if isinstance(how, tuple):
         px, fps = CODED[how[0]]
-        return px, w * h / (1920 * 1200) / fps / (2 if how[1] == "ultrafast" and "_10_" in how[0] else 1)
+        return px, w * h / (1920 * 1200) * (READ_S + 1 / fps / (2 if how == ("h264_10_lossless", "ultrafast") else 1))
     small, slow = HEVC if how == "h265" else (1, 1)
     return BYTES_PX * small, (FRAME_S + MPIX_S * w * h / 1e6) * slow
 

@@ -142,7 +142,7 @@ def test_jobs():
     a, b = making.estimate("/m", 100, 1920, 1200), making.estimate("/m", 100, 1920, 1200, "h265")
     check("in H.265: smaller, longer", b[0] < a[0] / 2 and b[1] > 2 * a[1], (a, b))
     c = making.estimate("/m", 100, 1920, 1200, ("h264_10_high", "superfast"))
-    check("frames encoded: as measured for each codec", abs(c[0] - 100 * 120e3) < 1e6 and abs(c[1] - 100 / 9) < 0.1 and set(making.CODED) == set(encode.QUALITIES), c)
+    check("frames encoded: as measured for each codec", abs(c[0] - 100 * 120e3) < 1e6 and abs(c[1] - 100 * (1 / 9 + making.READ_S)) < 0.1 and set(making.CODED) == set(encode.QUALITIES), c)
     making.learn("/m", 100, 1920, 1200, 5 * 10 ** 6, 20, ("h264_10_high", "superfast"))
     check("... then as the last one, each apart", making.estimate("/m", 100, 1920, 1200, ("h264_10_high", "superfast"))[0] in range(4999000, 5000001) and making.estimate("/m", 100, 1920, 1200) == a)
     os.makedirs(os.path.join(making.folder(), "left"))

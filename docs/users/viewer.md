@@ -278,7 +278,7 @@ unless you tick the labels, the detections of FMDT or the UTC time. What is draw
   visitor of the Catalog, have 1500 frames at most (one minute at 25 images per second).
 - **How large**: on a Raspberry Pi 5, one second of a 1920×1200 camera takes two to three seconds to make and weighs about 5 MB. An hour is more
   than two hours of work and 17 GB: take **around the object**, or a shorter passage, when that is too much.
-- **Codec**: *H.264* plays everywhere. *H.265* is about 3 times smaller and takes twice as long to make; the faintest meteors lose up to a quarter of
+- **Codec**: *H.264* plays everywhere. *H.265* is about 3 times smaller and takes 4 times as long to make; the faintest meteors lose up to a quarter of
   their light in it, and some browsers and players do not read it.
 - **No hole**: a video plays its frames at a steady rate, so it never goes through a hole of one second or more, nor over frames that were not
   kept. A passage across one is refused, with the time missing.

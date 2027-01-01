@@ -166,11 +166,11 @@ export function rListSel() {   // the selected object is highlighted in the list
   document.querySelectorAll('#r_list tr[data-i]').forEach(r => { const o = rows[+r.dataset.i]; if (!o) return;
     const on = o.c === 'gt' ? gtSame(o.t, GT.sel) : (o.t === GT.trk || (GT.sel && gtSame(gtOf(o.t), GT.sel)));
     r.classList.toggle('selrow', !!on); });
-  // list at a side (it scrolls inside its panel): the selected object is brought into view, without moving the page
+  // list at a side, or given a height (it scrolls inside its panel): the selected object is brought into view, without moving the page
   const box = $('#r_listBox'), sel = document.querySelector('#r_list tr.selrow');
   const so = sel && rows[+sel.dataset.i], key = so ? [so.c, so.t.gbeg, so.t.tid ?? '', so.t.launch ?? '', so.t.run ?? ''].join(':') : '';
   const moved = key !== R.selKey; R.selKey = key;   // only when the selection changes: the list is redrawn every few seconds
-  if (sel && moved && $('#ol_bar').classList.contains('side') && box.clientHeight) {
+  if (sel && moved && $('#ol_bar').matches('.side, .sized') && box.clientHeight) {
     const b = box.getBoundingClientRect(), r = sel.getBoundingClientRect(), head = 28;
     if (r.top < b.top + head) box.scrollTop -= b.top + head - r.top; else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom;
   }

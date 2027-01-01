@@ -77,7 +77,7 @@ def extract_room(size):
 def zip_need(i, fmt):
     """The room a ZIP of frames (what replay_extract says of it) takes while it is made: itself, and a segment being compressed or encoded beside it."""
     if fmt == "mkv":
-        return int(2.2 * i["packed"] + 1.1 * i["piece"])   # (the video of a segment is copied in the ZIP, then goes)
+        return int(1.2 * i["packed"] + 2.2 * i["piece"])   # (a segment as recorded, and its video, copied in the ZIP, then both go)
     size = 1.1 * i["packed"] if i.get("packed") else i["bytes"]
     return int(1.02 * size + (1.2 * min(size, 6e9) if fmt == "binz" else 0))
 

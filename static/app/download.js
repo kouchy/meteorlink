@@ -44,7 +44,7 @@ const html = () => `
       <div class="dl-pane" data-pane="video">
         <p class="note" title="With the gain, the levels and the curve of Image">MP4 of the frames as shown: to look at, not to measure.</p>
         ${row('Area', radios('dl_part', [['whole', 'whole image', 'The whole image'], ['object', 'around the object', 'A part of the image around the object selected']], 'whole'))}
-        ${row('Codec', radios('dl_vcodec', [['h264', 'H.264', 'Played everywhere'], ['h265', 'H.265', 'About 3 times smaller, twice as long to make. The faintest meteors lose up to a quarter of their light, and some browsers and players do not read it']], store('dl_vcodec') === 'h265' ? 'h265' : 'h264'))}
+        ${row('Codec', radios('dl_vcodec', [['h264', 'H.264', 'Played everywhere'], ['h265', 'H.265', 'About 3 times smaller, 4 times as long to make. The faintest meteors lose up to a quarter of their light, and some browsers and players do not read it']], store('dl_vcodec') === 'h265' ? 'h265' : 'h264'))}
         ${row('Speed', `<select id="dl_speed">${VIDEO_SPEEDS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>`, 'for="dl_speed"')}
         ${row('Overlay', VIDEO_OVERLAYS.map(([v, t, h]) => `<label class="cb" title="${esc(h)}"><input type="checkbox" name="dl_ov" value="${v}"> ${t}</label>`).join(''))}
       </div>
@@ -121,7 +121,7 @@ async function placeKnown(anew) {   // the box can be ticked when the night hold
 
 // ---- what of it ----
 function pix() {   // the pixels of these frames: of the camera, or the bits of the video that keeps them ('' when there are both: the server says it)
-  const I = R.info || {}, kept = /^(\d+) bits/.exec(I.fmt_shown || '');
+  const I = R.info || {}, kept = /^(\d+) bits \([^+]*$/.exec(I.fmt_shown || '');
   return kept ? 'Mono' + kept[1] : I.fmt_shown ? '' : I.fmt || '';
 }
 function mkv() {   // the last one chosen in this browser, when these frames and this machine take it
