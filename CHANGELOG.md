@@ -8,6 +8,10 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **The clips of the meteors are back, made by MeteorLink**: a click on a meteor in Monitor or in the list of the Viewer plays it, with a
+  second before and after. They are made from the frames when you open them, so the detection never waits for them, and nothing
+  is written in the night. Around the meteor, labels and time at will.
+- **Monitor lists the last meteors again**, with the way to each in the Viewer.
 - **Viewer: two marks in the timeline choose what you download**: **Start** and **End** (keys `i` and `o`), dragged to adjust them.
   The video, the frames and the metadata are of that passage, and the timeline warns of a passage too long, or cut by a stop.
 - **A metadata file for what you take from the Viewer** ([its form](docs/metadata-format.md)): the UTC time of each frame, the camera,

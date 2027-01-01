@@ -164,7 +164,7 @@ def test_campaign_route():
             f.write(b"\0\0\0\x18ftypisom-video")
         return {"name": "night_x_1-3.mp4"}
 
-    web.replay_video, web.STATE_DIR = fake, tmp
+    web.replay_video, web.STATE_DIR, web.VIDEO_WAIT_S = fake, tmp, 0.2
     srv = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
     srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()

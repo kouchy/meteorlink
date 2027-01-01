@@ -113,17 +113,14 @@
   .tile { min-width: 0; padding: var(--sp-2); }
   .tile .v { font-size: var(--fs-lg); overflow-wrap: anywhere; }
   a.cliplink { display: inline-block; padding: var(--sp-2) 0; }
-  /* Meteor clips: a clip is one line, its time, its name and its size, without the titles of the columns. Of its name,
-     the end: the start, which the clips of a night share, is a "…" (app/monitor/status.js writes the name in two
-     parts; the whole name is in the title of the link and in the player). A grid: the name takes what is left */
+  /* The last meteors: each on one line, its time, its clip and the way to the Viewer, without the titles of the columns */
   #clips.stack tr:not(.stackhead) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2); padding: 0; }
   #clips.stack td[data-th]::before { content: none; }
-  #clips.stack td { padding: 0; font-size: var(--fs-xs); }   /* (small: the end of a name, with the number of its track, fits) */
+  #clips.stack td { padding: 0; font-size: var(--fs-xs); }
   #clips.stack td:only-child { grid-column: 1 / -1; padding: var(--sp-2) 0; }
   #clips.stack td:nth-child(3) { color: var(--text-muted); }
   #clips.stack a.cliplink { display: block; padding: var(--sp-2) 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #clips.stack .cn0 { font-size: 0; }
-  #clips.stack .cn0:not(:empty)::before { content: "…"; font-size: var(--fs-xs); }
+  #clips.stack .btn { min-height: var(--ctl-h-sm); }
 
   /* the title of a section of a form: its number stays round (it was squeezed by a long subtitle), the subtitle goes
      under the title */

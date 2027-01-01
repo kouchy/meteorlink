@@ -24,6 +24,7 @@ meteorlink/               the Python package
     encode.py             a file of raw frames encoded in a checked video (docs/video-format.md); removes nothing
     vidseg.py             a segment or an event that is such a video: listed with the others, read frame by frame through ffmpeg
     extract.py            the frames of a passage in a ZIP (bin, binz, FITS), with their times and metadata; those of a video are decoded
+    clips.py              the clip of an object, made when it is opened and kept in the state folder
     metadata.py           what is known of a passage taken away: metadata.json (docs/metadata-format.md)
     fmdtlog.py            the log FMDT writes for each frame, and the options of a run that change what it means
     keep.py               which frames are kept when only the meteors are: the decisions, nothing read nor written

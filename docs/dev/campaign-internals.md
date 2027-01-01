@@ -700,9 +700,17 @@ each run: `layout.meteors_without_clips`), tracks still going on included.
 
 `fmdt/meteor_clips/` is still made in each night, and still read: the nights recorded before hold their clips there.
 
-**Clip player** (the clips of the nights recorded before). Loop, speed ×0.1 to ×1, previous / next clip, full screen, download of the original file. FMDT writes
-H.264 4:4:4, which browsers cannot play: the dashboard converts each clip once for the browser; the original is not
-changed. Keys: [shortcuts](../users/shortcuts.md#meteor-clip-player).
+**Clips made by Campaign** (`recording/clips.py`). `/api/replay/clip.mp4` makes the clip of an object from the frames of the night
+when it is opened (`video.make`, `light=True`: `-crf 24` without `-tune grain`, 3 times smaller, the faint stars still there), ffmpeg
+with `nice 10` and two threads, one video at a time: what is asked meanwhile waits, four at most. It goes to `STATE_DIR/clip_cache` (400
+clips and 400 MB at most, the one played the longest ago goes first), under a name made of the night, the times of its first and last
+frames and its look, so that frames that change their numbers change nothing. Monitor lists the last meteors with
+`/api/replay/latest` (`static/app/monitor/meteors.js`): asked for half a minute after the count of the status changes (it counts a meteor
+that is still followed), and once a minute.
+
+**Clip player** (`static/app/clip.js`). Loop, speed ×0.1 to ×1, previous / next clip, full screen, download. When the frames
+cannot be read any more, it plays the clip FMDT made, if there is one: FMDT wrote H.264 4:4:4, which browsers cannot play, so the
+dashboard converts it once; the original is not changed. Keys: [shortcuts](../users/shortcuts.md#meteor-clip-player).
 
 ## Operators and sessions
 

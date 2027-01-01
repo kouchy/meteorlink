@@ -32,10 +32,10 @@ from meteorlink.campaign.launch import defaults, set_night_end, start_night, sto
 from meteorlink.campaign.logs import log_view
 from meteorlink.campaign.options import check_options_api
 from meteorlink.recording.review import (
-    clip_allowed, get_night, gt_delete, gt_export, gt_list, gt_proposal, gt_redo, gt_save, gt_undo, replay_frame, replay_info,
-    replay_extract, replay_metadata, replay_ready, replay_sources, replay_video, web_clip,
+    clip_allowed, clip_plan, get_night, gt_delete, gt_export, gt_list, gt_proposal, gt_redo, gt_save, gt_undo, replay_frame, replay_info,
+    replay_extract, replay_latest, replay_metadata, replay_ready, replay_sources, replay_video, web_clip,
 )
-from meteorlink.recording import extract, metadata, video
+from meteorlink.recording import clips, extract, metadata, video
 from meteorlink.campaign.status import SYSMON, build_status, past_paths
 from meteorlink.campaign.units import UNITS
 
@@ -49,8 +49,20 @@ def acknowledge(p):
 
 GATE = cores.Gate(lambda: machine.night_running())   # images decoded for the page: the night comes first (cores.py)
 EXTRACT_LOCK = threading.Lock()   # one extract of frames made at a time: as much as the disk gives
+VIDEO_WAIT = threading.BoundedSemaphore(4)   # the requests that wait for VIDEO_LOCK: a few, each holds a thread
 VIDEO_LOCK = threading.Lock()   # one video made at a time: ffmpeg and the decoding take a core each, the night comes first
+VIDEO_WAIT_S = 20            # ... waited for that long before the page is told to come back
 EXTRACT_ROOM = "not enough room on the disk of the machine to make it: take fewer frames"
+
+
+def video_turn(wait):
+    """VIDEO_LOCK taken, once the video being made is: False when it is not in that time, or when too many wait already."""
+    if not VIDEO_WAIT.acquire(blocking=False):
+        return False
+    try:
+        return VIDEO_LOCK.acquire(timeout=wait)
+    finally:
+        VIDEO_WAIT.release()
 
 
 def extract_room(size):
@@ -454,7 +466,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(400 if isinstance(e, video.VideoError) else 404, {"error": str(e)})
         if (self.headers.get("Sec-Fetch-Site") or "") == "cross-site":   # a page of another site cannot make the machine work
             return self.send_json(403, {"error": "from another site"})
-        if not VIDEO_LOCK.acquire(blocking=False):
+        if not video_turn(VIDEO_WAIT_S):   # (a clip takes a few seconds)
             return self.send_json(503, {"error": "another video is being made: try again in a moment"})
         path = None
         try:
@@ -530,6 +542,32 @@ class Handler(BaseHTTPRequestHandler):
             if folder:
                 shutil.rmtree(folder, ignore_errors=True)
 
+    def get_replay_clip(self, q):
+        """/api/replay/clip.mp4?folder=&g0=&g1=[&gen=][&part=object&box=x0,y0,x1,y1][&ov=gt,fmdt,time][&dl=1]: the clip of an object
+        (review.clip_plan, clips.py), made once then kept. Waits for the one being made; dl=1: as a file to save."""
+        if (self.headers.get("Sec-Fetch-Site") or "") == "cross-site":
+            return self.send_json(403, {"error": "from another site"})
+        try:
+            path, name, make = GATE.run(clip_plan, q, slot=False)
+            if not clips.played(path):
+                if not video_turn(3 * VIDEO_WAIT_S):
+                    return self.send_json(503, {"error": "several videos are being made: try again in a moment", "busy": True})
+                try:
+                    if not clips.played(path):   # (the same one, asked twice)
+                        GATE.run(make, slot=False)
+                finally:
+                    VIDEO_LOCK.release()
+        except (ValueError, OSError, RuntimeError) as e:
+            return self.send_json(400 if isinstance(e, video.VideoError) else 404 if str(e).startswith("folder not allowed") else 503, {"error": str(e)})
+        return self.send_file(path, "video/mp4", {"Content-Disposition": '%s; filename="%s"' % ("attachment" if q.get("dl") == ["1"] else "inline", name)})
+
+    def get_replay_latest(self, q):
+        """/api/replay/latest?folder=[&n=12]: the last meteors of a night (review.replay_latest), for Monitor."""
+        try:
+            return self.send_json(200, GATE.run(replay_latest, q, slot=False))
+        except (ValueError, OSError, RuntimeError) as e:
+            return self.send_json(404, {"error": str(e)})
+
     def get_clip(self, q):
         """/api/clip?path=&fmt=web|orig: a meteor clip written by FMDT, only under the folders of the nights
         (review.clip_allowed). web: a copy the browsers can play (review.web_clip); orig: the file as FMDT wrote it."""
@@ -559,6 +597,7 @@ class Handler(BaseHTTPRequestHandler):
         "/api/replay/sources": get_replay_sources, "/api/replay/progress": get_replay_progress, "/api/paths": get_paths,
         "/api/replay/info": get_replay_info, "/api/replay/frame.png": get_replay_frame, "/api/replay/ready": get_replay_ready, "/api/replay/video.mp4": get_replay_video, "/api/replay/extract.zip": get_replay_extract,
         "/api/replay/video.json": get_replay_video_json, "/api/replay/place": get_replay_place,
+        "/api/replay/clip.mp4": get_replay_clip, "/api/replay/latest": get_replay_latest,
         "/api/gt": get_gt, "/api/gt/export": get_gt_export,
     }
 

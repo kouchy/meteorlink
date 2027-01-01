@@ -87,6 +87,7 @@ export function rList() {
   const ntrk = (t, c) => { const e = gtE(t, c); return e ? (gtPairs().e2t.get(e) || []).length : 1; };
   const xy = (x, y) => x == null || y == null ? '' : `${Math.round(x)}, ${Math.round(y)}`;
   const fx = (v, d) => v == null ? '' : v.toFixed(d);
+  const old = ((((R.sources || {}).nights || []).find(n => R.src && n.folder === R.src.folder)) || {}).clips_dir || (R.src && R.src.folder) + '/fmdt/meteor_clips';   // the clips FMDT made, in the nights of before
   const COLS = [
     ['utc', 'UTC', 'time of the first frame of the object', (t, c) => { const u = rUtcOf(t.gbeg) ?? t.utc; return esc(u == null ? '' : utcStr(u).slice(11, 23)); }, t => t.gbeg, 'mono'],
     ['frame', 'where', 'first frame of the object on this timeline', t => `frame ${t.gbeg}${t.approx ? ' (≈)' : ''}`, t => t.gbeg, 'mono'],
@@ -107,12 +108,18 @@ export function rList() {
     ['smax', 'max S', 'largest surface of the FMDT track, in pixels (on the frame where the object is the biggest)', (t, c) => c === 'gt' ? '' : num(t.smax), (t, c) => c === 'gt' ? null : t.smax, 'mono'],
     ['smin', 'min S', 'smallest surface of the FMDT track, in pixels', (t, c) => c === 'gt' ? '' : num(t.smin), (t, c) => c === 'gt' ? null : t.smin, 'mono'],
     ...(all.some(r => r.c === 'det' && r.t.mag != null) ? [['mag', 'magnitude', 'largest magnitude computed by FMDT over the track', (t, c) => c === 'gt' ? '' : num(t.mag), (t, c) => c === 'gt' ? null : t.mag, 'mono']] : []),
-    ['clip', 'clip', '', t => t.clip && R.src.folder ? `<a href="#" class="cliplink" data-list="replay" data-path="${esc((R.src.clips_dir || R.src.folder + '/fmdt/meteor_clips') + '/' + t.clip)}">clip</a>` : '', t => t.clip ? 1 : null, '']];
+    ...(R.src && R.src.kind === 'night' ? [['clip', 'clip', 'a video of the object, a second before and after', (t, c) => {   // made by the machine when it is opened (app/clip.js)
+      const e = gtE(t, c), o = e || t; if (!e && t.type !== 'meteor') return '';
+      const u = rUtcOf(o.gbeg), at = u == null ? '' : utcStr(u).slice(0, 19) + ' UTC · ';
+      const box = [o.xbeg, o.ybeg, o.xend, o.yend], d = {f: R.src.folder, a: o.gbeg, b: o.gend, gen: R.info.gen, box: box.every(Number.isFinite) ? box : null,
+        n: at + (e ? `${e.class} ${gtName(e)}` : `${t.type} #${t.tid}`), o: t.clip ? old + '/' + t.clip : null};
+      return `<a href="#" class="cliplink" data-clip="${esc(JSON.stringify(d))}">▶ clip</a>`;
+    }, (t, c) => gtE(t, c) || t.type === 'meteor' ? 1 : null, '']] : [])];
   // columns shown: one choice for the panel under the timeline (default: all), another one at a side (default: a few)
   const side = $('#ol_bar').classList.contains('side'), ck = side ? 'ol_cols_side' : 'ol_cols_below';
   let sel = null; try { sel = JSON.parse(store(ck) || 'null'); } catch (e) {}
   if (!Array.isArray(sel)) sel = side ? ['utc', 'dur', 'fmdt', 'gt'] : null;   // null: every column
-  const VIS = COLS.filter(C => std() ? ['utc', 'durs', 'fmdt', 'gt'].includes(C[0]) : !sel || sel.includes(C[0]));
+  const VIS = COLS.filter(C => std() ? ['utc', 'durs', 'fmdt', 'gt', 'clip'].includes(C[0]) : !sel || sel.includes(C[0]));
   $('#ol_colsPop').innerHTML = `<b>Columns shown</b><span class="note">${side ? 'panel at a side of the preview' : 'panel under the timeline'}</span>` +
     COLS.map(C => `<label class="cb" title="${esc(C[2])}"><input type="checkbox" data-c="${C[0]}" ${!sel || sel.includes(C[0]) ? 'checked' : ''}> ${C[1]}</label>`).join('') +
     '<span><a href="#" data-set="all" title="Every column">all</a> · <a href="#" data-set="def" title="The default choice for this place">default</a></span>';

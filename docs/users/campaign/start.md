@@ -211,7 +211,7 @@ The recording does not depend on the detection: with **No detection**, or if FMD
 the detection can be run later.
 
 FMDT is not asked for a video clip of each meteor: while it encoded one it read no frame, and missed what crossed the
-sky meanwhile. Every meteor is seen in the Viewer, from the recorded frames.
+sky meanwhile. Campaign makes [the clip](../viewer.md#play-a-clip) of a meteor when you open it, from the recorded frames.
 
 ## Keep: the full recording, or the meteors only
 

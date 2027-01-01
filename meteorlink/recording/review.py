@@ -1,6 +1,7 @@
 """Replay of a night and ground truth: sources, frames, detections, labels made by hand, clips."""
 
 import bisect
+import contextlib
 import datetime as dt
 import glob
 import hashlib
@@ -9,6 +10,7 @@ import re
 import threading
 import time
 
+from meteorlink.recording import clips
 from meteorlink.recording import extract
 from meteorlink.recording import groundtruth
 from meteorlink.recording import host
@@ -914,6 +916,65 @@ def gt_export(q):
     return groundtruth.fmdt_lines(objs), name
 
 
+CLIP_CACHE = lambda: os.path.join(STATE_DIR, "clip_cache")
+
+
+def clip_plan(q):
+    """(path, name, what makes it) of the clip of an object of a night: folder, g0, g1 (its first and last frames), gen; part = whole
+    or object (with box = x0,y0,x1,y1), ov = what is drawn. The path may be there already. VideoError: what cannot be shown."""
+    folder = q.get("folder", [""])[0]
+    if not video.available():
+        raise video.VideoError("no clip on this machine: ffmpeg is not installed")
+    try:
+        g0, g1 = int(q.get("g0", [""])[0]), int(q.get("g1", [""])[0])
+    except ValueError:
+        raise video.VideoError("bad parameter")
+    n = get_night(folder)
+    idx = n.look(max_age=5)
+    if not all(idx.holds(x) for x in _gens(q)):
+        raise video.VideoError("the frames of this night were numbered again: open the clip from the list again")
+    a, b = clips.span(n, idx, g0, g1)
+    if b - a + 1 > video.MAX_FRAMES:
+        raise video.VideoError("this object is followed for %s: too long for a clip, see it in the Viewer" % _span((g1 - g0 + 1) / video.fps_of(n)))
+    seg = n.locate(a, idx)[1]
+    s, ov = clips.settings(q, seg.w, seg.h)
+    objs = []
+    if ov & {"gt", "fmdt"}:
+        labels, tracks, _ = _passage(folder)
+        objs = [o for o in overlay.objects(labels, tracks, ov) if o["gend"] >= a and o["gbeg"] <= b]
+    times = [round(n.frame_utc(*n.locate(g, idx)[1:]), 6) for g in (a, b)]
+    path = clips.path_of(CLIP_CACHE(), folder, times, s, [dict(o, gbeg=o["gbeg"] - a, gend=o["gend"] - a) for o in objs], "time" in ov)
+
+    def make():
+        clips.make(n, a, b, s, objs, "time" in ov, path)
+        if n.idx.epoch != idx.epoch:   # (the frames changed their numbers while it was made: it may show others)
+            with contextlib.suppress(OSError):
+                os.remove(path)
+            raise video.VideoError("the frames of this night were numbered again: open the clip from the list again")
+    return path, video_name(folder, a, b).replace("night_", "clip_", 1), make
+
+
+LATEST_MAX = 50
+
+
+def replay_latest(q):
+    """The last meteors FMDT found in a night, the newest first, for a page that does not open the night: their time, their frames, where they
+    went; "gen" names the state of the night their frames are numbered in, "moved" says whether the one of the request stands no more."""
+    folder = q.get("folder", [""])[0]
+    most = max(1, min(LATEST_MAX, int(q.get("n", ["12"])[0])))
+    info = replay_info({"folder": [folder]})
+    n = get_night(folder)
+    idx = n.idx
+    out = []
+    if idx.holds(info["gen"]):   # (the night may have grown since; else numbered again meanwhile: the next answer gives them)
+        for t in sorted(info["detected"], key=lambda t: t["gend"], reverse=True)[:most]:
+            if 0 <= t["gbeg"] < idx.total:
+                x = {k: t.get(k) for k in ("launch", "run", "tid", "gbeg", "gend", "xbeg", "ybeg", "xend", "yend", "approx", "clip")}
+                out.append(dict(x, utc=n.frame_utc(*n.locate(t["gbeg"], idx)[1:])))
+    return {"folder": folder, "gen": info["gen"], "fps": info["fps"], "clips_dir": layout.Paths(folder).clips, "meteors": out,
+            "moved": not all(idx.holds(x) for x in _gens(q))}
+
+
 CLIP_LOCK = threading.Lock()
 
 
@@ -923,19 +984,14 @@ def web_clip(path):
     st = os.stat(path)
     if time.time() - st.st_mtime < 2:
         raise RuntimeError("clip still being written, try again in a few seconds")
-    cache = os.path.join(STATE_DIR, "clip_cache")
+    cache = CLIP_CACHE()
     os.makedirs(cache, exist_ok=True)
     key = hashlib.sha1(("%s|%d|%d" % (path, st.st_size, int(st.st_mtime))).encode()).hexdigest()[:20]
     out = os.path.join(cache, key + ".mp4")
     with CLIP_LOCK:
         if os.path.exists(out):
             return out
-        files = sorted(glob.glob(os.path.join(cache, "*.mp4")), key=os.path.getmtime)
-        for old in files[:-400]:  # keep the cache small
-            try:
-                os.remove(old)
-            except OSError:
-                pass
+        clips.trim(cache)
         tmp = out[:-4] + ".tmp.mp4"
         rc, msg = run(["ffmpeg", "-v", "error", "-y", "-i", path, "-an", "-c:v", "libx264", "-preset", "veryfast",
                        "-crf", "16", "-pix_fmt", "yuv420p", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",

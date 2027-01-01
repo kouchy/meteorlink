@@ -125,7 +125,7 @@ Keys of the Catalog viewer only, for signed-in users:
 
 ## Meteor clip player
 
-The player of the meteor clips of MeteorLink Campaign (lists of Monitor and of Viewer). While it is open its
+The player of the [clips](viewer.md#play-a-clip) of MeteorLink Campaign (lists of Monitor and of Viewer). While it is open its
 keys win over those of the tab.
 
 | Keys or mouse | What |

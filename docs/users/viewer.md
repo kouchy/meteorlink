@@ -190,6 +190,23 @@ images are asked ahead, a few at once, so one image may take longer than the per
 The panels can be moved: drag their grip ⠿ to the left or to the right of the image, or use the buttons ◧ ⬓ ◨ of
 their title. Drag a bar between two panels to resize them. Your browser remembers the layout.
 
+## Play a clip
+
+In Campaign, **▶ clip** in the list of the objects (5), and the list of the last meteors in
+[Monitor](campaign/watch.md#change-the-end-or-the-detection), play a small video of an object, in a loop: its frames, with a second
+before and after. You need ffmpeg on the machine, as for the videos.
+
+- The clip is made when you open it, which takes a few seconds the first time. It is kept apart, never in the folder of the night, so a
+  night that is read only has its clips too. The 400 played last are kept.
+- It shows the whole image, reduced, with nothing drawn. Tick **around the meteor** to see that part at full size, or **labels**,
+  **FMDT**, **UTC time** to draw them.
+- **Speed** slows it down to ×0.1, **◀ clip** and **clip ▶** go through the list, **Viewer** shows the object there, and **⬇ clip** saves
+  the clip.
+- A clip stops where the recording stopped or where the frames were not kept. An object that was not kept has no clip.
+
+In a night recorded by an older version, **⬇ FMDT's** gives the clip FMDT made at the time. To show or to keep a passage at its best, make
+a video instead, as below.
+
 ## Choose the passage
 
 What you download (a video, the frames, their metadata) is a passage of the night. Choose it with two marks in the timeline:

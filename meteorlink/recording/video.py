@@ -107,15 +107,19 @@ def plan(night, a, b, s):
     return a, b, vw, vh, (x, y, w, h)
 
 
+LIGHT_CRF = 24   # a clip to look at: 3 times smaller than a video to keep, and the faint stars still seen (measured on a real night)
+
+
 def fps_of(night):
     """The frames per second a night was recorded at."""
     return (night.segs[0].fps if getattr(night, "segs", None) else None) or 25.0
 
 
-def make(night, a, b, s, out, about=None, say=None, objs=None, show_time=False):
+def make(night, a, b, s, out, about=None, say=None, objs=None, show_time=False, light=False):
     """Write the MP4 of frames a..b (settings s, from settings()) to the file out. about: {title, comment, ...}
     written in its metadata. objs: the objects drawn over the frames (overlay.objects), show_time: the UTC time of
-    each frame written in a corner (both need numpy; the frames then go to ffmpeg in colour). say(done, total): how
+    each frame written in a corner (both need numpy; the frames then go to ffmpeg in colour). light: for a clip
+    (clips.py), smaller, without the grain of the sky. say(done, total): how
     far it went. Returns what it is: frames, size, fps, levels, codec, seconds."""
     drawn = bool(objs) or show_time
     path = ffmpeg()
@@ -134,8 +138,8 @@ def make(night, a, b, s, out, about=None, say=None, objs=None, show_time=False):
         from meteorlink.recording import overlay
     cmd = [path, "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24" if drawn else "gray", "-s", "%dx%d" % (vw, vh),
            "-r", "%g" % fps, "-i", "pipe:0", "-an"]
-    cmd += (["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-tune", "grain"] if enc == "libx264"
-            else ["-c:v", "mpeg4", "-q:v", "2"])
+    cmd += (["-c:v", "libx264", "-preset", "veryfast", "-crf", "%d" % (LIGHT_CRF if light else 20)] + ([] if light else ["-tune", "grain"]) if enc == "libx264"
+            else ["-c:v", "mpeg4", "-q:v", "5" if light else "2"])
     cmd += ["-threads", "2", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]   # two cores: the night comes first
     for k, v in (about or {}).items():
         cmd += ["-metadata", "%s=%s" % (k, str(v).replace("\n", " ")[:300])]

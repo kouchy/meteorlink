@@ -13,6 +13,7 @@ says the night is read only (`host.read_only`).
 | [`meteorlink.recording.events`](#meteorlink.recording.events) | An event: the frames kept around a meteor, copied out of the segments of a night as they are, with their rows and a sheet; written, read and checked. |
 | [`meteorlink.recording.fmdtlog`](#meteorlink.recording.fmdtlog) | The log FMDT writes for each frame, and the options of a run that change what it means. |
 | [`meteorlink.recording.fmdtparams`](#meteorlink.recording.fmdtparams) | The four detection settings of FMDT that an operator may change, their bounds and their check, one copy for Campaign (presets, start of a night, demo) and the Catalog (requests of computation: numbers checked against known bounds, never free text on a command line); also the other options a request of the Catalog may give (FMDT_MORE, FMDT_EXTRA). |
+| [`meteorlink.recording.clips`](#meteorlink.recording.clips) | The clip of an object of a night: its frames with a second before and after, in a small MP4 that is played in the page. |
 | [`meteorlink.recording.extract`](#meteorlink.recording.extract) | Frames of a night in one file to take away: a ZIP of a range of frames, their times and their metadata. |
 | [`meteorlink.recording.frames`](#meteorlink.recording.frames) | Frames: unpacking of the pixel formats, display image, PNG, latest frame of a folder, pixels at 0. |
 | [`meteorlink.recording.groundtruth`](#meteorlink.recording.groundtruth) | Ground truth of the meteor dashboard: objects labelled by a person on the replay timeline. |
@@ -928,6 +929,11 @@ the labels of two files in the same spirit (its docstring says the rules).
       heading_level: 3
 
 ::: meteorlink.recording.fmdtparams
+    options:
+      show_root_heading: true
+      heading_level: 3
+
+::: meteorlink.recording.clips
     options:
       show_root_heading: true
       heading_level: 3

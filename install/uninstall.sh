@@ -99,7 +99,7 @@ if [ "$PURGE" = 1 ]; then
         info "$1: $2 ($(du -sh "$1" 2> /dev/null | awk '{ print $1 }'))"
         if confirm_danger "    Delete $1 for good?"; then run rm -rf "$1" && did "deleted $1"; else kept "$1"; fi
     }
-    purge "$STATE_DIR/clip_cache" "clips converted for the browser, rebuilt on demand"
+    purge "$STATE_DIR/clip_cache" "clips of the meteors, made again on demand"
     purge "$SHARE_DIR" "the FMDT per-frame logs of the nights (the trajectories of Replay come from them)"
     purge "$STATE_DIR/demo" "analysis of the demo videos by versions before the camera drivers"
     if [ -s "$MANIFEST" ]; then

@@ -151,8 +151,8 @@ Per-frame log (`.logz`)
     See [FMDT per-frame logs](../fmdt-log-format.md).
 
 Clip
-:   A short video of a meteor, which FMDT wrote during the nights recorded by the versions before. The Monitor tab
-    plays them, and so does the list of objects of Viewer. FMDT is not asked for clips any more.
+:   A short video of a meteor, with a second before and after, [made when you open it](viewer.md#play-a-clip) from Monitor or from the
+    list of objects of Viewer. The versions before had them made by FMDT during the night.
 
 Label
 :   An object marked by a person: a first and a last frame, two points, and a class (`meteor`, `false positive`,

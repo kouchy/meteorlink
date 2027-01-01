@@ -23,7 +23,7 @@ answers the same routes with a simulated machine (`dev/run.sh`, see [Tests and l
 ## Rules common to every route
 
 - **`GET` reads and is open to everyone** who reaches the page (observers included). A few `GET` do some work to
-  answer: `/api/clip` converts a clip once for the browser, `/api/replay/video.mp4` makes a video,
+  answer: `/api/clip` converts a clip once for the browser, `/api/replay/clip.mp4` and `/api/replay/video.mp4` make a video,
   `/api/black/measure` and `/api/compress/estimate` measure the frames being acquired,
   `/api/machine/net/scan?rescan=1` asks the Wi-Fi card to look around.
 - **`POST` is for operators**, except the three routes of `roles.OPEN_POST`: `/api/auth/login`, `/api/auth/logout`
@@ -178,7 +178,7 @@ What is checked, and where: [Inside Campaign](campaign-internals.md#what-a-start
 | `GET /api/compress/estimate` | `camera` | the ratio and the speed of the lossless codecs on the frames being acquired; 409 when nothing is acquired |
 | `POST /api/codec/measure` | `camera`, `quality` | measures how fast this machine encodes the frames the preview of this camera gives, at each speed. 200 once the frames are taken; 409 with `idle` (no preview), `wait` (not enough frames yet), or while a camera records or another measure runs |
 | `GET /api/codec/measure` | | that measure (`busy`, `step`, `error`), and in `known`, by camera, what was measured |
-| `GET /api/clip` | `path`, `fmt=web` or `orig` | a meteor clip, converted for the browser (`web`, the default) or as FMDT wrote it; only under the folders of the nights (403) |
+| `GET /api/clip` | `path`, `fmt=web` or `orig` | a meteor clip made by FMDT (nights of the versions before), converted for the browser (`web`, the default) or as FMDT wrote it; only under the folders of the nights (403) |
 | `GET /api/fmdt/presets` | | every FMDT preset, their folders, the bounds of the fields |
 | `POST /api/fmdt/preset` | `preset`, `overwrite` | save a preset of the user |
 | `POST /api/fmdt/preset/delete` | `name` | delete one |
@@ -200,6 +200,8 @@ What is checked, and where: [Inside Campaign](campaign-internals.md#what-a-start
 | `GET /api/replay/ready` | `folder`, `g` | `{ready}`, 0 to 1: how far the frames a playback from `g` needs first are. Those of a video are decoded meanwhile: asked again until it is 1. Always 1 for frames read as they are, and while a night runs |
 | `GET /api/replay/video.mp4` | `folder`, `a`, `b`, `gen`; the display settings, `x y w h`, `speed`, `ov`; `check=1` | a video of frames `a` to `b` (1500 at most), as an attachment. `scale` is 1 when absent. `x y w h`: a crop (all four); `speed`: 0.05 to 1; `ov`: what is drawn over it, among `gt,fmdt,time`. `check=1`: what it would be, or why it cannot be made (among which: the `gen` given does not stand any more). One video at a time (503); refused from another site |
 | `GET /api/replay/video.json` | the query of the video; `place=1` | its [metadata](../metadata-format.md), as an attachment of the same name; `place=1`: with the position of the camera. 400 when the video would be refused |
+| `GET /api/replay/clip.mp4` | `folder`, `g0`, `g1`, `gen`; `part=object` with `box=x0,y0,x1,y1`; `ov`; `dl=1` | the [clip](../users/viewer.md#play-a-clip) of an object of frames `g0` to `g1`, with a second on each side, made once then kept in the state folder (`recording/clips.py`). `box`: its first and last points; `ov` as for a video; `dl=1`: as an attachment. 400 with why when there is none to show, 503 with `busy` when four are already waiting, 503 without it when it failed |
+| `GET /api/replay/latest` | `folder`, `n` (12 when absent, 50 at most), `gen` | `{folder, gen, fps, clips_dir, meteors, moved}` (`moved`: the `gen` given does not stand any more): the last meteors FMDT found in a night, the newest first (`launch`, `run`, `tid`, `gbeg`, `gend`, their points, `approx`, `clip`, `utc`) |
 | `GET /api/replay/place` | `folder` | `{known}`: whether the night holds the position of its camera (never the position) |
 | `GET /api/replay/extract.zip` | `folder`, `a`, `b`, `gen`; `fmt` = `bin`, `binz` or `fits`; `place=1`; `check=1` | the frames `a` to `b` in a ZIP (2 GB of frames at most), with their times, their [metadata](../metadata-format.md) (`place=1`: with the position of the camera) and a README (`recording/extract.py`). `check=1`: `{first, last, frames, bytes, max_bytes, kept, busy}`; `busy`: another one is being made; `kept`: what the video they are decoded from is, null for frames as the camera gave them. 400 with why when it cannot be made, 503 while another one is made, 507 without room for it in the state folder |
 | `GET /api/gt` | `folder`, `gen` | the ground truth: the labels, their history, whether undo and redo are possible; `gen` and `moved` as `/api/replay/info` gives them (the labels are placed in the state `gen` names). A label whose last frame is not in the folder is shown on its first frame, with `end_absent: true`. `readonly: true` and `note` (why) when the night is in a [folder that is read only](campaign-internals.md#a-folder-that-is-read-only): the four routes that change the labels then answer 403 `{error, readonly: true}` |

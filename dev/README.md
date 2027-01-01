@@ -72,8 +72,8 @@ a battery for its clock, to see the clock found wrong and set it again:
   `running`: the access point with 3 devices (the second one is "you"), remote login up; `problems`: the access
   point does not come back at boot and nothing listens on the RDP port; `idle`: GNOME Remote Desktop not installed.
   `python3 dev/test_machine_net.py` runs the tests of these parsers.
-- **Not simulated**: meteor clips (`/api/clip` answers 404 `no video clip in the local demo`, shown by the clip
-  player), sounds are simple sine tunes, option checks of the Start form use a fixed list of known options.
+- **Not simulated**: the clips FMDT made (`/api/clip` answers 404; those of MeteorLink are made, always of the whole
+  image, with numpy and ffmpeg), sounds are simple sine tunes, option checks of the Start form use a fixed list of known options.
 
 An unknown `/api/...` path answers 404 `{"error": ...}` and prints a line `UNKNOWN API ...` on stdout: this is how
 an endpoint added to the page but missing here is spotted.

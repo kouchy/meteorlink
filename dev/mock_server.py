@@ -3550,6 +3550,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, {"known": True})
             if path == "/api/replay/video.json":
                 return self.send_json(503, {"error": "the demo gives no metadata"})
+            if path == "/api/replay/latest":
+                j = replay_info(w, now, {"folder": q.get("folder", [""])})
+                j = json.loads(j) if isinstance(j, bytes) else j
+                L = sorted((t for t in j["detected"] if t["type"] == "meteor"), key=lambda t: t["gend"], reverse=True)[:int(q.get("n", ["12"])[0])]
+                n = get_night(w, j["folder"])
+                return self.send_json(200, {"folder": j["folder"], "gen": j["gen"], "fps": j["fps"], "clips_dir": j["folder"] + "/fmdt/meteor_clips", "meteors": [dict(t, utc=n.utc_of(t["gbeg"])) for t in L]})
+            if path == "/api/replay/clip.mp4":   # (always the whole image)
+                try:
+                    a, b = int(q["g0"][0]), int(q["g1"][0])
+                except (KeyError, ValueError):
+                    return self.send_json(400, {"error": "bad parameter"})
+                path, q = "/api/replay/video.mp4", {"folder": q.get("folder", [""]), "a": [str(max(0, a - 25))], "b": [str(b + 25)], "scale": ["2"], "ov": q.get("ov", [""])}
             if path == "/api/replay/video.mp4":   # no lock: made apart, one at a time
                 try:
                     if q.get("check") == ["1"]:

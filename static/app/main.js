@@ -39,6 +39,7 @@ import {init as timesource} from './timesource.js';
 import {init as cpu} from './cpu.js';
 import {init as shell} from './shell.js';
 import {init as roles, roleDenied, setClose} from './roles.js';
+import './monitor/meteors.js';
 import {init as monitorStatus} from './monitor/status.js';
 import {init as sounds, mixAckErrors, mixPlayB} from './sounds.js';
 import {init as availability, updActions} from './availability.js';

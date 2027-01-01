@@ -1,45 +1,93 @@
-import {$, esc, num, ST} from './base/core.js';
+import {$, esc, notify, num} from './base/core.js';
+import {rLoadInfo} from './replay/load.js';
+import {rLoadSources, rSelect, rSrcValue} from './replay/groundtruth.js';
+import {rSeek} from './replay/overlays.js';
+import {R, rLeadOf, rTotal} from './replay/source.js';
 import {tabFromHash} from './shell.js';
 import {loadDefaults} from './start/form.js';
 
 // ---------------- meteor clip player (in the page, full screen possible) ----------------
-const CLIP = {list: [], i: 0};
+// A clip is made by the server when it is opened (/api/replay/clip.mp4, recording/clips.py) and kept there. What is played:
+// {f: folder of the night, a, b: first and last frames of the object, gen: the state they are numbered in, box: its first
+// and last points or null, n: its name, o: the clip FMDT made of it, in the nights of before, or null}.
+const CLIP = {list: [], i: 0, t: 0, old: false, tries: 0};   // tries: how many times it was asked again; old: the clip of FMDT is played, ours could not be made
+export const clipAttr = c => `data-clip="${esc(JSON.stringify(c))}"`;
+const of = el => JSON.parse(el.dataset.clip);
+const cur = () => CLIP.list[CLIP.i];
+function url(c, more = {}) {
+  const ov = [['#clipGt', 'gt'], ['#clipFmdt', 'fmdt'], ['#clipTime', 'time']].filter(([s]) => $(s).checked).map(x => x[1]).join(',');
+  const p = new URLSearchParams({folder: c.f, g0: c.a, g1: c.b, ...more});
+  if (c.gen) p.set('gen', c.gen);
+  if (c.box && $('#clipObj').checked) { p.set('part', 'object'); p.set('box', c.box.join(',')); }
+  if (ov) p.set('ov', ov);
+  return '/api/replay/clip.mp4?' + p;
+}
 function clipOpen(list, i) {
   CLIP.list = list; CLIP.i = Math.max(0, Math.min(list.length - 1, i));
-  const c = CLIP.list[CLIP.i], v = $('#clipVideo');
   $('#clipModal').hidden = false;
-  $('#clipTitle').textContent = `${c.name}  (${CLIP.i + 1}/${CLIP.list.length})`;
-  $('#clipNote').textContent = 'loading… (first view: converted for the browser, ~1 s)';
-  $('#clipDl').href = '/api/clip?fmt=orig&path=' + encodeURIComponent(c.path);
-  v.src = '/api/clip?path=' + encodeURIComponent(c.path) + '&_=' + Date.now();
-  v.playbackRate = parseFloat($('#clipSpeed').value);
   $('#clipPrev').disabled = CLIP.i <= 0; $('#clipNext').disabled = CLIP.i >= CLIP.list.length - 1;
+  show();
 }
+function show() {
+  const c = cur(), v = $('#clipVideo'); CLIP.old = false; CLIP.tries = 0;
+  $('#clipTitle').textContent = `${c.n}  (${CLIP.i + 1}/${CLIP.list.length})`;
+  $('#clipNote').textContent = 'loading… (the first time it is made from the frames: a few seconds)';
+  $('#clipObj').disabled = !c.box;
+  $('#clipDl').href = url(c, {dl: 1});
+  $('#clipOrig').hidden = !c.o; $('#clipOrig').href = c.o ? '/api/clip?fmt=orig&path=' + encodeURIComponent(c.o) : '#';
+  v.pause(); v.removeAttribute('src'); v.load();
+  clearTimeout(CLIP.t);
+  CLIP.t = setTimeout(() => play(url(c)), 200);   // (clips gone through quickly: only the one where one stops is made)
+}
+function play(src) { const v = $('#clipVideo'); v.src = src; v.playbackRate = parseFloat($('#clipSpeed').value); }
 // full screen of the CLIP only: closing it must not leave the page's own full screen (settings / image ⛶)
 const fsNow = () => document.fullscreenElement || document.webkitFullscreenElement || null;
 const clipIsFs = () => { const f = fsNow(); return !!f && $('#clipModal').contains(f); };
 function fsExit() { const d = document; const r = (d.exitFullscreen || d.webkitExitFullscreen).call(d); if (r && r.catch) r.catch(() => {}); }
 function clipClose() {
   if (clipIsFs()) fsExit();   // back to the previous full screen (the page's), if there was one
+  clearTimeout(CLIP.t);
   const v = $('#clipVideo'); v.pause(); v.removeAttribute('src'); v.load();
   $('#clipModal').hidden = true;
+}
+async function toViewer(c) {   // the Viewer, on this night, a few frames before the object
+  if (!$('#clipModal').hidden) clipClose();
+  const v = 'night:' + c.f, tab = document.querySelector('nav button[data-tab=replay]');
+  if (rSrcValue() !== v) await rLoadSources(v);
+  if (!tab.classList.contains('active')) tab.click();   // (it lists the sources again, and keeps the one shown)
+  if (rSrcValue() !== v) await rSelect(v);
+  if (rSrcValue() === v && R.info && c.b >= rTotal()) await rLoadInfo(false);   // (a night that runs grew since the Viewer was looked at)
+  if (rSrcValue() !== v || !R.info) return;
+  const moved = c.gen !== R.info.gen && ((await fetch('/api/replay/latest?' + new URLSearchParams({folder: c.f, n: 1, gen: c.gen})).then(r => r.json()).catch(() => ({}))).moved);
+  if (rSrcValue() !== v || !R.info) return;
+  if (!moved && c.b < rTotal()) rSeek(rLeadOf({gbeg: c.a, gend: c.b}));
+  else notify('warn', 'The frames of this night were numbered again: choose the object in the list of the Viewer.');
 }
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
 export function init() {
   $('#clipVideo').addEventListener('loadedmetadata', () => {
     const v = $('#clipVideo'); v.playbackRate = parseFloat($('#clipSpeed').value);
-    $('#clipNote').textContent = `${v.videoWidth}x${v.videoHeight} · ${num(v.duration, 2)} s · played at ×${v.playbackRate} in a loop · ${CLIP.list[CLIP.i].path}`;
+    $('#clipNote').textContent = `${v.videoWidth}x${v.videoHeight} · ${num(v.duration, 2)} s · played at ×${v.playbackRate} in a loop` + (CLIP.old ? ' · the clip FMDT made: the frames of this one cannot be read any more' : '');
   });
   $('#clipVideo').addEventListener('error', async () => {
-    if ($('#clipModal').hidden || !CLIP.list.length) return;
-    const r = await fetch('/api/clip?path=' + encodeURIComponent(CLIP.list[CLIP.i].path)).catch(() => null);
-    const j = r ? await r.json().catch(() => ({})) : {};
+    const v = $('#clipVideo'), c = cur(); if ($('#clipModal').hidden || !c || !v.getAttribute('src')) return;
+    const src = v.getAttribute('src'), still = () => cur() === c && v.getAttribute('src') === src && !$('#clipModal').hidden;   // (no other one was opened meanwhile)
+    const r = await fetch(src, {headers: {Range: 'bytes=0-0'}}).catch(() => null), ok = r && r.ok, j = ok || !r ? {error: r ? '' : 'no answer'} : await r.json().catch(() => ({}));
+    if (!still()) return;
+    if (ok ? CLIP.tries < 1 : j.busy && CLIP.tries < 8) {   // ready now, or others are being made before it: asked again
+      CLIP.tries++; if (!ok) { $('#clipNote').textContent = 'waiting: other clips are being made…'; await new Promise(w => setTimeout(w, 2500)); }
+      if (still()) play(src);
+      return;
+    }
+    if (c.o && !CLIP.old) { CLIP.old = true; return play('/api/clip?path=' + encodeURIComponent(c.o)); }
     $('#clipNote').innerHTML = `<span class="lvl error">cannot play this clip: ${esc(j.error || 'unsupported video')}</span>`;
   });
   $('#clipSpeed').onchange = () => { $('#clipVideo').playbackRate = parseFloat($('#clipSpeed').value); };
+  for (const s of ['#clipObj', '#clipGt', '#clipFmdt', '#clipTime']) $(s).onchange = () => { $(s).blur(); show(); };
   $('#clipPrev').onclick = () => clipOpen(CLIP.list, CLIP.i - 1);
   $('#clipNext').onclick = () => clipOpen(CLIP.list, CLIP.i + 1);
+  $('#clipView').onclick = () => toViewer(cur());
   $('#clipClose').onclick = clipClose;
   $('#clipFull').onclick = () => {   // the clip in full screen and back; works from inside the page's full screen too
     if (clipIsFs()) return fsExit();
@@ -53,16 +101,12 @@ export function init() {
       ' ': () => { const v = $('#clipVideo'); v.paused ? v.play() : v.pause(); }}[e.key];
     if (k) { e.preventDefault(); e.stopImmediatePropagation(); k(); }
   }, true);
-  document.addEventListener('click', e => {   // clip links of Monitor and of the Viewer
+  document.addEventListener('click', e => {   // clip links of Monitor and of the Viewer: the clips of the same list follow
+    const b = e.target.closest('[data-viewer][data-clip]'); if (b) { e.preventDefault(); toViewer(of(b)); return; }
     const a = e.target.closest('a.cliplink'); if (!a) return;
     e.preventDefault(); e.stopPropagation();
-    if (a.dataset.list === 'monitor') {
-      const L = ((ST && ST.meteors && ST.meteors.latest) || []).map(c => ({name: c.name, path: c.path}));
-      clipOpen(L, +a.dataset.i);
-    } else {
-      const L = [...document.querySelectorAll('#r_list a.cliplink')].map(x => ({path: x.dataset.path, name: x.dataset.path.split('/').pop()}));
-      clipOpen(L, L.findIndex(x => x.path === a.dataset.path));
-    }
+    const L = [...a.closest('table').querySelectorAll('a.cliplink')];
+    clipOpen(L.map(of), L.indexOf(a));
   }, true);
   loadDefaults();
   tabFromHash();   // last: every tab's code is ready

@@ -400,7 +400,7 @@ routes of `web.py` that decode (`GATE.run(fn, ...)`). Follow the picture from th
 | `/api/frame.png`, `/api/replay/frame.png` | yes |
 | `/api/clip` (the conversion for the browser) | yes |
 | `/api/black/measure`, `/api/compress/estimate` | yes |
-| `/api/replay/info`, `/api/replay/video.mp4` | no: a low thread of its own (`run(..., slot=False)`) |
+| `/api/replay/info`, `/api/replay/latest`, `/api/replay/video.mp4`, `/api/replay/clip.mp4` | no: a low thread of its own (`run(..., slot=False)`) |
 
 A new route that decodes goes through `GATE.run()`.
 

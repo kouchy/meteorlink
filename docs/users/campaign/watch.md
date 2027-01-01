@@ -179,8 +179,9 @@ home, to change before a night in the field. These ask you to act:
   forgets the change.
 - **FMDT detection settings · live** changes the settings of the detection: **Apply now** restarts FMDT alone (about
   3 s of sky not analysed), the recording goes on. **⏸ Stop FMDT** stops the detection until you start it again.
-- **Meteors**: Monitor counts them; each is seen in the Viewer. FMDT writes no clip of them any more (a night
-  recorded by a version before shows its clips here: click one to play it, slower if you wish, and to download it).
+- **Meteors**: the last twelve FMDT found, the newest first, with their time, their duration and their length in the image. One that
+  FMDT takes back (it turned out to be noise) leaves the list. **Viewer** opens the Viewer just before the meteor; a click on the
+  rest plays [its clip](../viewer.md#play-a-clip).
 - **Events**, for a night that keeps [the meteors only](start.md#keep-the-full-recording-or-the-meteors-only): the
   last events written. The **Keeper** tile says **REMOVES** while the program that removes the images runs, how many
   segments went, and how far behind the camera it is. An alert says so when nothing is removed although it was asked

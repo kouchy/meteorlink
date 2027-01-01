@@ -672,8 +672,17 @@
       <button class="btn" id="clipPrev" title="previous clip (←)">◀ clip</button>
       <button class="btn" id="clipNext" title="next clip (→)">clip ▶</button>
       <button class="btn" id="clipFull" title="full screen (f)">⛶ Full screen</button>
-      <a class="btn" id="clipDl" style="text-decoration:none" title="the original file written by FMDT">⬇ original</a>
+      <button class="btn" id="clipView" title="show this object in the Viewer">Viewer</button>
+      <a class="btn" id="clipDl" style="text-decoration:none" title="save this clip (MP4)" download>⬇ clip</a>
+      <a class="btn" id="clipOrig" style="text-decoration:none" title="the file FMDT wrote during the night" hidden>⬇ FMDT's</a>
       <button class="btn danger" id="clipClose" title="close (x; Esc too, except in full screen where the browser keeps Esc to leave the full screen)">✕</button>
+    </div>
+    <div class="row" style="margin:0; gap:16px; flex-wrap:wrap">
+      <label class="cb" title="A part of the image around the object, at full size"><input type="checkbox" id="clipObj"> around the meteor</label>
+      <span class="note">Drawn over it:</span>
+      <label class="cb"><input type="checkbox" id="clipGt"> labels</label>
+      <label class="cb"><input type="checkbox" id="clipFmdt"> FMDT</label>
+      <label class="cb"><input type="checkbox" id="clipTime"> UTC time</label>
     </div>
     <video id="clipVideo" controls autoplay loop playsinline muted></video>
     <p class="note mono" id="clipNote"></p>

@@ -60,7 +60,7 @@ without the campaign (this is what MeteorLink Catalog does: `../catalog/viewer.j
 | `preview.js` | what the Viewer tab shows of the campaign itself: the camera preview |
 | `shell.js` | the tabs, the introductions of the tabs |
 | `roles.js` | operator / observer, people connected, login, settings bubble |
-| `monitor/status.js`, `monitor/end.js` | Monitor tab: status poll, tiles, charts; end of the night |
+| `monitor/status.js`, `monitor/meteors.js`, `monitor/end.js` | Monitor tab: status poll, tiles, charts; the last meteors; end of the night |
 | `sounds.js` | meteor chime, bank of sounds, mixer of this browser |
 | `machine.js` | Machine tab: audio, Bluetooth, indexer, checks, network and the roles of its interfaces, sound mixer |
 | `cpu.js` | Machine tab: the speed of the processor, the cores kept for the acquisitions |

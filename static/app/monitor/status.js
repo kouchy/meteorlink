@@ -9,6 +9,7 @@ import {rPreviewInfo} from '../preview.js';
 import {roleSet} from '../roles.js';
 import {sndCheck} from '../sounds.js';
 import {renderEnd, renderLive} from './end.js';
+import {meteorsShow} from './meteors.js';
 import {rLoadSources, rSrcValue} from '../replay/groundtruth.js';
 import {R} from '../replay/source.js';
 import {updPix} from '../start/kind.js';
@@ -340,14 +341,7 @@ export function render(s) {
   usbPop(!$('#usbPop').hidden);
 
   drawCharts(s);
-  $('#clipcount').textContent = m.total != null ? `(${m.this_launch} this launch, ${m.total} total)` : '';
-  // the name of a clip is written in two parts: on a phone, where a clip is one line, the first part is the one cut
-  // when the name is too long (ui/phone.css). What tells two clips of a night apart is at the end of their names
-  const cut = n => { const i = n.lastIndexOf('meteor'); return i > 0 ? i : Math.max(0, n.length - 24); };
-  $('#clips').innerHTML = (m.latest || []).length ? '<tr class="stackhead"><th>UTC</th><th>clip</th><th>size</th></tr>' + m.latest.map((c, i) =>   // (stackhead: hidden on a phone, ui/phone.css)
-    `<tr><td class="mono">${esc((c.mtime || '').slice(11, 19))}</td><td><a href="#" class="cliplink" data-list="monitor" data-i="${i}" title="${esc(c.name)}">` +
-    `<span class="cn0">${esc(c.name.slice(0, cut(c.name)))}</span><span class="cn1">${esc(c.name.slice(cut(c.name)))}</span></a></td><td class="mono">${num(c.size / 1024)} kB</td></tr>`).join('')
-    : '<tr><td class="muted">the meteors of this night are in the Viewer (FMDT writes no clip of them)</td></tr>';
+  meteorsShow(s);
   let msgs = a.messages || [];
   if (s.summary) {   // the summary block printed at the end is shown below, in Final summary: not twice
     const k = msgs.findIndex(x => /ACQUISITION SUMMARY/.test(x.msg));
