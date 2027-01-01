@@ -160,8 +160,8 @@ pair of buttons in the bar of the image (one frame, or a frame cut in two). Both
 the places chosen on a computer (a panel beside the image, the height of the image) are kept for the computer.
 **Wheel zoom** is shown only when it is off, to turn it on again.
 
-Each of the four blocks of the Viewer (the preview, the timeline, the ground truth, the list of objects) has a small arrow
-before its title there: a tap folds the block to one line, another one unfolds it. Fold the preview to read the
+Each block of the Viewer (the preview, the timeline, **Download**, the ground truth, the list of objects) folds to one line with a tap on its
+title, and unfolds with another one, to leave the screen to the others. Fold the preview to read the
 list, or the list and the ground truth to see the timeline under the image. What is folded stays so in this
 browser. In the block of the timeline, **↕ Low** makes the timeline lower, without the lane of the stars and of the
 noise, and gives it its height back; **Details** shows its legend and the line that describes the image shown, which

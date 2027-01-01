@@ -30,7 +30,11 @@ objects listed, **Columns ▾** the columns.
 ## The timeline
 
 The timeline (4) shows the whole night, then as little of it as you wish. It is a block of its own, always under the
-image, with its buttons beside its title:
+image, with its buttons beside its title. A click on the title **folds a block** to one line, which says in a few words what it holds, and another one unfolds it:
+the timeline, **Download**, **Ground truth** and **Objects list**, and on a phone the preview. The chevron at the end of the line does the same, and your browser
+remembers.
+
+The buttons of the timeline:
 
 | Button | What it does |
 |---|---|
@@ -228,7 +232,7 @@ In the Catalog, the **Download** menu takes the passage chosen so, and the rest 
 
 ## Download
 
-In Campaign, the **Download** block is under the timeline, folded to one line that says what is selected. It unfolds with ▾, and by itself when
+In Campaign, the **Download** block is under the timeline, folded to one line that says what is selected. It unfolds with a click on its title, and by itself when
 you put the two marks. Like the other blocks, it can be [moved](#move-the-panels) beside the image.
 
 **Selected**, at its top, is what you will get, with its frames, its duration and its time:

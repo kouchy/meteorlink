@@ -385,5 +385,4 @@ input:disabled:not([type=checkbox]):not([type=radio]):not([type=range]), select:
 :root[data-level="standard"] #r_info.err { display: block !important; }
 /* a text that stands for a longer one in Standard */
 :root:not([data-level="standard"]) [data-std] { display: none !important; }
-:root[data-level="standard"] :is(#gt_bar:not(.side) .gt-head, #ol_bar:not(.side) .ol-head, #dl_bar:not(.side) .dl-head) { padding-right: 0; }
-:root[data-level="standard"] #gt_bar:not(.side) .gt-head::after { margin-right: 0; }
+:root[data-level="standard"] :is(#gt_bar:not(.side) .gt-head, #ol_bar:not(.side) .ol-head, #dl_bar:not(.side) .dl-head) { --head-r: 2.4rem; padding-right: var(--head-r); }

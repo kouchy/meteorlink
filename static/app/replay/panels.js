@@ -33,11 +33,32 @@ function smallFit() {
   Object.keys(DOCK).forEach(id => dockSet(id, store(DOCK[id].key)));
   tpSet(store('r_tp'), true); dockLayout(); rFitCanvas(); detSet();
 }
-// On a phone each of the four blocks of the tab (preview, timeline, ground truth, list) folds to one line, to leave
-// the screen to the others: the buttons .foldbtn, which phone.css alone shows, as it alone gives a meaning to
-// "folded". On every screen the timeline can be made lower (its lanes thinner). Kept in this browser (r_fold_<block>).
+// Each block (timeline, ground truth, list; on a phone the preview too) folds to one line, to leave the screen to the others: a click on
+// its head, or the chevron at the end of it (.foldbtn). What it holds is then said in a few words (.fold-sum).
+// The timeline can also be made lower (its lanes thinner). Kept in this browser (r_fold_<block>).
 const FOLD = {pv: '#r_pvBox', gt: '#gt_bar', ol: '#ol_bar', tb: '#tl_bar', tl: '#r_tl'};   // tb: the block of the timeline; tl: the timeline made lower
 const foldBtn = k => $(`[data-fold="${k}"]`);
+const folded = k => !!FOLD[k] && $(FOLD[k]).classList.contains('folded');
+// What the line of a folded block says: taken from what the block itself shows
+const SUMS = {tb: ['#r_info', t => /^\d{4}-\d\d-\d\d \d\d:/.test(t) ? t.slice(11, 19) + ' UTC' : ''], gt: ['#gt_review .rvline', t => t], ol: ['#r_list', () => {
+  const n = document.querySelectorAll('#r_list tr[data-i]').length; return n ? `${n.toLocaleString('en')} object${n === 1 ? '' : 's'}` : ''; }]};
+function foldSum(k) {
+  const to = $(`[data-sum="${k}"]`), from = SUMS[k] && $(SUMS[k][0]); if (!to) return;
+  const t = folded(k) && from ? SUMS[k][1](from.textContent.replace(/\s+/g, ' ').trim()) : '';
+  if (to.textContent !== t) to.textContent = t;
+}
+// The head of a block: a click folds it, unless it is on what the head holds (its buttons, its menus, the grip)
+const IN_HEAD = 'button, a, input, select, label, summary, .pop, .gt-grip, .tl-marks, #r_transport, #r_srcbar';
+function foldWire(k) {
+  const b = foldBtn(k), turn = () => foldSet(k, !folded(k));
+  b.onclick = turn;   // (the head leaves it alone: it is a button)
+  if (k === 'tl') return;
+  const head = b.parentElement; head.classList.add('foldhead');
+  let from = null;   // (a drag begun on the grip ends with a click on the head)
+  head.addEventListener('pointerdown', e => { from = e.target; });
+  head.addEventListener('click', e => { if ((k !== 'pv' || small()) && ![e.target, from].some(x => x && x.closest && x.closest(IN_HEAD))) turn(); });
+  if (SUMS[k]) new MutationObserver(() => foldSum(k)).observe($({tb: '#r_info', gt: '#gt_review', ol: '#r_list'}[k]), {childList: true, subtree: true, characterData: true});
+}
 // The details under the timeline (its legend, the line that says which frame is shown): shown or not with the button of
 // the block, kept in this browser. Never chosen: shown on a wide screen, not on a phone (the style sheets do it, from data-det).
 const detShown = () => { const v = store('r_tl_det'); return v === '1' || (v !== '0' && !small()); };
@@ -49,13 +70,14 @@ function detSet(v) {
 // A block of the page that folds too, on every screen: folded until it is unfolded. Call it once, after init()
 export function foldAdd(k, box) {
   FOLD[k] = box; foldSet(k, store('r_fold_' + k) !== '0', true);
-  foldBtn(k).onclick = e => { e.stopPropagation(); foldSet(k, !$(box).classList.contains('folded')); };
+  foldWire(k); dockLayout();
 }
 export function foldSet(k, on, init) {
   const box = $(FOLD[k]), b = foldBtn(k);
   box.classList.toggle('folded', on);
   if (k === 'tl') { b.classList.toggle('primary', on); b.setAttribute('aria-pressed', String(on)); b.toggleAttribute('data-changed', on); }   // (the timeline draws itself again when its size changes)
-  else { b.textContent = on ? '▸' : '▾'; b.setAttribute('aria-expanded', String(!on)); }
+  else b.setAttribute('aria-expanded', String(!on));
+  foldSum(k);
   if (init) return;
   store('r_fold_' + k, on ? '1' : '0');
   if (k === 'pv' && on) rPause();   // (a playback nobody sees, its buttons folded with it)
@@ -87,12 +109,14 @@ export function dockLayout() {
       bars.forEach((h, j) => { h.style.display = j === 0 && ids.length === 2 ? '' : 'none'; h.style.order = ''; });
       ids.filter(k => k !== top).forEach((k, i) => { $(DOCK[k].bar).style.order = String(2 + i); });
       ids.forEach(k => { const b = $(DOCK[k].bar), f = k === top ? LAY[S.f] : 1 - LAY[S.f];
-        Object.assign(b.style, {flex: ids.length !== 2 ? '1 1 0' : `${f} 1 0`, width: '', height: ''}); if (k === top) b.style.order = '0'; });
+        Object.assign(b.style, {flex: folded(k) ? '0 0 auto' : ids.length !== 2 || ids.some(folded) ? '1 1 0' : `${f} 1 0`, width: '', height: ''}); if (k === top) b.style.order = '0'; });
     } else {   // three or more: panel, bar, panel, bar, panel...; each panel its weight (LAY.sw[side][panel], 1 by default)
-      const seq = stack(side, ids), sw = LAY.sw[side] || {};
+      const seq = stack(side, ids), sw = LAY.sw[side] || {}, w = k => sw[k] > 0 ? sw[k] : 1, open = seq.reduce((a, k) => a + (folded(k) ? 0 : w(k)), 0);   // (shares of 1: those open fill the column)
       bars.forEach((h, j) => { h.style.display = j < seq.length - 1 ? '' : 'none'; h.style.order = String(2 * j + 1); });
-      seq.forEach((k, j) => Object.assign($(DOCK[k].bar).style, {order: String(2 * j), flex: `${sw[k] > 0 ? sw[k] : 1} 1 0`, width: '', height: ''}));
+      seq.forEach((k, j) => Object.assign($(DOCK[k].bar).style, {order: String(2 * j), flex: folded(k) ? '0 0 auto' : `${w(k) / (open || 1)} 1 0`, width: '', height: ''}));
     }
+    const line = stack(side, ids);   // (a folded panel has the height of its line: a bar is between the open ones around it)
+    bars.forEach((h, j) => h.classList.toggle('idle', !openAt(line, j, -1) || !openAt(line, j + 1, 1)));
     if (ids.length) { W[side] = colWidth(side, ids); shown.push(side); } });
   Object.keys(DOCK).forEach(k => { const b = $(DOCK[k].bar); if (!b.classList.contains('side')) Object.assign(b.style, {order: '', flex: '', width: '', height: ''}); });
   // the columns never take the room of the preview: both narrowed, in proportion, down to their least width
@@ -101,6 +125,8 @@ export function dockLayout() {
 }
 // the panels of a side from the top, as shown
 const stack = (side, ids) => { const top = dockTop(ids); return [top, ...ids.filter(k => k !== top)]; };
+// the first panel that is not folded from that one, up (-1) or down (1)
+const openAt = (L, j, d) => { while (L[j] && folded(L[j])) j += d; return L[j]; };
 // the horizontal bars of a side: the one of the page, and as many more as three panels or more need (made here)
 function hsplits(side, n) {
   const d = $(SIDES[side].dock), bars = [...d.querySelectorAll(':scope > .hsplit')];
@@ -119,7 +145,7 @@ function stackDrag(side, h) {
   splitDrag(h, () => {
     const ids = dockIds(side);
     if (ids.length === 2) return {two: true, top: $(DOCK[dockTop(ids)].bar).offsetHeight, all: d.clientHeight - h.offsetHeight};
-    const seq = stack(side, ids), j = +(h.dataset.j || 0), a = seq[j], b = seq[j + 1], sw = LAY.sw[side] || {};
+    const seq = stack(side, ids), j = +(h.dataset.j || 0), a = openAt(seq, j, -1), b = openAt(seq, j + 1, 1), sw = LAY.sw[side] || {};
     if (!a || !b) return null;
     const w = k => sw[k] > 0 ? sw[k] : 1;
     return {a, b, ha: $(DOCK[a].bar).offsetHeight, hb: $(DOCK[b].bar).offsetHeight, wa: w(a), wb: w(b)};
@@ -239,8 +265,8 @@ export function init() {
   Object.keys(DOCK).forEach(id => dockSet(id, store(DOCK[id].key), true));
   if (store('r_tp') === 'top') tpSet('top', true);
   wasSmall = small(); addEventListener('resize', smallFit);
-  Object.keys(FOLD).forEach(k => { foldSet(k, store('r_fold_' + k) === '1', true);
-    foldBtn(k).onclick = e => { e.stopPropagation(); foldSet(k, !$(FOLD[k]).classList.contains('folded')); }; });
+  Object.keys(FOLD).forEach(k => { foldSet(k, store('r_fold_' + k) === '1', true); foldWire(k); });
+  dockLayout();
   // A phone on its side (phone.css alone shows these two): the width of the image, dragged with the grip between the two
   // columns (30 to 75 % of the tab; two taps: the usual width), and one column instead of two. Kept in this browser.
   (() => {

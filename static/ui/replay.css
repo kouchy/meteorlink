@@ -61,7 +61,31 @@
 /* ---- panels: ground truth, list of objects ----------------------------------------------------------------------- */
 #gt_bar, #ol_bar { padding: var(--sp-2) var(--sp-3) !important; }
 #gt_bar .gt-head, #ol_bar .ol-head { gap: var(--sp-2); margin-bottom: var(--sp-2) !important; }
-.foldbtn { display: none !important; }   /* folds a block to one line: on a phone only (phone.css shows it) */
+/* A block folded to one line (app/replay/panels.js): its head, the chevron at its end, what it holds in a few words */
+.foldbtn { display: inline-flex !important; align-items: center; justify-content: center; }
+#r_pvBox .foldbtn { display: none !important; }   /* (the preview folds on a phone only: phone.css) */
+:is(#gt_bar, #ol_bar, #tl_bar, #dl_bar) .foldhead { --head-r: 9.3rem; position: relative; cursor: pointer; border-radius: var(--r-md); }
+#tl_bar .foldhead { --head-r: 2.4rem; padding-right: var(--head-r); }
+:is(#gt_bar, #ol_bar, #tl_bar, #dl_bar) .foldhead :is(.pop, .tl-marks) { cursor: auto; }
+:is(#gt_bar, #ol_bar, #tl_bar, #dl_bar) .foldhead .foldbtn { position: absolute; top: 2px; right: 0; width: var(--ctl-h-sm); height: var(--ctl-h-sm); padding: 0; background: transparent; border-color: transparent; color: var(--text-muted); }
+:is(#gt_bar, #ol_bar, #tl_bar, #dl_bar) .foldhead .btn.foldbtn { padding: 0; }
+.foldhead .foldbtn ui-icon { transition: transform .15s; } .folded > .foldhead .foldbtn ui-icon { transform: rotate(180deg); }
+@media (hover: hover) { :is(#gt_bar, #ol_bar, #tl_bar, #dl_bar) > .foldhead:hover .foldbtn { background: var(--surface-3); color: var(--text-strong); } :is(#gt_bar, #ol_bar, #tl_bar, #dl_bar) > .foldhead:hover > b { color: var(--accent-strong); } }
+@media (prefers-reduced-motion: reduce) { .foldhead .foldbtn ui-icon { transition: none; } }
+.fold-sum { display: none; flex: 1 1 6rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: var(--fs-sm); }
+.folded > .foldhead > .fold-sum { display: block; }
+#gt_bar.folded > :not(.gt-head), #gt_bar.folded .gt-head > :not(b, .foldbtn, .fold-sum, .gt-grip, .gt-docks),
+#tl_bar.folded:not(.notl) > :not(.tl-head, #r_info.err), #tl_bar.folded .tl-head > :not(b, .foldbtn, .fold-sum),
+#ol_bar.folded > :not(.ol-head), #ol_bar.folded .ol-head > :not(b, .foldbtn, .fold-sum, .gt-grip, .gt-docks),
+#dl_bar.folded > :not(.dl-head) { display: none !important; }
+#gt_bar.folded .gt-head, #ol_bar.folded .ol-head, #tl_bar.folded .tl-head, #dl_bar.folded .dl-head { margin-bottom: 0 !important; flex-wrap: nowrap !important; }
+#gt_bar.folded .gt-head > b, #ol_bar.folded .ol-head > b { flex: 0 1 auto; min-width: 0; margin-right: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* at a side, the line is short: the title and what the block holds (the three places come back once unfolded; the grip moves it meanwhile) */
+:is(#gt_bar, #ol_bar, #dl_bar).side.folded .gt-docks { display: none !important; }
+:is(#gt_bar, #ol_bar, #dl_bar).side.folded .foldhead { --head-r: 2.4rem; }
+#dl_bar .dl-head { flex: none; }
+#gt_bar.folded .gt-head::after { content: none; }
+.hsplit.idle { pointer-events: none; } .hsplit.idle::after { background: none; }
 #gt_bar .gt-head > b, #ol_bar .ol-head > b { color: var(--text-strong); font-size: var(--fs-md); margin-right: var(--sp-2); }
 /* panel headers are toolbars: compact, quiet buttons */
 #gt_bar .gt-head .btn, #ol_bar .ol-head .btn { height: var(--ctl-h-sm); padding: 0 var(--sp-2); font-size: var(--fs-sm); background: transparent;
@@ -106,8 +130,8 @@
 #r_list th:first-child { border-top-left-radius: var(--r-sm); } #r_list th:last-child { border-top-right-radius: var(--r-sm); }
 /* where the panel goes (left / under / right): always at the top-right corner of the panel, whatever its width and
    however its tools wrap; the header keeps that corner free */
-#gt_bar .gt-head, #ol_bar .ol-head { position: relative; padding-right: 7rem; min-height: calc(var(--ctl-h-sm) + 6px); align-items: center; }
-#gt_bar .gt-docks, #ol_bar .gt-docks { position: absolute; top: 0; right: 0; margin: 0; }
+#gt_bar .gt-head, #ol_bar .ol-head { position: relative; padding-right: var(--head-r, 7rem); min-height: calc(var(--ctl-h-sm) + 6px); align-items: center; }
+#gt_bar .gt-docks, #ol_bar .gt-docks { position: absolute; top: 0; right: 2.3rem; margin: 0; }
 
 #r_pvBox { position: relative; }
 #gt_bar .gt-head, #ol_bar .ol-head { flex: none; }   /* never squeezed by the list under it */
@@ -200,11 +224,11 @@
    panel, Add object here, filled and full size */
 #gt_bar .gt-head > b { flex: 1 1 auto; }
 #gt_bar .gt-head #gt_undo, #gt_bar .gt-head #gt_redo { order: 1; width: var(--ctl-h-sm); padding: 0; }
-#gt_bar .gt-head::after { content: ""; order: 2; flex-basis: 100%; height: 0; margin-right: -7rem; }
+#gt_bar .gt-head::after { content: ""; order: 2; flex-basis: 100%; height: 0; margin-right: calc(-1 * var(--head-r, 7rem)); }
 #gt_bar .gt-head #gt_add { order: 3; height: var(--ctl-h); padding: 0 var(--sp-4); font-size: var(--fs-md); font-weight: 600;
   background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 #gt_bar .gt-head #gt_add:hover { filter: brightness(1.12); background: var(--accent); border-color: var(--accent); }
-#gt_bar .gt-head #gt_export { order: 4; height: var(--ctl-h); margin-right: -7rem; }
+#gt_bar .gt-head #gt_export { order: 4; height: var(--ctl-h); margin-right: calc(-1 * var(--head-r, 7rem)); }
 #gt_bar.side .gt-head #gt_add { flex: 1 1 auto; }
 
 /* The view is one row of the height set by the bar under it: [panels] | preview | [panels]. Nothing is resized by a
@@ -416,16 +440,10 @@ button.btn.primary.kflash { background: var(--accent); border-color: var(--accen
 #tl_bar .tl-head .btn.primary { border-color: var(--accent); background: var(--accent-bg); color: var(--text-strong); }
 /* The block of the downloads (Campaign): what is selected, what of it, what is being made */
 #dl_bar { position: relative; border: 1px solid var(--border); border-radius: var(--r-lg); padding: var(--sp-2) var(--sp-3); margin: var(--sp-3) 0; }
-#dl_bar .dl-head { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: calc(var(--ctl-h-sm) + 6px); padding-right: 7rem; }
+#dl_bar .dl-head { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: calc(var(--ctl-h-sm) + 6px); padding-right: var(--head-r, 7rem); }
 #dl_bar .dl-head > b { color: var(--text-strong); font-size: var(--fs-md); }
-#dl_bar .dl-sum { color: var(--text-muted); font-size: var(--fs-sm); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 8rem; }
-#dl_bar:not(.folded) .dl-sum { visibility: hidden; }
-#dl_bar .foldbtn { display: inline-flex !important; align-items: center; justify-content: center; width: var(--ctl-h-sm); height: var(--ctl-h-sm); padding: 0; background: transparent; border-color: transparent; }
-#dl_bar .gt-docks { position: absolute; top: 0; right: 0; margin: 0; }
+#dl_bar .gt-docks { position: absolute; top: 0; right: 2.3rem; margin: 0; }
 #dl_bar .gt-docks .btn { height: var(--ctl-h-sm); font-size: var(--fs-sm); background: transparent; border-color: transparent; }
-#dl_bar.folded:not(.side) > :not(.dl-head) { display: none; }
-#dl_bar.side .foldbtn { display: none !important; }   /* (at a side its height is the one of its column) */
-#dl_bar.side .dl-sum { display: none; }
 #dl_bar.side { display: flex; flex-direction: column; overflow: hidden; min-width: 0; min-height: 0; margin: 0 !important; }
 #dl_bar.side .dl-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
 #dl_bar .dl-body { display: flex; flex-direction: column; gap: var(--sp-3); margin-top: var(--sp-2); }

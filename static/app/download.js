@@ -26,8 +26,7 @@ const radios = (name, L, on) => L.map(([v, t, h]) => `<label class="cb" title="$
 const html = () => `
   <div class="dl-head">
     <span class="gt-grip" title="Drag this panel to the left or the right of the image (or back under the timeline); with two panels at the same side, drop it in the upper or the lower half to put it above or below the other.">⠿</span>
-    <button class="btn foldbtn" type="button" data-fold="dl" aria-expanded="true" title="Fold this block to one line, or unfold it">▾</button>
-    <b>Download</b><span class="dl-sum" id="dl_sum"></span>
+    <b>Download</b><span class="fold-sum" id="dl_sum"></span><button class="btn foldbtn" type="button" data-fold="dl" aria-expanded="true" title="Fold this block to one line, or unfold it (or click the title)" aria-label="Fold or unfold this block"><ui-icon name="chevron-up"></ui-icon></button>
     <span class="gt-docks" title="Where this panel goes (stored in this browser)"><button class="btn" type="button" data-dock="left" title="left of the image">◧</button><button class="btn" type="button" data-dock="below" title="under the timeline">⬓</button><button class="btn" type="button" data-dock="right" title="right of the image">◨</button></span>
   </div>
   <div class="dl-body">

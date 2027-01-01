@@ -224,8 +224,7 @@
 
   #gt_bar, #ol_bar { padding: var(--sp-2) !important; }
   #r_view, #r_pvBox, #gt_bar, #ol_bar, #tl_bar { border-radius: var(--r-lg) !important; }   /* (the same corners for the four blocks) */
-  #gt_bar .gt-head, #ol_bar .ol-head, #r_right .cs-head { padding-right: 0; row-gap: var(--sp-2); }
-  #gt_bar .gt-head::after { margin-right: 0; }
+  #r_right .cs-head { padding-right: 0; } #gt_bar .gt-head, #ol_bar .ol-head, #r_right .cs-head { row-gap: var(--sp-2); }
   #ol_bar .ol-head { justify-content: flex-start; }   /* (no room for the three tools beside the title: they follow it, as they come) */
   #ol_bar .ol-head > b { flex: 0 1 auto; }
   #gt_bar .gt-head > b { flex: 1 1 0; min-width: 0; margin-right: 0; white-space: nowrap; }
@@ -257,15 +256,16 @@
   #gt_bar .gtsec .gtk { margin-bottom: var(--sp-1); }
   #gt_bar .gtmore { margin-top: var(--sp-1); }
   /* a block folded to one line (static/app/replay/panels.js): its button and its title */
-  main .btn.foldbtn, #gt_bar .gt-head .foldbtn, #ol_bar .ol-head .foldbtn, #tl_bar .tl-head .foldbtn { display: inline-flex !important; order: -1; flex: none; width: var(--ctl-h-sm); height: var(--ctl-h-sm); padding: 0; justify-content: center; font-size: var(--fs-lg); }
-  #r_pvBox.folded > :not(.pvhead), #r_pvBox.folded .pvhead > :not(.pvtitle):not(.foldbtn),
-  #gt_bar.folded > :not(.gt-head), #gt_bar.folded .gt-head > :not(b):not(.foldbtn),
-  #tl_bar.folded:not(.notl) > :not(.tl-head):not(#r_info.err), #tl_bar.folded .tl-head > :not(b):not(.foldbtn),
-  #ol_bar.folded > :not(.ol-head), #ol_bar.folded .ol-head > :not(b):not(.foldbtn) { display: none !important; }
-  #r_pvBox.folded .pvhead, #gt_bar.folded .gt-head, #ol_bar.folded .ol-head, #tl_bar.folded .tl-head { margin-bottom: 0 !important; }
+  :is(#gt_bar, #ol_bar, #tl_bar, #dl_bar) .foldhead { --head-r: 2.4rem; padding-right: var(--head-r); }
+  :is(#gt_bar, #ol_bar, #tl_bar, #dl_bar) .foldhead .foldbtn { top: 0; }
+  #r_pvBox .pvhead .foldbtn { display: inline-flex !important; position: sticky; right: 0; order: 99; flex: none; width: var(--ctl-h-sm); height: var(--ctl-h-sm); margin-left: auto; padding: 0; background: transparent; backdrop-filter: blur(8px); border-color: transparent; color: var(--text-muted); }
+  #r_pvBox.folded > :not(.pvhead), #r_pvBox.folded .pvhead > :not(.pvtitle, .foldbtn) { display: none !important; }
+  #r_pvBox.folded .pvhead { margin-bottom: 0 !important; }
+  #dl_bar.folded .dl-head { min-height: var(--ctl-h-sm); }
   /* the four folded lines look the same: as high, the same title, and the corners of the block unfolded */
   #r_pvBox.folded, #gt_bar.folded, #ol_bar.folded, #tl_bar.folded:not(.notl) { padding: var(--sp-1) var(--sp-2) !important; }
   #r_pvBox.folded b, #gt_bar.folded b, #ol_bar.folded b, #tl_bar.folded b { font-weight: 600; }
+  #tl_bar.folded .tl-head > b { flex: 0 0 auto; }
   #gt_bar.folded, #ol_bar.folded { margin-bottom: var(--sp-2) !important; }
   #gt_bar { margin-top: 0 !important; margin-bottom: var(--sp-2) !important; }   /* (the same space between the four blocks: the one above brings it) */
   #ol_dockB > #ol_bar { margin-top: 0 !important; }   /* (the panel of the labels not shown: the timeline has brought the space) */
@@ -275,15 +275,13 @@
   #tab-replay #r_view:has(#r_pvBox.folded) { position: static; }   /* (it scrolls with the page; the colour of the preview stays) */
   #r_pvBox.folded .pvhead, #gt_bar.folded .gt-head, #ol_bar.folded .ol-head, #tl_bar.folded .tl-head { min-height: var(--ctl-h-sm); align-items: center; gap: var(--sp-2); overflow: visible; }
   #r_pvBox .pvtitle { margin: 0 var(--sp-1) 0 0; color: var(--text-strong); font-size: var(--fs-md); letter-spacing: 0; text-transform: none; }
-  main .btn.foldbtn { background: transparent; border-color: transparent; }
   /* what is said of the image shown goes with the preview */
   #r_info { margin-bottom: var(--sp-2); }
   /* (the keys of a keyboard: of no use on a phone) */
   #r_keysBtn { display: none; }
   #tab-replay:has(#r_pvBox.folded) #gt_dockB { margin-top: var(--sp-2); }
-  #gt_bar.folded .gt-head::after { content: none; }
   #dl_bar { padding: var(--sp-2) !important; margin: 0 0 var(--sp-2); } #dl_bar.folded { padding: var(--sp-1) var(--sp-2) !important; }
-  #dl_bar .dl-head { padding-right: 0; flex-wrap: nowrap; } #dl_bar .dl-head > b { white-space: nowrap; }
+  #dl_bar .dl-head { flex-wrap: nowrap; } #dl_bar .dl-head > b { white-space: nowrap; }
   #dl_bar .dl-from { flex: 1 1 100%; } #dl_bar .dl-range { flex: 1 1 100%; } #dl_bar .dl-range label { flex: 1 1 0; } #dl_bar .dl-range input { width: 100%; }
   #dl_bar .dl-tabs { align-self: stretch; } #dl_bar .dl-tabs button { flex: 1 1 0; justify-content: center; padding: 0 var(--sp-1); }
   #dl_bar .dl-foot .btn { flex: 1 1 100%; }

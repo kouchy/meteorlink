@@ -11,6 +11,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 - **Viewer of Campaign: a Download block**, under the timeline. It says what is selected, the object, the passage between the two marks or
   the frame shown, and gives a video, the frames, the labels or the metadata of it. It takes the place of the button of the video in the
   ground truth.
+- **Viewer: a click on the title of a block folds it**, on a computer as on a phone: the timeline, Download, Ground truth, Objects list, wherever they are. The
+  line that stays says what the block holds. A chevron at its end takes the place of the small arrow before the title.
 - **Videos and ZIPs are made in the default folder of the nights**, on a large and fast disk, and no more on the one of the system, when no night
   records there. The size of a compressed ZIP is told from the files of the night.
 - **A video or a ZIP of frames as long as you wish**, for an operator or in open mode (an observer: one minute, 2 GB). The block says

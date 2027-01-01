@@ -19,8 +19,7 @@ const HTML = `
   <div class="vsplit" id="r_splitL" style="display:none" title="Drag: width of the panels at the left (double-click: default width)"></div>
   <div id="r_pvBox">
   <div class="tb pvhead">
-    <button class="btn foldbtn" type="button" data-fold="pv" aria-expanded="true" title="Fold the preview to one line, or unfold it">▾</button>
-    <b class="pvtitle">Preview</b>
+    <b class="pvtitle">Preview</b><button class="btn foldbtn" type="button" data-fold="pv" aria-expanded="true" title="Fold the preview to one line, or unfold it (or click the title)" aria-label="Fold or unfold the preview"><ui-icon name="chevron-up"></ui-icon></button>
     <span class="setw">
       <button class="btn" type="button" id="r_imgSetBtn" title="How the image is shown: resolution, gain, curve, levels (display only, the data are not changed)">Image ▾</button>
       <div id="r_imgPop" class="pop" hidden style="right:auto; left:0; min-width:17rem">
@@ -129,8 +128,7 @@ const HTML = `
   <div class="hsplit" id="r_splitH" title="Drag: height of the preview and of the panels beside it (double-click: default height)"></div>
   <div id="tl_bar">
   <div class="tl-head">
-    <button class="btn foldbtn" type="button" data-fold="tb" aria-expanded="true" title="Fold the timeline to one line, or unfold it">▾</button>
-    <b>Timeline</b>
+    <b>Timeline</b><span class="fold-sum" data-sum="tb"></span><button class="btn foldbtn" type="button" data-fold="tb" aria-expanded="true" title="Fold the timeline to one line, or unfold it (or click the title)" aria-label="Fold or unfold the timeline"><ui-icon name="chevron-up"></ui-icon></button>
     <button class="btn" type="button" data-adv="state" data-fold="tl" aria-pressed="false" title="A lower timeline: more room for the rest (again: as high as before)">↕ Low</button>
     <button class="btn" type="button" data-adv="only" id="tl_det" aria-pressed="true" title="Show or hide the details under the timeline: its legend, and the line that says which frame is shown (time, segment, frame, levels...)">Details</button>
     <button class="btn" type="button" data-adv="state" id="r_wheel" title="Zoom of the timeline with the mouse wheel: on / off (off: the wheel scrolls the page as usual; the ↑ ↓ keys still zoom, with Shift after a click on a row of the list)">Wheel zoom: on</button>
@@ -163,8 +161,7 @@ const HTML = `
   <div id="gt_bar" style="display:none; border:1px solid var(--line); border-radius:6px; padding:8px 10px; margin-bottom:10px">
     <div class="row gt-head" style="align-items:center; margin-bottom:6px">
       <span class="gt-grip" id="gt_grip" title="Drag this panel to the left or the right of the image (or back under the timeline); with two panels at the same side, drop it in the upper or the lower half to put it above or below the other. The bars between the panels resize them.">⠿</span>
-      <button class="btn foldbtn" type="button" data-fold="gt" aria-expanded="true" title="Fold the ground truth to one line, or unfold it">▾</button>
-      <b>Ground truth</b>
+      <b>Ground truth</b><span class="fold-sum" data-sum="gt"></span><button class="btn foldbtn" type="button" data-fold="gt" aria-expanded="true" title="Fold the ground truth to one line, or unfold it (or click the title)" aria-label="Fold or unfold the ground truth"><ui-icon name="chevron-up"></ui-icon></button>
       <span class="gt-docks" title="Where this panel goes (stored in this browser)"><button class="btn" type="button" data-dock="left" title="left of the image">◧</button><button class="btn" type="button" data-dock="below" title="under the timeline">⬓</button><button class="btn" type="button" data-dock="right" title="right of the image">◨</button></span>
       <button class="btn" id="gt_add" data-op title="Add an object FMDT did not detect, starting at the current frame (a)">＋ Add object here</button>
       <button class="btn" id="gt_undo" data-op title="Undo the last change of the ground truth (Ctrl+Z: the last 10 changes made in this page)" aria-label="Undo"><ui-icon name="undo-2"></ui-icon></button>
@@ -185,8 +182,7 @@ const HTML = `
       <div id="ol_bar">
         <div class="ol-head">
           <span class="gt-grip" title="Drag this panel to the left or the right of the preview (or back under the timeline); with two panels at the same side, drop it in the upper or the lower half to put it above or below the other. The bars between the panels resize them.">⠿</span>
-          <button class="btn foldbtn" type="button" data-fold="ol" aria-expanded="true" title="Fold the list to one line, or unfold it">▾</button>
-          <b>Objects list</b>
+          <b>Objects list</b><span class="fold-sum" data-sum="ol"></span><button class="btn foldbtn" type="button" data-fold="ol" aria-expanded="true" title="Fold the list to one line, or unfold it (or click the title)" aria-label="Fold or unfold the list"><ui-icon name="chevron-up"></ui-icon></button>
           <span class="setw"><button class="btn" type="button" id="ol_showBtn" title="Which kinds of objects are listed">Show ▾</button>
             <div id="ol_showPop" class="pop" hidden style="right:auto; left:0"><b>Objects listed</b><div id="r_filt" class="filt"></div></div></span>
           <span class="setw" data-adv="only"><button class="btn" type="button" id="ol_colsBtn" title="Which columns are shown (one choice for the panel under the timeline, another one for the panel at a side)">Columns ▾</button>
