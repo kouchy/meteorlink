@@ -6,7 +6,7 @@ import {
 } from './groundtruth.js';
 import {rLoadInfo} from './load.js';
 import {rSeek} from './overlays.js';
-import {R, rDet, rDurOf, rRecorded, rUtcOf, utcStr} from './source.js';
+import {R, rDet, rDurOf, rLeadOf, rRecorded, rUtcOf, utcStr} from './source.js';
 
 function rCat(t, c) {
   const e = c === 'gt' ? t : gtOf(t);
@@ -135,8 +135,8 @@ export function rList() {
   document.querySelectorAll('#r_list th[data-sort]').forEach(th => th.onclick = () => {
     store('r_sort', JSON.stringify({k: th.dataset.sort, d: sc[0] === th.dataset.sort ? -sd : 1})); rList(); });
   R.rows = rows; R.listAt = null; rListSel();   // listAt: the row last clicked, until the list is built again
-  // a click on a row: 5 frames before the object starts, by its ground truth label when it has one, else by FMDT
-  const pick = ({t, c}) => { gtPick(t); rSeek(Math.max(0, (gtE(t, c) || t).gbeg - 5)); };
+  // a click on a row: a few frames before the object starts (Draw says how many), by its ground truth label when it has one, else by FMDT
+  const pick = ({t, c}) => { gtPick(t); rSeek(rLeadOf(gtE(t, c) || t)); };
   document.querySelectorAll('#r_list tr[data-i]').forEach(r => r.onclick = ev => {
     if (ev.target.closest('a')) return;
     const o = rows[+r.dataset.i], i = r.dataset.i, y0 = r.getBoundingClientRect().top; R.listAt = +i; pick(o);

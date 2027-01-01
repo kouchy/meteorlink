@@ -73,7 +73,7 @@ frame, and the line under the image names the event they come from.
 | Control | What it does |
 |---|---|
 | **Image ▾** | how the image is shown (below). It changes what you see, never the data |
-| **Draw ▾** | what is drawn over the image, and how strongly: the tracks of FMDT, the labels, their names |
+| **Draw ▾** | what is drawn over the image, and how strongly: the tracks of FMDT, the labels, their names. **Frames before it** sets how many frames before an object the Viewer lands when you go to it (previous, next, the list, the timeline): 0 to 50, 5 at first |
 | **Hide** (++h++) | hides everything drawn over the image, to see the object itself |
 | **⛶** | the image in full screen. The tools of the playback and of the display (previous and next meteor, step, play, speed, refresh, **Image ▾**, **Draw ▾**, **Hide**) are then on one line at the bottom of the image; **▾** beside **⛶ exit** hides that line, **▴ tools** shows it again On a phone, a finger on the image plays or pauses (on an object, it selects it) |
 

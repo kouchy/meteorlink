@@ -195,9 +195,9 @@ is placed with it, and a click is placed back with its inverse (`navigate.js`):
 
 - **Zoom and move only change `v0` and `v1`.** The wheel zooms by 1.4 and keeps the frame under the pointer in place;
   the smallest view is 50 frames.
-- **A click** on a meteor of FMDT goes 5 frames before the object starts (before its label, when it has one), so that
+- **A click** on a meteor of FMDT goes a few frames before the object starts (before its label, when it has one; `rLeadOf`, 5 unless Draw says otherwise), so that
   the start is seen; on a label, to its first frame; on a star or noise, to the frame clicked. On stacked markers, the
-  row under the pointer decides. Between the lanes, the shortest object near the pointer wins, 5 frames before it: it
+  row under the pointer decides. Between the lanes, the shortest object near the pointer wins, as many frames before it: it
   is the hardest to aim at.
 - **A name** is written only where it covers no marker and no other name: after its marker, else before, else inside,
   else nowhere.

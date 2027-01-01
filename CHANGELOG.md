@@ -8,6 +8,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **Viewer: how many frames before a meteor the previous and next buttons land** is now yours to choose, 0 to 50 (it was 5):
+  a slider in **Draw ▾**, kept by the browser. It counts for a click in the list and on the timeline too.
 - **Codec: H.264, H.265 or FFV1, on 8, 10 or 12 bits, lossless or of high quality** (Start, 4 Camera, in the Advanced
   mode). Three lists take the place of the two 8-bit choices, which are still there. H.264 on 10 bits of high quality is the
   new middle way: 7 times smaller than the raw files on real nights, and 19 of the 20 meteors tried found again by the

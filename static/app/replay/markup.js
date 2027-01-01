@@ -67,6 +67,11 @@ const HTML = `
             <div class="setrow" data-adv title="How visible the drawings are: lower it to see the object through them (5 % at least: a type is hidden with its own slider, at 0 %). Moving it sets every type of object to this value"><span class="l">Global opacity</span>
               <input type="range" id="r_ovalpha" min="0" max="100" step="5" value="45"><span id="r_ovalphaV" class="v"></span></div>
           </div>
+          <div class="setgrp">
+            <span class="t">Going to an object</span>
+            <div class="setrow" title="How many frames before its first one the Viewer lands when it goes to an object: ⏮ ⏭ (p, n), a click in the list or on the timeline (5 by default). 0: on its first frame. With an object selected, the Viewer moves to the new place when the slider is let go"><span class="l">Frames before it</span>
+              <input type="range" id="r_before" min="0" max="50" step="1" value="5"><span id="r_beforeV" class="v"></span></div>
+          </div>
           <div class="setgrp" id="r_ovTypes" data-adv="state">
             <span class="t">Opacity by type of object <span class="muted" style="text-transform:none; letter-spacing:0; font-weight:400">· 0 % hides a type</span></span>
             <div id="r_ovRows"></div>

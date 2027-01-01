@@ -9,7 +9,10 @@ import {
 } from './groundtruth.js';
 import {rLoadInfo} from './load.js';
 import {keysHelp, LIVE_PIPE, ovHide, rFetch, rLive, rNote, rPause, rPeriod, rRate, rSeek} from './overlays.js';
-import {R, rDetected, rExpected, rFixedRO, rGone, rHoles, rMeteors, rReadOnly, rRowsM, rSpan, rTotal, tlList} from './source.js';
+import {
+  R, rBefore, rDetected, rExpected, rFixedRO, rGone, rHoles,
+  rLeadOf, rMeteors, rReadOnly, rRowsM, rSpan, rTotal, tlList,
+} from './source.js';
 
 // frame by frame follows Speed too: x1 = 1 frame per step, x2 = 2, x10 = 10 (x0.25 / x0.5: 1); Shift = 25 steps
 const rStep = sh => Math.max(1, Math.round(parseFloat($('#r_speed').value) || 1)) * (sh ? 25 : 1);
@@ -50,15 +53,15 @@ function rMeteorStops() {
   return [...T, ...gtEntries().filter(e => e.class === 'meteor' && !gtHas(e, T))].sort((a, b) => a.gbeg - b.gbeg);
 }
 function rMeteorNext(dir) {
-  const ms = rMeteorStops(), cur = R.g + 5;   // a jump lands 5 frames before the meteor
+  const ms = rMeteorStops(), cur = R.g + 5;   // (one that starts right after the frame shown is the current one)
   // the selected object, while the timeline is still on it: its neighbour, whatever the frame shown (a click in the
-  // list lands 5 frames before its LABEL, which can start before or after the FMDT track the stops are made of)
+  // list lands before its LABEL, which can start before or after the FMDT track the stops are made of)
   // (one label can hold several FMDT tracks, all selected with it: the neighbour of the whole group)
   const on = m => m === GT.trk || m === GT.sel || (GT.sel && (gtSame(m, GT.sel) || gtSame(gtOf(m), GT.sel)));
   const G = ms.map((m, i) => on(m) ? i : -1).filter(i => i >= 0);
   if (G.length) {
     const all = G.flatMap(i => [ms[i], gtOf(ms[i]) || ms[i]]);
-    if (R.g >= Math.min(...all.map(m => m.gbeg)) - 6 && R.g <= Math.max(...all.map(m => m.gend))) return ms[dir > 0 ? G[G.length - 1] + 1 : G[0] - 1];
+    if (R.g >= Math.min(...all.map(m => m.gbeg)) - Math.max(5, rBefore()) - 1 && R.g <= Math.max(...all.map(m => m.gend))) return ms[dir > 0 ? G[G.length - 1] + 1 : G[0] - 1];
   }
   return dir > 0 ? ms.find(m => m.gbeg > cur) : [...ms].reverse().find(m => m.gbeg < cur - 1);
 }
@@ -67,12 +70,9 @@ export function rMeteorNav() {
   setDis('#r_nextm', none || (rMeteorNext(1) ? '' : 'no meteor after this frame (yet)'));
   setDis('#r_prevm', none || (rMeteorNext(-1) ? '' : 'no meteor before this frame'));
 }
-// Where a jump to an object lands: 5 frames before it starts. The label of the ground truth says when it really
+// Where a jump to an object lands: rLeadOf (source.js). The label of the ground truth says when it really
 // starts (often earlier than the FMDT track): it wins over the detection when there is one.
-function rLead(t) {   // a few frames before the object, or its first ones kept when those before were not
-  const e = t.class === undefined ? gtOf(t) || t : t, g = Math.max(0, e.gbeg - 5), z = rGone(g);
-  return z && z[1] < e.gbeg ? z[1] + 1 : g;
-}
+const rLead = t => rLeadOf(t.class === undefined ? gtOf(t) || t : t);
 function rJumpMeteor(dir) {   // goes to the next / previous meteor and selects it (its label if it has one)
   const t = rMeteorNext(dir); if (!t) return;
   gtPick(t);
@@ -215,6 +215,16 @@ export function init() {
   $('#tab-replay').addEventListener('pointerdown', () => { keyed = false; }, true);
   $('#tab-replay').addEventListener('keydown', e => { if (e.target.tagName === 'SELECT') keyed = true; }, true);
   $('#tab-replay').addEventListener('change', e => { if (e.target.tagName === 'SELECT' && !keyed) e.target.blur(); });
+  (() => {   // Draw: how many frames before an object a jump lands. Let go with an object selected, still before it or on it: there at once
+    const el = $('#r_before'), v = store('r_before'), say = () => { $('#r_beforeV').textContent = el.value; };
+    if (v != null && v !== '') el.value = v;
+    say();
+    el.addEventListener('input', () => { say(); store('r_before', el.value); });
+    el.addEventListener('change', () => {
+      const t = GT.sel || GT.trk; rMeteorNav();
+      if (t && !R.playing && R.info && R.g <= t.gend && R.g >= t.gbeg - +el.max - 1) rSeek(rLead(t));
+    });
+  })();
   ['#r_scale', '#r_gain', '#r_stretch', '#r_auto', '#r_pack'].forEach(k => $(k).onchange = () => R.src && R.src.kind === 'preview' ? up.fetchPreview() : rFetch(R.g));
   (() => { const el = $('#r_hidefp'); el.checked = store('ov_r_hidefp') === '1';
     el.onchange = () => { store('ov_r_hidefp', el.checked ? '1' : '0'); rDrawTimeline(); rMeteorNav(); }; })();
@@ -228,7 +238,7 @@ export function init() {
       // (a long satellite label over a short meteor): the shortest one, i.e. the one really aimed at, not the first in time
       const px = (R.v1 - R.v0) / c.clientWidth * 4;
       const m = rMeteors().filter(t => g >= t.gbeg - px && g <= t.gend + px).sort((a, b) => (a.gend - a.gbeg) - (b.gend - b.gbeg))[0];
-      return m ? m.gbeg - 5 : g;
+      return m ? rLeadOf(m) : g;
     };
     let edge = null;   // 'beg' / 'end' of the selected ground truth label being dragged
     c.onmousedown = e => {
