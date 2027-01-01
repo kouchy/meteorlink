@@ -197,7 +197,7 @@ their title. Drag a bar between two panels to resize them. Your browser remember
 Under the image, the blocks are one above the other:
 
 - **Their order**: drag the grip of a block before or after another one. A line shows where it goes; the page scrolls when you come near its top or its bottom.
-- **Their height**: drag the space under a block (a small bar shows under the pointer). A double-click gives back the usual height.
+- **Their height**: drag the small bar under a block. A double-click gives back the usual height.
 
 ## Play a clip
 

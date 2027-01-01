@@ -434,10 +434,9 @@ button.btn.primary.kflash { background: var(--accent); border-color: var(--accen
 /* The blocks under the preview, one above the other: a bar under each (its height), which is the space between two of them */
 #r_below { display: flex; flex-direction: column; margin-top: var(--sp-1); }
 #r_below > .below { min-width: 0; } #r_below > .empty { display: none !important; } #r_below > .below > div > * { margin-top: 0 !important; margin-bottom: 0 !important; }
-.bsplit:not(:hover):not(.on)::after { background: none; }   /* (seen under the pointer: there is one under each block) */
-@media (hover: none) { .bsplit:not(.idle)::after { background: var(--border-strong) !important; } }
 #tl_bar.sized:not(.side) #r_tl:not(.folded) { height: var(--below-h) !important; }
 #ol_bar.sized:not(.side) #r_listBox { height: var(--below-h); max-height: none; }
+#ol_bar:is(.sized, .side) #r_list th { background: linear-gradient(var(--surface-pop), var(--surface-pop)), var(--page); }   /* (never see-through: the rows pass under it) */
 #gt_bar.sized:not(.side) .gt-body, #dl_bar.sized:not(.side) .dl-body { height: var(--below-h); overflow: auto; }
 #tl_bar { border: 1px solid var(--border); border-radius: var(--r-lg); padding: var(--sp-2) var(--sp-3); margin-top: var(--sp-2); }
 #tl_bar .tl-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-2); min-height: var(--ctl-h-sm); }
