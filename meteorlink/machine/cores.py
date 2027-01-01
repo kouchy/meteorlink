@@ -269,7 +269,7 @@ class Follower:
         if self.now is None and not claims(self.dir):
             self.now = cpus   # nothing dedicated: left as it was started
         if cpus != self.now:
-            move([os.getpid()], cpus)
+            move([os.getpid()] + children(os.getpid()), cpus)   # (and what it runs: the ffmpeg of a long video)
             self.now = cpus
 
 

@@ -24,7 +24,7 @@ import threading
 
 from meteorlink.campaign import nightctl
 from meteorlink.campaign import recordinghost
-from meteorlink.campaign import ageing, codec, diskspeed
+from meteorlink.campaign import ageing, codec, diskspeed, making
 from meteorlink.machine import cpu
 from meteorlink.machine import machine
 from meteorlink.machine import netconf
@@ -90,6 +90,8 @@ def main(argv=None):
     timesource.start()   # a clock set by hand: the time seen is noted, the hardware clock is set from it
     threading.Thread(target=automount_loop, daemon=True).start()   # at boot no desktop session mounts the disks
     codec.sweep()   # (what a measure of the encoder left in RAM when Campaign was stopped under it)
+    making.sweep()    # (the videos and the ZIPs that were being made)
+    threading.Thread(target=making.loop, daemon=True, name="making-prune").start()
     sweep_extracts()   # (an extract of frames that was being made or sent then)
     threading.Thread(target=ageing.loop, daemon=True, name="ageing").start()   # the old events of the nights that asked for it, encoded between the nights
     threading.Thread(target=diskspeed.watch_loop, daemon=True).start()   # a disk just mounted: its speeds are measured, once

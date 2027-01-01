@@ -38,6 +38,7 @@ meteorlink/               the Python package
   campaign/               drives a night: drivers, night runner, FMDT, checks, status
     keepkey.py            the trial key of the keeper: a night recorded in full with a witness keeper
     ageing.py             what a start asks of the ageing of its events; and the turns taken at it between the nights
+    making.py             the videos and the ZIPs made for a page before it downloads them: how far, stopped, kept for a while
     codec.py              Codec, as Start asks it: videos in the place of the raw files; the speed of the encoder measured
     keepmode.py           Keep = Meteors only, as Start asks it: its settings, when it is refused
     keepleft.py           the buffer a night of that mode kept when it did not reach its end: the list, its removal

@@ -219,7 +219,7 @@ bottom of a mark, to move it: the frame under it is shown meanwhile. **✕** rem
 another night.
 
 The passage turns to the colour of the warnings when it is plain that something cannot be made of it, and the line says what: in
-Campaign, no video goes through a stop of the recording; no video has more than 1500 frames; a ZIP of raw frames holds 2 GB at
+Campaign, no video goes through a stop of the recording; where videos are limited, they have 1500 frames at most; a ZIP of raw frames holds 2 GB at
 most. The download window checks the rest, as the format or the limits of the site.
 
 Without marks, the passage is the object selected with a second before and after, or else two seconds around the frame shown.
@@ -228,7 +228,8 @@ Without marks, the passage is the object selected with a second before and after
 
 **Video…** (6; in the Catalog, in the **Download** menu) makes an MP4 of [the passage](#choose-the-passage). You choose:
 
-- the frames, when you want others, from one number to another: 1500 at most (one minute at 25 images per second). A video plays its frames
+- the frames, when you want others, from one number to another. In Campaign, an operator (everybody in open mode) may take as many as the
+  disk of the machine has room for; an observer, and a visitor of the Catalog, 1500 at most (one minute at 25 images per second). A video plays its frames
   at a steady rate, so it never goes through a hole of one second or more, nor over frames that were not kept: the second
   before and the second after stop there, and frames chosen across one are refused, with the time missing;
 - the whole image, or the part around the object;
@@ -239,6 +240,13 @@ Without marks, the passage is the object selected with a second before and after
 **Metadata (.json)** gives a file of the same name as the video: the UTC time of each frame, the camera, and the objects, labelled and
 detected, with where they are ([what it holds](../metadata-format.md)). In Campaign, tick **with the position of the camera** to put
 it in, for a triangulation: it is private, and is not there otherwise.
+
+In Campaign, the window says about how large the video will be and how long it takes to make, then shows how far it is; the download starts
+by itself. On a Raspberry Pi 5, one second of a 1920×1200 camera takes two to three seconds to make and weighs about 5 MB: an hour is more than two
+hours of work and 17 GB. Take **around the object**, or a shorter passage, when that is too much. You may close the window meanwhile: a bubble
+at the top right goes on with the same bar. You may even close the page: the same browser finds the video again when you open it, for a day, unless Campaign was started
+again meanwhile. **Stop** lets go
+of it. **Frames…** does the same.
 
 !!! note "A video is to be shown, not measured"
     Its image is adjusted and compressed. To measure, take the frames themselves, as below.

@@ -6,7 +6,8 @@ import {$, ask, notify} from './base/core.js';
 import {R, rRecorded} from './replay/source.js';
 import {rPause} from './replay/overlays.js';
 import {placeBox, placeKnown} from './frames.js';
-import {download, META_URL, rangeNote, VIDEO_OVERLAYS, VIDEO_SPEEDS, VIDEO_URL, videoCheck, videoNote, videoObject, videoParams, videoRange} from './replay/video.js';
+import {making} from './making.js';
+import {download, META_URL, rangeNote, VIDEO_OVERLAYS, VIDEO_SPEEDS, videoCheck, videoNote, videoObject, videoParams, videoRange, videoSize, videoWhy} from './replay/video.js';
 
 let seq = 0;
 
@@ -31,25 +32,25 @@ async function open() {
   const read = () => ({a: (+$('#vd_a').value | 0) - 1, b: (+$('#vd_b').value | 0) - 1,
                        part: (document.querySelector('input[name="vd_part"]:checked') || {}).value || 'whole', speed: $('#vd_speed').value,
                        ov: [...document.querySelectorAll('input[name="vd_ov"]:checked')].map(x => x.value)});
+  const refuse = why => { const n = $('#vd_note'); n.classList.remove('long'); n.classList.toggle('warn', !!why); if (why) n.textContent = why; for (const b of [$('#askYes'), $('#vd_meta')]) { b.disabled = !!why; b.title = why; } };   // (why a button is grey is said where one looks)
   const check = async () => {
     const v = read(), my = ++seq, note = $('#vd_note');
-    if (v.b < v.a || v.a < 0) { note.textContent = 'The end comes before the start.'; $('#askYes').disabled = $('#vd_meta').disabled = true; return; }
+    if (v.b < v.a || v.a < 0) { refuse('The end comes before the start.'); return; }
     const j = await videoCheck(videoParams(v.a, v.b, v.part, v.speed, v.ov, gen));
     if (my !== seq || !$('#vd_note')) return;
-    note.textContent = j.error ? j.error : videoNote(j, v.speed);
-    $('#askYes').disabled = $('#vd_meta').disabled = !!j.error;
+    refuse(j.error ? videoWhy(v.a, v.b, j.error) : j.room === false ? `About ${videoSize(j.bytes)}: there is not that much room on the disk of the machine. Take fewer frames, or a part of the image.` : '');
+    if (j.error || j.room === false) return;
+    note.textContent = videoNote(j, v.speed); note.classList.toggle('long', j.seconds > 600);
+    if (j.seconds > 600) note.textContent += '. It is long: you may close this window, and the page, meanwhile; a camera that records goes first.';
   };
   $('#vd_meta').onclick = () => { const v = read(), p = videoParams(v.a, v.b, v.part, v.speed, v.ov, gen); if ($('#vd_place').checked) p.set('place', '1'); download(`${META_URL}?${p}`); };
   placeKnown('#vd_place');
   for (const el of document.querySelectorAll('#vd_a, #vd_b, #vd_speed, input[name="vd_part"], input[name="vd_ov"]')) el.oninput = el.onchange = check;
   check();
-  const yes = await ok;
+  $('#askYes').onclick = () => { const v = read(); seq++; making('video', videoParams(v.a, v.b, v.part, v.speed, v.ov, gen), 'The video', $('#vd_note')); };   // (the window stays, and says how far it is)
+  await ok;
   seq++;   // an answer still on its way is for a box closed: it changes nothing
-  $('#askYes').disabled = false;
-  if (!yes) return;
-  const v = read();
-  download(VIDEO_URL + '?' + videoParams(v.a, v.b, v.part, v.speed, v.ov, gen));
-  notify('info', 'The video is being made: the download starts when it is ready (a few seconds).', 5000);
+  $('#askYes').disabled = false; $('#askYes').title = '';
 }
 
 export function init() {

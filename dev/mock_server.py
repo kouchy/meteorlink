@@ -57,6 +57,7 @@ from meteorlink.machine import timesource   # noqa: E402  (the real check of the
 from meteorlink.campaign import codec       # noqa: E402  (the real texts and choices of the codec; no video is made)
 from meteorlink.campaign import units       # noqa: E402  (which log each program of a night writes)
 from meteorlink.campaign import drivers     # noqa: E402  (the real manifests of drivers/: their settings, rates, codecs; no driver is run)
+from meteorlink.campaign import making      # noqa: E402  (the real making of a video, in the temporary folder)
 from meteorlink.campaign import presets     # noqa: E402  (the real check of an FMDT preset; the presets of the user stay in memory)
 sys.path.insert(0, HERE)
 import net_samples  # noqa: E402
@@ -2578,7 +2579,7 @@ class VideoNight:
 VIDEO_LOCK = threading.Lock()
 
 
-def replay_video(w, now, q, out=None):
+def replay_video(w, now, q, out=None, say=None, most=None):
     """The real video of meteorlink/recording/video.py, of the frames of a demo night (as review.replay_video)."""
     codec = video.available()
     if not codec:
@@ -2590,7 +2591,7 @@ def replay_video(w, now, q, out=None):
     folder = q.get("folder", [""])[0]
     n = VideoNight(get_night(w, folder), now)
     s = video.settings(q)
-    a0, b0, vw, vh, _ = video.plan(n, a, b, s)
+    a0, b0, vw, vh, _ = video.plan(n, a, b, s, most)
     sim = get_night(w, folder)   # (as review.replay_video: no video through a hole, nor of frames that were not kept)
     for g, sec, _new in sim.holes(now):
         if a0 < g <= b0 and sec >= replay.HOLE_S:
@@ -2598,8 +2599,8 @@ def replay_video(w, now, q, out=None):
     if any(g // sim.L in sim.gone and not any(x <= g <= y for x, y in sim.kept) for g in (a0, b0)):
         raise video.VideoError("frames of this range were not kept: only the frames around the meteors of this night were")
     if out is None:
-        return {"first": a0, "last": b0, "frames": b0 - a0 + 1, "width": vw, "height": vh, "codec": codec, "max_frames": video.MAX_FRAMES}
-    info = video.make(n, a0, b0, s, out, {"title": "Night %s (demo): frames %d to %d" % (os.path.basename(folder), a0 + 1, b0 + 1)})
+        return {"first": a0, "last": b0, "frames": b0 - a0 + 1, "width": vw, "height": vh, "codec": codec, "max_frames": most}
+    info = video.make(n, a0, b0, s, out, say=say, most=most, about={"title": "Night %s (demo): frames %d to %d" % (os.path.basename(folder), a0 + 1, b0 + 1)})
     info["name"] = "night_%s_%d-%d.mp4" % (re.sub(r"[^\w.-]", "_", os.path.basename(folder), flags=re.ASCII), a0 + 1, b0 + 1)
     return info
 
@@ -3546,6 +3547,26 @@ class Handler(BaseHTTPRequestHandler):
                 if q.get("check") != ["1"]:
                     return self.send_json(503, {"error": "the demo gives no frames"})
                 return self.send_json(200, {"first": a, "last": b, "frames": b - a + 1, "bytes": int((b - a + 1) * fb), "max_bytes": 2 * 10 ** 9, "kept": None})
+            if path == "/api/replay/make":   # (the demo makes videos, no ZIP)
+                try:
+                    if q.get("kind") != ["video"]:
+                        return self.send_json(503, {"error": "the demo gives no frames"})
+                    i, night = replay_video(w, now, q), q.get("folder", [""])[0]
+                    return self.send_json(200, {"id": making.start("video", i["frames"], VIDEO_LOCK, lambda p, _d, say: replay_video(w, now, q, p, say), "video/mp4",
+                                                                   lambda s, n: making.learn(night, i["frames"], i["width"], i["height"], n, s))})
+                except (ValueError, OSError) as e:
+                    return self.send_json(400, {"error": str(e)})
+            if path == "/api/replay/making":
+                return self.send_json(200, making.state(q.get("id", [""])[0]))
+            if path == "/api/replay/unmake":
+                making.stop(q.get("id", [""])[0])
+                return self.send_json(200, {"ok": True})
+            if path == "/api/replay/made":
+                got = making.path_of(q.get("id", [""])[0])
+                if got is None:
+                    return self.send_json(404, {"error": "this file is not there any more: ask it again"})
+                with open(got[0], "rb") as f:
+                    return self.send_bytes(f.read(), got[2], {"Content-Disposition": 'attachment; filename="%s"' % got[1]})
             if path == "/api/replay/place":
                 return self.send_json(200, {"known": True})
             if path == "/api/replay/video.json":
@@ -3565,7 +3586,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/replay/video.mp4":   # no lock: made apart, one at a time
                 try:
                     if q.get("check") == ["1"]:
-                        return self.send_json(200, replay_video(w, now, q))
+                        i = replay_video(w, now, q)
+                        size, s = making.estimate(q.get("folder", [""])[0], i["frames"], i["width"], i["height"])
+                        return self.send_json(200, dict(i, bytes=size, seconds=round(s, 1), room=making.room() >= size))
                     if not VIDEO_LOCK.acquire(blocking=False):
                         return self.send_json(503, {"error": "another video is being made: try again in a moment"})
                     try:
@@ -3725,6 +3748,7 @@ def main():
         ROLES.rec = roles.hash_password(a.operator_password)
     Handler.verbose = a.verbose
     TMP = tempfile.mkdtemp(prefix="meteor_demo_")
+    making.STATE_DIR = TMP
     t0 = time.time()
     WORLD = World()
     seed_ground_truth(WORLD)

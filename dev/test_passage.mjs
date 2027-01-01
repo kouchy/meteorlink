@@ -25,6 +25,7 @@ check('a short hole stops nothing', refusals(0, 50, [[20, 0.5, 0]], false, I, tr
 check('a stop of the recording: no video, but the frames', refusals(0, 50, [[20, 1, 1]], false, I, true), {video: 'the recording stopped inside', frames: ''});
 check('frames not kept: neither', refusals(0, 50, [], true, I, true), {video: 'some frames not kept', frames: 'some frames not kept'});
 check('1500 frames are a video, 1501 are not', [refusals(0, 1499, [], false, {...I, w: 64}, true).video, refusals(0, 1500, [], false, {...I, w: 64}, true).video], ['', '1,500 frames at most']);
+check('... nor is there a limit for who has none', refusals(0, 90000, [], false, {...I, w: 64}, false, null), no);
 const most = Math.floor(FRAMES_BYTES / (1920 * 1200 * 1.5));
 check('the weight of the ZIP', [refusals(0, most - 1, [], false, I, true).frames, refusals(0, most, [], false, I, true).frames], ['', 'more than 2 GB']);
 check('... not said for a night kept in videos, nor where the limit is not that one', [refusals(0, most, [], false, {...I, fmt_shown: '8 bits (H.264)'}, true).frames, refusals(0, most, [], false, I, false).frames], ['', '']);

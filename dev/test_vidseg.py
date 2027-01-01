@@ -587,6 +587,9 @@ def test_extract(base):
         check("%s, fits: the values of a frame, its rows from the bottom" % what, [v for r in rows for v in r] == flat(s.pixels(a + 4)) and info["name"].endswith("_%d-%d.zip" % (a + 1, b + 1)), info)
         check("... its times, and how it was kept", open(os.path.join(top, "frames.csv")).read().count("\n") == 31 and (b"KEPTAS" in raw[:2880]) == bool(f))
 
+    told = []
+    review.replay_extract({"folder": [cam.folder], "a": ["72"], "b": ["80"], "fmt": ["fits"]}, io.BytesIO(), None, lambda d, t: told.append((d, t)))
+    check("how far an extract is: frame by frame", told == [(k, 9) for k in range(1, 10)], told)
     # metadata.json: what is known of the passage
     from meteorlink.recording import metadata
     from meteorlink.recording import video as video_out

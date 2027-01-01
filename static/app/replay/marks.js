@@ -2,19 +2,21 @@
 // video, as frames, or its metadata (video.js, videoRange). They are of the source shown, and are let go with it; a mark is
 // dragged by its flag, at the bottom of the timeline (navigate.js). The rules are in passage.js.
 
-import {$, fmtDur} from '../base/core.js';
+import {$, fmtDur, ROLE} from '../base/core.js';
 import {PAL, US} from '../base/theme.js';
 import {rDrawTimeline} from './draw.js';
-import {drag, put, refusals, whole} from './passage.js';
+import {drag, put, refusals, VIDEO_FRAMES, whole} from './passage.js';
 import {R, rDurOf, rGoneIn, rHolesIn, rRecorded, rTotal} from './source.js';
 
 const NONE = {a: null, b: null};
 export const marks = () => R.marks || NONE;
 export const markedRange = () => whole(marks()) ? [marks().a, marks().b] : null;
+// frames of one video at most: no limit for an operator of Campaign (everybody in open mode), as its server says too; null then
+export const videoMost = () => R.src && R.src.kind === 'night' && ROLE.p && (ROLE.p.mode === 'open' || (ROLE.p.me || {}).role === 'operator') ? null : VIDEO_FRAMES;
 // what stops the passage from being taken, {video, frames} ('' for what can be); null without a passage
 function stops() {
   const p = markedRange(); if (!p || !R.info) return null;
-  return refusals(p[0], p[1], rHolesIn(p[0], p[1]), rGoneIn(p[0], p[1]).length > 0, R.info, R.src && R.src.kind === 'night');
+  return refusals(p[0], p[1], rHolesIn(p[0], p[1]), rGoneIn(p[0], p[1]).length > 0, R.info, R.src && R.src.kind === 'night', videoMost());
 }
 function change(M) { R.marks = M; marksShow(); rDrawTimeline(); }
 export function markSet(which) { if (R.info && rRecorded() && rTotal()) change(put(marks(), which, Math.max(0, Math.min(rTotal() - 1, Math.round(R.g))))); }   // at the frame shown (a click leaves the playhead between two frames)

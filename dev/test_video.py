@@ -154,11 +154,11 @@ def test_campaign_route():
     old = web.replay_video, web.STATE_DIR
     seen = {}
 
-    def fake(q, out=None):
+    def fake(q, out=None, say=None, most=None):
         if q.get("folder") == ["/not/allowed"]:
             raise ValueError("folder not allowed: /not/allowed")
         if out is None:
-            return {"frames": 3}
+            return {"frames": 3, "width": 64, "height": 48}
         seen["path"] = out
         with open(out, "wb") as f:
             f.write(b"\0\0\0\x18ftypisom-video")
@@ -184,7 +184,7 @@ def test_campaign_route():
             time.sleep(0.01)
         check("campaign: the video sent, its file removed, the lock released", code == 200 and body.startswith(b"\0\0\0\x18ftyp")
               and not os.path.exists(seen["path"]) and not web.VIDEO_LOCK.locked(), (code, body[:20]))
-        check("campaign: what it would be (check)", get("folder=/n&a=0&b=2&check=1") == (200, b'{"frames":3}'))
+        check("campaign: what it would be (check)", json.loads(get("folder=/n&a=0&b=2&check=1")[1])["frames"] == 3 and json.loads(get("folder=/n&a=0&b=2&check=1")[1])["bytes"] > 0)
         check("campaign: a night that is not allowed: 404, the lock released", get("folder=/not/allowed&a=0&b=2")[0] == 404 and not web.VIDEO_LOCK.locked())
         check("campaign: asked by a page of another site: 403", get("folder=/n&a=0&b=2", {"Sec-Fetch-Site": "cross-site"})[0] == 403)
         web.STATE_DIR = os.path.join(tmp, "gone")   # no room for the file (a disk full, a folder missing)

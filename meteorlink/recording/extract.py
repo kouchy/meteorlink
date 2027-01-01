@@ -316,6 +316,14 @@ class Zip:
 
     def __init__(self, z, top):
         self.z, self.top, self.sums = z, top, []
+        self.say = None   # say(n): n more frames were read
+
+    def frame(self, night, g, f):
+        """_as_planned(), counted."""
+        data = _as_planned(night, g, f)
+        if self.say:
+            self.say(1)
+        return data
 
     def put(self, name, data):
         self.z.writestr(self.top + "/" + name, data)
@@ -370,7 +378,7 @@ def _write_fits(z, night, a, b, pieces, f, desc, about):
         yield head
         total = 0
         for g in range(a, b + 1):
-            blk = fits_frame(_as_planned(night, g, f), f.w, f.h, f.fmt)
+            blk = fits_frame(z.frame(night, g, f), f.w, f.h, f.fmt)
             total += len(blk)
             yield blk
         yield b"\0" * (-total % FITS_BLOCK)
@@ -386,7 +394,7 @@ def _write_session(z, night, a, pieces, f, desc, packed, tmp):
         first_ut = rows[k].split(",")[0] if rows and k < len(rows) else ""
         stem = "seg_" + (first_ut if re.fullmatch(r"\d{8}_\d{6}\.\d{1,9}", first_ut) else utc_name(night.frame_utc(s, k)))
         first = first or stem[4:]
-        frames = (_as_planned(night, g + j, f) for j in range(n))
+        frames = (z.frame(night, g + j, f) for j in range(n))
         if packed:
             p = os.path.join(tmp, stem + ".binz")
             with segz.Writer(p, f.w, f.h, f.fmt, f.fb, codec=packed) as w:
@@ -404,10 +412,11 @@ def _write_session(z, night, a, pieces, f, desc, packed, tmp):
         z.put("session_%s.json" % first, json.dumps(desc, indent=1).encode())
 
 
-def write(out, top, meta, body, text):
+def write(out, top, meta, body, text, say=None):
     """The ZIP in the file object out: what body(Zip) puts in it, then metadata.json (its bytes), the README and the sums."""
     with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED, allowZip64=True) as f:
         z = Zip(f, top)
+        z.say = say
         body(z)
         z.put("metadata.json", meta)
         z.put("README.txt", text.encode())
@@ -419,12 +428,12 @@ def too_heavy(a, b, size, most, how=""):
         raise TooHeavy("%d frames weigh %s%.1f GB: at most %.1f GB in one extract" % (b - a + 1, how, size / 1e9, most / 1e9))
 
 
-def extract(night, a, b, fmt, meta, about, out, tmpdir=None, max_bytes=None):
+def extract(night, a, b, fmt, meta, about, out, tmpdir=None, max_bytes=None, say=None):
     """Write the ZIP of the frames a..b into the file object out (seekable). fmt: 'bin', 'binz' (zstd when the machine
     has it) or 'fits'. meta(first, last, pieces, name of the ZIP): the bytes of metadata.json
     (metadata.py). about: {dataset, session, title, citation, license,
     url, origin, name}: what is known of them (readme()); name: the folder in the ZIP. tmpdir: where the compressed
-    pieces are made. Returns (name, frames, bytes of frames)."""
+    pieces are made. say(n): n more frames were read. Returns (name, frames, bytes of frames)."""
     a, b, pieces, size, desc, f = prepare(night, a, b, fmt, max_bytes)
     top = about.get("name") or "%s_%s_%d-%d" % (about["dataset"], about["session"], a, b)
     codec = None if fmt != "binz" else "zstd" if segz.codec_available("zstd")[0] else "none"
@@ -434,7 +443,7 @@ def extract(night, a, b, fmt, meta, about, out, tmpdir=None, max_bytes=None):
             (lambda z: _write_session(z, night, a, pieces, f, desc, codec, tmp))
         text = FITS_README if fmt == "fits" else SESSION_README % (
             ("decoded from a video, see below" if f.codec else "as the camera gave them") + (", raw .bin files" if fmt == "bin" else ", .binz files, compressed without loss (%s)" % codec))
-        write(out, top, meta(a, b, pieces, top + ".zip"), body, readme(about, a, b, text + (video_note(f) if f.codec else "")))
+        write(out, top, meta(a, b, pieces, top + ".zip"), body, readme(about, a, b, text + (video_note(f) if f.codec else "")), say)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return top + ".zip", b - a + 1, size

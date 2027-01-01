@@ -22,11 +22,12 @@ export function drag(M, which, g, total) {
 export const whole = M => M.a != null && M.b != null;
 
 // What cannot be taken of the passage [a, b], in words: {video, frames}, '' for what can. holes: those after frame a, up
-// to b ([g, seconds]); gone: some of its frames were not kept; I: the night (w, h, fmt, fmt_shown), its ZIP limited (zip).
-export function refusals(a, b, holes, gone, I, zip) {
+// to b ([g, seconds]); gone: some of its frames were not kept; I: the night (w, h, fmt, fmt_shown), its ZIP limited (zip);
+// most: frames of one video at most, null for no limit.
+export function refusals(a, b, holes, gone, I, zip, most = VIDEO_FRAMES) {
   if (gone) return {video: 'some frames not kept', frames: 'some frames not kept'};
   const n = b - a + 1, cut = holes.some(h => h[1] >= HOLE_S);
-  return {video: cut ? 'the recording stopped inside' : n > VIDEO_FRAMES ? `${VIDEO_FRAMES.toLocaleString('en')} frames at most` : '',
+  return {video: cut ? 'the recording stopped inside' : most && n > most ? `${most.toLocaleString('en')} frames at most` : '',
     // (a night kept in videos: the size of its frames is not known here, the window says it)
     frames: zip && !I.fmt_shown && n * I.w * I.h * (PIXEL_BYTES[I.fmt] || 2) > FRAMES_BYTES ? 'more than 2 GB' : ''};
 }

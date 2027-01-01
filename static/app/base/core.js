@@ -19,7 +19,7 @@ export const NET = {down: false, server: 'the dashboard'};   // server: what the
 // nothing shows at the top right: what comes is read in the center, lit for a moment (base.css, ntfFresh). The lists
 // are written again at every status: a line that is still lit is given its age, so that the light goes on fading
 // instead of starting again.
-const ntfIsOpen = () => !!$('#ntfPop') && !$('#ntfPop').hidden;
+export const ntfIsOpen = () => !!$('#ntfPop') && !$('#ntfPop').hidden;
 const NTF_FRESH_MS = 6000;   // (the time of the animation in base.css)
 const ntfLit = t => {   // ends a class="…": lit, with its age (a clock set back in between: not lit, rather than lit again and again)
   const age = t ? Date.now() - t : -1;
@@ -28,7 +28,7 @@ const ntfLit = t => {   // ends a class="…": lit, with its age (a clock set ba
 const NTF = {hist: [], unread: 0, seen: null, cur: [], flashT: 0, copied: null, lit: new Map(), litT: 0};   // lit: alert -> when it came, the center open
 const NTF_IC = {info: 'ℹ', ok: '✔', warn: '⚠', error: '⛔'};
 function ntfTime(t) { return new Date(t + (CLK.ok ? CLK.off : 0)).toISOString().slice(11, 19); }
-function ntfLog(level, msg) {
+export function ntfLog(level, msg) {
   const x = {t: Date.now(), level, msg};
   NTF.hist.unshift(x); if (NTF.hist.length > 150) NTF.hist.length = 150;
   if (!ntfIsOpen()) NTF.unread++;

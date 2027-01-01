@@ -22,6 +22,7 @@ from meteorlink.recording.frames import frame_to_hi_lo, to_display
 
 MAX_FRAMES = 1500             # one minute at 25 fps
 MAX_PIXELS = 1920 * 1200      # of one frame of the video, once cropped and reduced
+FRAME_MOST_S = 2.0            # ... or that much per frame, for a long one
 TIMEOUT_S = 300               # ffmpeg is stopped beyond (a video of a minute takes a few seconds)
 STRETCHES = ("linear", "sqrt", "log")
 _ENC = {}                     # ffmpeg path -> the encoder it has (cached: asking costs a process)
@@ -82,17 +83,17 @@ def settings(q):
     return s
 
 
-def plan(night, a, b, s):
+def plan(night, a, b, s, most=MAX_FRAMES):
     """(first, last, width, height of the video, crop in pixels of the camera) for frames a..b with settings s; what
-    make() would refuse is refused here."""
+    make() would refuse is refused here. most: frames at most, None for no limit."""
     total = night.total
     if not total:
         raise VideoError("no frame in this session")
     a, b = max(0, a), min(total - 1, b)
     if b < a:
         raise VideoError("no frame between these two")
-    if b - a + 1 > MAX_FRAMES:
-        raise VideoError("%d frames: at most %d in one video (%d s at 25 fps)" % (b - a + 1, MAX_FRAMES, MAX_FRAMES // 25))
+    if most is not None and b - a + 1 > most:
+        raise VideoError("%d frames: at most %d in one video (%d s at 25 fps)" % (b - a + 1, most, most // 25))
     _, meta = night.frame(a)
     W, H = meta["w"], meta["h"]
     x, y, w, h = s["crop"] or (0, 0, W, H)
@@ -115,7 +116,7 @@ def fps_of(night):
     return (night.segs[0].fps if getattr(night, "segs", None) else None) or 25.0
 
 
-def make(night, a, b, s, out, about=None, say=None, objs=None, show_time=False, light=False):
+def make(night, a, b, s, out, about=None, say=None, objs=None, show_time=False, light=False, most=MAX_FRAMES):
     """Write the MP4 of frames a..b (settings s, from settings()) to the file out. about: {title, comment, ...}
     written in its metadata. objs: the objects drawn over the frames (overlay.objects), show_time: the UTC time of
     each frame written in a corner (both need numpy; the frames then go to ffmpeg in colour). light: for a clip
@@ -126,7 +127,7 @@ def make(night, a, b, s, out, about=None, say=None, objs=None, show_time=False, 
     enc = encoder(path) if path else None
     if not enc:
         raise VideoError("no video on this server: ffmpeg is not installed")
-    a, b, vw, vh, (x, y, w, h) = plan(night, a, b, s)
+    a, b, vw, vh, (x, y, w, h) = plan(night, a, b, s, most)
     f = s["scale"]
     data, meta = night.frame((a + b) // 2)   # the levels of the middle frame, for every frame
     hi, lo = frame_to_hi_lo(data, meta["w"], meta["h"], meta["fmt"])
@@ -153,7 +154,7 @@ def make(night, a, b, s, out, about=None, say=None, objs=None, show_time=False, 
     except BaseException:
         errf.close()
         raise
-    timer = threading.Timer(TIMEOUT_S, proc.kill)
+    timer = threading.Timer(TIMEOUT_S if most is not None else max(TIMEOUT_S, FRAME_MOST_S * (b - a + 1)), proc.kill)
     timer.daemon = True
     timer.start()
     W = meta["w"]
@@ -174,10 +175,16 @@ def make(night, a, b, s, out, about=None, say=None, objs=None, show_time=False, 
                 overlay.draw(rgb, g, objs or [], (x, y), f, (utc_text(m.get("utc")) + " UTC") if show_time else None)
                 img = rgb.tobytes()
             proc.stdin.write(img)
-            if say and (g - a) % 25 == 0:
+            if say and (g - a) % 5 == 0:
                 say(g - a, b - a + 1)
         proc.stdin.close()
-        rc = proc.wait()
+        while True:   # (the end of a long one is written again, for minutes: who asked may stop it)
+            try:
+                rc = proc.wait(0.5)
+                break
+            except subprocess.TimeoutExpired:
+                if say:
+                    say(b - a + 1, b - a + 1)
     except BrokenPipeError:
         rc = proc.wait()
     except BaseException:

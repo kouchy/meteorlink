@@ -4,9 +4,10 @@
 
 import {$, ask, esc, notify} from './base/core.js';
 import {store} from './base/theme.js';
+import {making} from './making.js';
 import {R, rFps, rRecorded, rWhere} from './replay/source.js';
 import {rPause} from './replay/overlays.js';
-import {download, rangeNote, videoRange} from './replay/video.js';
+import {rangeNote, videoRange} from './replay/video.js';
 
 const URL_ = '/api/replay/extract.zip';
 const FORMATS = [['bin', 'Raw (.bin)', 'A session folder: the frames one after the other, read by meteorlink.recording.formats.open_session'],
@@ -55,22 +56,18 @@ async function open() {
     store('extract_fmt', p.get('fmt'));
     const r = await fetch(`${URL_}?${p}&check=1`).catch(() => null), j = r ? await r.json().catch(() => ({})) : {error: 'no answer'};
     if (my !== seq || !$('#xt_note')) return;
-    if (r && r.ok && j.busy) j.error = 'another extract is being made: try again in a moment';
-    const bad = !r || !r.ok || !!j.busy;
-    if (j.busy) t = setTimeout(check, 3000);
+    const bad = !r || !r.ok;   // (one being made already: this one waits for its turn)
     note.textContent = bad ? j.error || 'cannot be made now' : `${j.frames.toLocaleString('en')} frames (${(j.frames / rFps()).toFixed(1)} s) · ${size(j.bytes)}${p.get('fmt') === 'binz' ? ', less once compressed' : ''} · at most ${size(j.max_bytes)}`;
     kept.innerHTML = bad || !j.kept ? '' : `These frames were kept in a video (<b>${esc(j.kept)}</b>): they are given decoded, on its bits. The README says what that means for a measure.`;
-    $('#askYes').disabled = bad;
+    note.classList.toggle('warn', bad); $('#askYes').disabled = bad; $('#askYes').title = bad ? note.textContent : '';   // (why it is grey is said where one looks)
   };
   for (const el of document.querySelectorAll('#xt_a, #xt_b')) el.oninput = () => { $('#askYes').disabled = true; clearTimeout(t); t = setTimeout(check, 250); };
   for (const el of document.querySelectorAll('input[name="xt_fmt"]')) el.onchange = check;
   check();
-  const yes = await ok;
+  $('#askYes').onclick = () => { seq++; clearTimeout(t); making('zip', params(), 'The ZIP', $('#xt_note')); };   // (the window stays, and says how far it is)
+  await ok;
   seq++; clearTimeout(t);   // an answer still on its way is for a box closed: it changes nothing
-  $('#askYes').disabled = false;
-  if (!yes) return;
-  download(`${URL_}?${params()}`);
-  notify('info', 'The ZIP is being made: the download starts when it is ready (seconds for a meteor, minutes for a long passage).', 6000);
+  $('#askYes').disabled = false; $('#askYes').title = '';
 }
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order (after video.js: its button is beside).

@@ -758,7 +758,7 @@ def test_holes(base):
     # no video through a hole, nor of frames that were not kept
     had = review.video.available, review.video.plan
     review.video.available = lambda: "h264"
-    review.video.plan = lambda night, a, b, s: (a, b, 2, 2, None)
+    review.video.plan = lambda night, a, b, s, *_: (a, b, 2, 2, None)
     try:
         def video(folder, a, b):
             try:

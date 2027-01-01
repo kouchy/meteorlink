@@ -4,9 +4,9 @@
 // the night or slowed. The page offers it its own way: MeteorLink Campaign a button of the ground truth bar
 // (app/video.js), MeteorLink Catalog its Download menu.
 
-import {$} from '../base/core.js';
+import {$, fmtDur} from '../base/core.js';
 import {GT} from './groundtruth.js';
-import {markedRange} from './marks.js';
+import {markedRange, videoMost} from './marks.js';
 import {R, rFps, rGoneIn, rHolesIn, rWhere} from './source.js';
 
 export const VIDEO_SPEEDS = [['1', '×1'], ['0.5', '×½'], ['0.25', '×¼']];
@@ -85,7 +85,16 @@ export function download(url) {
   document.body.appendChild(link); link.click(); link.remove();
 }
 
-export function videoNote(j, speed) {
-  const sp = +speed;
-  return `${j.frames.toLocaleString('en')} frames · ${j.width}×${j.height} · ${(j.frames / (rFps() * sp)).toFixed(1)} s of video${sp < 1 ? ` (slowed ×${sp === 0.5 ? '½' : '¼'})` : ''}`;
+// why there is no video of frames a to b, with what to do when it is their number; else what the server said
+export function videoWhy(a, b, why) {
+  const n = b - a + 1, most = videoMost(), t = k => { const s = k / rFps(); return s < 60 ? Math.round(s) + ' s' : fmtDur(s); };
+  return most && n > most ? `Too long for a video: ${n.toLocaleString('en')} frames (${t(n)}), at most ${most.toLocaleString('en')} (${t(most)}). ` +
+    (markedRange() ? 'Bring Start and End closer in the timeline, or change the numbers above.' : 'Change the numbers above.') : why;
+}
+export const videoSize = b => b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : b >= 1e6 ? Math.round(b / 1e6) + ' MB' : Math.max(1, Math.round(b / 1e3)) + ' kB';
+
+export function videoNote(j, speed) {   // (bytes, seconds: what Campaign expects, about)
+  const sp = +speed, s = j.frames / (rFps() * sp);
+  const more = j.bytes ? ` · about ${videoSize(j.bytes)}, ready in about ${j.seconds < 90 ? Math.max(1, Math.round(j.seconds)) + ' s' : fmtDur(j.seconds)}` : '';
+  return `${j.frames.toLocaleString('en')} frames · ${j.width}×${j.height} · ${s < 120 ? s.toFixed(1) + ' s' : fmtDur(s)} of video${sp < 1 ? ` (slowed ×${sp === 0.5 ? '½' : '¼'})` : ''}${more}`;
 }

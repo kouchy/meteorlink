@@ -25,7 +25,7 @@ from meteorlink import roles
 from meteorlink.campaign.camera import configure_camera, set_camera_name, start_preview, stop_preview
 from meteorlink.campaign.checks import check_clock, preflight
 from meteorlink.core import CFG, HERE, STATE_DIR
-from meteorlink.campaign import ageing, campresets, checks, codec, disks, diskspeed, drivers, keepleft, nightctl, presets, schedule, site
+from meteorlink.campaign import ageing, campresets, checks, codec, disks, diskspeed, drivers, keepleft, making, nightctl, presets, schedule, site
 from meteorlink.campaign.fmdt import apply_fmdt_live, fmdt_pause, fmdt_retry
 from meteorlink.campaign.live import black_measure, compress_estimate, live_frame
 from meteorlink.campaign.launch import defaults, set_night_end, start_night, stop_night
@@ -50,8 +50,11 @@ def acknowledge(p):
 GATE = cores.Gate(lambda: machine.night_running())   # images decoded for the page: the night comes first (cores.py)
 EXTRACT_LOCK = threading.Lock()   # one extract of frames made at a time: as much as the disk gives
 VIDEO_WAIT = threading.BoundedSemaphore(4)   # the requests that wait for VIDEO_LOCK: a few, each holds a thread
+META_LOCK = threading.Lock()
+LONG_LOCK = threading.Lock()    # ... and one long one beside it (more than video.MAX_FRAMES): it may take hours, the others do not wait for it
 VIDEO_LOCK = threading.Lock()   # one video made at a time: ffmpeg and the decoding take a core each, the night comes first
 VIDEO_WAIT_S = 20            # ... waited for that long before the page is told to come back
+NO_ROOM = "not enough room on the disk of the machine to make it: about %.1f GB are needed, %.1f GB are free. Take fewer frames, or a part of the image"
 EXTRACT_ROOM = "not enough room on the disk of the machine to make it: take fewer frames"
 
 
@@ -460,12 +463,72 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_bytes(png, "application/octet-stream" if meta.get("pack") else "image/png",
                                {"X-Frame-Meta": json.dumps(meta)})
 
+    def most_frames(self):
+        """Frames of one video at most: no limit for an operator (everybody in open mode), one minute for an observer."""
+        return None if self.identify()["operator"] else video.MAX_FRAMES
+
+    def get_replay_make(self, q):
+        """/api/replay/make?kind=video|zip& and the query of /api/replay/video.mp4 or extract.zip: begins to make it (campaign/making.py) and
+        gives its {id}: making?id= says how far it is, made?id= gives the file, unmake?id= stops it."""
+        if (self.headers.get("Sec-Fetch-Site") or "") == "cross-site":   # a page of another site cannot make the machine work
+            return self.send_json(403, {"error": "from another site"})
+        if not self.headers.get("X-MeteorLink"):   # (over plain HTTP a browser does not say where a request comes from; a page of another site cannot add this)
+            return self.send_json(403, {"error": "a request of a page or a program of MeteorLink has the header X-MeteorLink"})
+        kind, operator = q.get("kind", [""])[0], self.identify()["operator"]
+        try:
+            if kind == "video":
+                most, night = self.most_frames(), q.get("folder", [""])[0]
+                i = replay_video(q, most=most)
+                size, _ = making.estimate(night, i["frames"], i["width"], i["height"])
+                if making.room() < size:
+                    return self.send_json(507, {"error": NO_ROOM % (size / 1e9, max(0, making.room()) / 1e9)})
+                return self.send_json(200, {"id": making.start(
+                    "video", i["frames"], LONG_LOCK if i["frames"] > video.MAX_FRAMES else VIDEO_LOCK,
+                    lambda path, _d, say: replay_video(q, path, say, most), "video/mp4",
+                    lambda s, n: making.learn(night, i["frames"], i["width"], i["height"], n, s), size, operator)})
+            if kind == "zip":
+                i = replay_extract(q)
+                if making.room() < 2.2 * i["bytes"]:   # (the ZIP, and a segment being compressed)
+                    return self.send_json(507, {"error": EXTRACT_ROOM})
+
+                def make(path, folder, say):
+                    with open(path, "wb") as f:
+                        return replay_extract(q, f, folder, say)
+                return self.send_json(200, {"id": making.start("zip", i["frames"], EXTRACT_LOCK, make, "application/zip", None, int(2.2 * i["bytes"]), operator)})
+        except making.Refused as e:
+            return self.send_json(e.code, {"error": str(e)})
+        except (ValueError, OSError) as e:   # VideoError and DownloadError are ValueErrors
+            return self.send_json(400 if isinstance(e, (video.VideoError, extract.DownloadError)) else 404 if isinstance(e, ValueError) else 503, {"error": str(e)})
+        return self.send_json(400, {"error": "kind: video or zip"})
+
+    def get_replay_making(self, q):
+        """/api/replay/making?id=: how far it is: {state: waiting, making, made, failed, stopped or unknown, done, total (frames), left_s, error}."""
+        return self.send_json(200, making.state(q.get("id", [""])[0]))
+
+    def get_replay_unmake(self, q):
+        """/api/replay/unmake?id=: stops it, or lets go of the file. Its id is known by who asked it only."""
+        making.stop(q.get("id", [""])[0])
+        return self.send_json(200, {"ok": True})
+
+    def get_replay_made(self, q):
+        """/api/replay/made?id=: the file, once it is made. Kept for a while after it was sent."""
+        i = q.get("id", [""])[0]
+        got = making.path_of(i)
+        if got is None:
+            return self.send_json(404, {"error": "this file is not there any more: ask it again"})
+        self.send_file(got[0], got[2], {"Content-Disposition": 'attachment; filename="%s"' % got[1]})
+        if re.fullmatch(r"(bytes=\d+-)?", self.headers.get("Range", "").strip()):   # (to its end: not a part of it)
+            making.sent(i)
+
     def get_replay_video(self, q):
         """/api/replay/video.mp4?folder=&a=&b= and the display settings (video.py): the frames as the page shows them,
-        in MP4; &check=1: what it would be. One made at a time; the file is removed once sent."""
+        in MP4; &check=1: what it would be, about how large and how long to make. One made at a time, a short one (video.MAX_FRAMES: a
+        long one is asked with make); the file is removed once sent."""
         try:
             if q.get("check") == ["1"]:
-                return self.send_json(200, replay_video(q))
+                i = replay_video(q, most=self.most_frames())
+                size, s = making.estimate(q.get("folder", [""])[0], i["frames"], i["width"], i["height"])
+                return self.send_json(200, dict(i, bytes=size, seconds=round(s, 1), room=making.room() >= size))
         except (ValueError, OSError) as e:   # VideoError is a ValueError
             return self.send_json(400 if isinstance(e, video.VideoError) else 404, {"error": str(e)})
         if (self.headers.get("Sec-Fetch-Site") or "") == "cross-site":   # a page of another site cannot make the machine work
@@ -497,7 +560,9 @@ class Handler(BaseHTTPRequestHandler):
         """/api/replay/video.json?(the query of a video)[&place=1]: what is known of the frames of that video (metadata.py), as
         a file with its name; place=1: with the position of the camera, when the night has it."""
         try:
-            name, body = GATE.run(replay_metadata, q, slot=False)
+            most = self.most_frames()
+            with META_LOCK:   # (that of a whole night is large: one at a time)
+                name, body = GATE.run(replay_metadata, q, most, slot=False)
         except (ValueError, OSError, RuntimeError) as e:   # VideoError is a ValueError
             return self.send_json(400 if isinstance(e, video.VideoError) else 503 if isinstance(e, RuntimeError) else 404, {"error": str(e)})
         return self.send_bytes(body, "application/json; charset=utf-8", {"Content-Disposition": 'attachment; filename="%s"' % name})
@@ -600,7 +665,8 @@ class Handler(BaseHTTPRequestHandler):
         "/api/frame.png": get_live_frame, "/api/clip": get_clip,
         "/api/replay/sources": get_replay_sources, "/api/replay/progress": get_replay_progress, "/api/paths": get_paths,
         "/api/replay/info": get_replay_info, "/api/replay/frame.png": get_replay_frame, "/api/replay/ready": get_replay_ready, "/api/replay/video.mp4": get_replay_video, "/api/replay/extract.zip": get_replay_extract,
-        "/api/replay/video.json": get_replay_video_json, "/api/replay/place": get_replay_place,
+        "/api/replay/video.json": get_replay_video_json, "/api/replay/place": get_replay_place, "/api/replay/make": get_replay_make, "/api/replay/making": get_replay_making,
+        "/api/replay/made": get_replay_made, "/api/replay/unmake": get_replay_unmake,
         "/api/replay/clip.mp4": get_replay_clip, "/api/replay/latest": get_replay_latest,
         "/api/gt": get_gt, "/api/gt/export": get_gt_export,
     }

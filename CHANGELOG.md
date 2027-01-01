@@ -8,6 +8,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **Viewer of Campaign: a video as long as you wish**, for an operator or in open mode (an observer: one minute). The window says
+  about how large it will be and how long it takes, then shows how far it is; you may close it, and the page, meanwhile.
+- **Viewer: when something cannot be made, its window says why** in the colour of the warnings, with what to do.
 - **The clips of the meteors are back, made by MeteorLink**: a click on a meteor in Monitor or in the list of the Viewer plays it, with a
   second before and after. They are made from the frames when you open them, so the detection never waits for them, and nothing
   is written in the night. Around the meteor, labels and time at will.

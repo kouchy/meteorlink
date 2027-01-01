@@ -300,6 +300,14 @@ and reads what it says. It is stopped as soon as a camera records or the ageing 
 Campaign. The pause and the totals are in `STATE_DIR/ageing.json`; a file that cannot be read means paused. `GET /api/ageing` says what is to be
 done and what is going on, `POST /api/ageing` pauses it.
 
+### making: a file made before it is downloaded
+
+`making.py` makes the videos and the ZIPs the Viewer asks (`/api/replay/make`), each in a thread, in `STATE_DIR/making/`, emptied when Campaign starts.
+No browser waits for hours for the first byte of a download: the page asks how far it is, then downloads the file. A long video (more than
+`video.MAX_FRAMES`) has a turn of its own, so that the clips and the short ones do not wait for it. The free space is looked at before, less what those being
+made still have to write, and every 50 frames: under 1 GB it ends. Its thread has a low priority from its start. `estimate()` gives about the size and the time of a video, from what was measured on real nights, then from the last one
+made of that night (`learn`).
+
 ### drivers, presets, fmdt, camera, live, logs
 
 - `drivers`: the manifests of `drivers/*/driver.toml` (read by `drivers/common/mldriver.py`, and read again only
