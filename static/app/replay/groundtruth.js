@@ -6,7 +6,7 @@ import {rList, rListSel} from './list.js';
 import {rLoadInfo} from './load.js';
 import {rMeteorNav} from './navigate.js';
 import {rForget, rPause, rSeek} from './overlays.js';
-import {R, rDet, rDetected, rDurOf, rExpected, rFixedRO, rLeadOf, rReadOnly, rRecorded, rSrcKey, rTotal, rWait, rWaiting, rWhere, utcStr} from './source.js';
+import {R, rDet, rDetected, rDurOf, rExpected, rFixedRO, rLeadOf, rReadOnly, rRecorded, rSrcKey, rStillOn, rTotal, rWait, rWaiting, rWhere, utcStr} from './source.js';
 
 // ---- ground truth: labels made by hand (bottom lane of the timeline)
 // ONE colour per kind of object, used everywhere (image, timeline, list, legend, aiming cursor):
@@ -231,7 +231,7 @@ export async function gtSave(e, near, more = []) {
 const gtToReview = () => gtTracks().filter(t => !gtOf(t)).sort((a, b) => a.gbeg - b.gbeg);
 export function gtReviewNext(dir = 1, from = null) {   // the next (dir < 0: previous) one after the frame shown, or after the detection `from`; wraps around
   const L = gtToReview(); if (!L.length) { notify('ok', 'Every FMDT meteor of this timeline has a verdict.'); return; }
-  const g = from ? from.gbeg : R.g + 5;   // (the one that starts right after the frame shown is the current one)
+  const on = from || (GT.trk && L.includes(GT.trk) && rStillOn(GT.trk.gbeg, GT.trk.gend) ? GT.trk : null), g = on ? on.gbeg : R.g + 5;   // (the one that starts right after the frame shown is the current one)
   const t = dir > 0 ? L.find(x => x.gbeg > g) || L[0] : [...L].reverse().find(x => x.gbeg < g) || L[L.length - 1];
   rPause(); R.follow = false; gtPick(t); rSeek(rLeadOf(t));
 }

@@ -10,8 +10,8 @@ import {
 import {rLoadInfo} from './load.js';
 import {keysHelp, LIVE_PIPE, ovHide, rFetch, rLive, rNote, rPause, rPeriod, rRate, rSeek} from './overlays.js';
 import {
-  R, rBefore, rDetected, rExpected, rFixedRO, rGone, rHoles,
-  rLeadOf, rMeteors, rReadOnly, rRowsM, rSpan, rTotal, tlList,
+  R, rDetected, rExpected, rFixedRO, rGone, rHoles,
+  rLeadOf, rMeteors, rReadOnly, rRowsM, rSpan, rStillOn, rTotal, tlList,
 } from './source.js';
 
 // frame by frame follows Speed too: x1 = 1 frame per step, x2 = 2, x10 = 10 (x0.25 / x0.5: 1); Shift = 25 steps
@@ -61,7 +61,7 @@ function rMeteorNext(dir) {
   const G = ms.map((m, i) => on(m) ? i : -1).filter(i => i >= 0);
   if (G.length) {
     const all = G.flatMap(i => [ms[i], gtOf(ms[i]) || ms[i]]);
-    if (R.g >= Math.min(...all.map(m => m.gbeg)) - Math.max(5, rBefore()) - 1 && R.g <= Math.max(...all.map(m => m.gend))) return ms[dir > 0 ? G[G.length - 1] + 1 : G[0] - 1];
+    if (rStillOn(Math.min(...all.map(m => m.gbeg)), Math.max(...all.map(m => m.gend)))) return ms[dir > 0 ? G[G.length - 1] + 1 : G[0] - 1];
   }
   return dir > 0 ? ms.find(m => m.gbeg > cur) : [...ms].reverse().find(m => m.gbeg < cur - 1);
 }
@@ -219,6 +219,7 @@ export function init() {
     const el = $('#r_before'), v = store('r_before'), say = () => { $('#r_beforeV').textContent = el.value; };
     if (v != null && v !== '') el.value = v;
     say();
+    el.addEventListener('pointerup', () => el.blur());   // (the keys go back to the viewer: n, p; a slider reached with Tab keeps them)
     el.addEventListener('input', () => { say(); store('r_before', el.value); });
     el.addEventListener('change', () => {
       const t = GT.sel || GT.trk; rMeteorNav();

@@ -106,7 +106,9 @@ function rDM() {   // the FMDT meteors of rDetected() (memoized with it)
 // Where a jump to an object lands: so many frames before its first one (Draw, 5 by default), so that its start is
 // seen; or on the first frame kept before it when those were not.
 export const rBefore = () => { const v = parseInt(($('#r_before') || {}).value, 10); return v >= 0 ? v : 5; };
-export function rLeadOf(o) { const g = Math.max(0, o.gbeg - rBefore()), z = rGone(g); return z && z[1] < o.gbeg ? z[1] + 1 : g; }
+export function rLeadOf(o) { const g = Math.max(0, o.gbeg - (R.lead = rBefore())), z = rGone(g); return z && z[1] < o.gbeg ? z[1] + 1 : g; }
+// Whether the frame shown is still the one of an object of frames a..b, or of the jump to it (with the lead it was made with)
+export const rStillOn = (a, b) => R.g >= a - Math.max(5, rBefore(), R.lead || 0) - 1 && R.g <= b;
 const ROWS = new WeakMap();   // list -> rRows(list), for the lists that never change once built (rDM, rOthers)
 // What the timeline shows of the FMDT meteors ('dm') and of the labels ('gt'): everything, or without the false
 // positives when Draw says to hide them. The one selected is kept, so that a selection made in the list or in the
