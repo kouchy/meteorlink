@@ -274,14 +274,15 @@ The **Logs** tab shows what each program writes, and the state of the services t
 |---|---|
 | **night of** a camera | the log of its night runner: what was started, what ended, why. **This night** is its last night, with the works that follow its end; **All nights** is the journal of its service, where a night that could not start says why |
 | under it: **camera driver** | the log of the acquisition: a status every 10 s, the messages of the camera. Once the night is over, its **Final summary** is above the log: the duration, the frames grabbed, written and not written, the gaps. **Camera log**, in Monitor at the right of the title of the *Acquisition* tiles, opens this log |
-| under it: **FMDT** | its console, as in a terminal. A night has several runs of FMDT: choose one in **FMDT run**, the newest first |
+| under it: **FMDT** | its console, as in a terminal. A night has several runs of FMDT: choose one in **FMDT run**, the newest first. **FMDT log**, in Monitor at the right of the title of the *Detection* tiles, opens this log |
 | under it: **encoder** | file by file, what was encoded in a video, in how much time and how much smaller; only for a night that has one |
 | **schedule of** a camera | the journal of the scheduler of its nights |
 | **dashboard** | its journal. While a camera preview runs, a line under it opens the log of the preview |
 | the other services | their journal. Not that of the network, which names the Wi-Fi networks around |
 
 With *live* ticked, the log follows what is written. In the **Standard** mode the table is not shown, unless a service failed: the **Log** list gives three
-logs, the night, the camera (those of the camera shown in Monitor) and the dashboard.
+logs, the night, the camera (those of the camera shown in Monitor) and the dashboard. The console of FMDT is opened
+from Monitor, with **FMDT log**.
 
 The journals of the services, the log of the night runner, that of the acquisition and that of the encoder are **laid out**: a line per
 entry, with its time (UTC), the program that wrote it and its message; the date is written once, above its lines. Rest the

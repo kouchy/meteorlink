@@ -90,18 +90,22 @@ function showLog(s) {   // chosen by hand: shown, and brought on the screen when
 // From Monitor: the log of the camera shown there (its driver), in this tab
 // The tab opens at once, on the log of this runner and of no other; its line of the table is marked as soon as the table,
 // read again, has it (the table is only kept up to date while Logs is shown: a camera started since is not in it)
-export async function cameraLog() {
+// which: 'acq', the camera driver; 'fmdt', the console of FMDT (its newest run)
+export async function nightLog(which) {
   const rid = MON.rid || '-';   // ('-': how the table and the server name the runner of before, which has no id)
+  const name = which === 'fmdt' ? 'FMDT' : 'camera driver';
   const line = () => {
     for (const u of UNITS.all.filter(x => x.runner === rid)) {
-      const p = subsOf(u).find(x => x.log === 'acq' && !x.camera);
-      if (p) return {unit: u.unit, top: u.what, what: p.what, sub: true, log: 'acq', runner: rid};
+      const p = subsOf(u).find(x => x.log === which && !x.camera);
+      if (p) return {unit: u.unit, top: u.what, what: p.what.replace(/ \(run \d+\)$/, ''), sub: true, log: which, runner: rid};
     }
     return null;
   };
-  const adv = !std(), mine = adv ? line() || {what: 'camera driver', log: 'acq', runner: rid} : null;
+  // Standard: the camera is one of the three logs of its list; FMDT is not, and is shown as a log chosen by hand
+  const adv = !std(), mine = adv ? line() || {what: name, log: which, runner: rid} : which === 'acq' ? null : {what: name, log: which, runner: rid};
   LOG.sel = mine;
-  if (!adv) $('#logWhich').value = 'acq';
+  if (!adv) { if (mine) $('#logWhich').selectedIndex = -1; else $('#logWhich').value = 'acq'; }
+  if (which === 'fmdt') $('#logRun').innerHTML = '';   // (its newest run)
   const tab = document.querySelector('nav button[data-tab=logs]');
   tab.click();   // (it loads the log chosen, and the table)
   tab.focus({preventScroll: true});   // (the button clicked is no longer shown)
@@ -204,7 +208,7 @@ export async function loadUnits() {
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
 export function init() {
-  $('#tiles').addEventListener('click', e => { if (e.target.closest('#camLogBtn')) cameraLog(); });
+  $('#tiles').addEventListener('click', e => { const b = e.target.closest('[data-nightlog]'); if (b) nightLog(b.dataset.nightlog); });
   $('#logBtn').onclick = () => { getSelection().removeAllRanges(); loadLog(); loadUnits(); };   // (a text being selected holds the drawing back)
   const ub = $('#logUnitsBox');   // the table of the services, above the log: folded or not as it was left
   ub.open = localStorage.getItem('logUnitsOpen') !== '0';

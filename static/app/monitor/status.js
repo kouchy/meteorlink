@@ -335,12 +335,13 @@ export function render(s) {
   }
   keepLeft(s.keep_left || []); ageing(s.ageing);
   // (the messages of the camera and its final summary are in Logs: the title of its tiles leads there, once a night has a log)
-  const camLog = n.out ? `<button type="button" class="linkbtn" id="camLogBtn" title="The log of the camera driver, in the Logs tab: a status every 10 s, its messages${s.summary ? ', its final summary' : ''}">${s.summary ? 'Camera log and final summary' : 'Camera log'}</button>` : '';
+  const camLog = n.out ? `<button type="button" class="linkbtn" data-nightlog="acq" title="The log of the camera driver, in the Logs tab: a status every 10 s, its messages${s.summary ? ', its final summary' : ''}">${s.summary ? 'Camera log and final summary' : 'Camera log'}</button>` : '';
   const tg = (name, T, more) => T.length ? `<div class="tgroup"><div class="tgk">${name}${more || ''}</div><div class="grid">${T.join('')}</div></div>` : '';
-  const onLog = document.activeElement && document.activeElement.id === 'camLogBtn';
+  const fmdtLog = n.out && f.runs ? '<button type="button" class="linkbtn" data-nightlog="fmdt" title="The console of FMDT, in the Logs tab, as in a terminal: its newest run, the others in the list FMDT run">FMDT log</button>' : '';
+  const onLog = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.nightlog : null;
   const onUsb = document.activeElement && document.activeElement.id === 'usbBtn';
-  $('#tiles').innerHTML = tg('Acquisition', tA, camLog) + tg('Detection', tD) + tg('Machine', tM);
-  if (onLog && $('#camLogBtn')) $('#camLogBtn').focus({preventScroll: true});
+  $('#tiles').innerHTML = tg('Acquisition', tA, camLog) + tg('Detection', tD, fmdtLog) + tg('Machine', tM);
+  if (onLog && $(`#tiles [data-nightlog=${onLog}]`)) $(`#tiles [data-nightlog=${onLog}]`).focus({preventScroll: true});
   if (onUsb && $('#usbBtn')) $('#usbBtn').focus({preventScroll: true});
   usbPop(!$('#usbPop').hidden);
 
