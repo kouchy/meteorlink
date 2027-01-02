@@ -173,6 +173,7 @@ def test_turn(base):
         check("the look of Campaign: what is to be done; the program is started for it, and told that the clock is right", len(began) == 1 and began[0][-1] == "--clock-good" and "--do" in began[0] and s["waiting"] is None and s["raw"] == 6 and s["todo"]["events"] == 3
               and {x["folder"] for x in s["first"]} == {a.folder} and s["first"][0]["days"] == 40.0 and json.dumps(s, allow_nan=False), s)
         busy = shown(lambda: True)
+        check("... looked at again once it has worked: what is left", s["t"] and s["work"] is None)
         check("no look while a camera records: the last answer stays, and why", busy["waiting"] and busy["todo"] == s["todo"])
         check("... and no program", len(began) == 1)
         calls = []
@@ -180,9 +181,17 @@ def test_turn(base):
         check("a clock that is not steady yet is said, and nothing is old", shown(clock=ageing.Clock())["clock"] and asks.state()["todo"]["events"] == 0 and len(began) == 1)
         check("paused: kept in a file, nothing is started; then again", asks.change({"paused": True})[1]["paused"] is True and shown()["paused"] is True and len(began) == 1
               and asks.change({"paused": False})[1]["paused"] is False and shown() and len(began) == 2 and asks.change({"paused": "no"})[0] == 400)
+        got = asks.shown()
+        check("what Monitor shows: no list of events; nothing at all when no night asked for it", got["raw"] == 6 and "first" not in got and json.dumps(got, allow_nan=False))
+        asks._set(waiting=None, folders=0, work=None)
+        check("...", asks.shown() is None and asks.change({"paused": True})[0] == 200 and asks.shown()["paused"] is True and asks.change({"paused": False})[0] == 200)
+        asks._WAKE.clear()
+        asks.change({"paused": False})
+        check("let go on: the next look does not wait", asks._WAKE.is_set())
+        shown()
         with open(asks._file(), "w") as f:
             f.write("{cut")
-        check("a choice that cannot be read: paused", shown()["paused"] is True and len(began) == 2)
+        check("a choice that cannot be read: paused", shown()["paused"] is True and len(began) == 3)
         os.remove(asks._file())
         out = []
         with mock.patch("builtins.print", lambda *x: out.append(" ".join(map(str, x)))):
@@ -395,6 +404,9 @@ def test_start():
     check("refused, with why", all(r is None and why.startswith(("ageing", "codec of the ageing")) for r, why in bad), bad)
     with mock.patch.object(ageing, "place", lambda d: None):
         check("... and on a disk that nothing names", A(age_days=3, out="/tmp/x/y")[0] is None and A(age_days=3)[0])
+    got = asks.offers()
+    check("what the form offers is what a start takes", all(A(age_days=d, age_codec=q)[0] for q in got["qualities"] for d in got["days"] if not encode.lacks(q)) and got["quality"] in got["qualities"]
+          and "ffv1_12" not in got["qualities"], got)
     check("the record says whether the clock was trusted, and where the night is", ageing.rule_here(RULE, "/tmp", None) == dict(RULE, clock=False, place=PLACE("/tmp"))
           and ageing.rule_here(RULE, "/tmp", True)["clock"] is True)
     seen = []
@@ -403,6 +415,12 @@ def test_start():
     check("several cameras: one given by its key alone does not take the rule of the form", ["age_days" in q for q in seen] == [True, False], seen)
     check("what a plan asks reaches the record of the launch only for the meteors only", ageing.asked({"mode": "meteors", "ageing": A(age_days=30)[0]}) and not ageing.asked({"mode": "full", "ageing": A(age_days=30)[0]}))
     assert launch.ageing is asks and nightctl
+    # a program that cannot be started: said, and nothing is going on
+    asks.work(["/nowhere/at/all"], lambda: None)
+    w = asks.state()["work"]
+    check("a program that cannot be started: it says so, and is over", w["until"] and "could not be started" in w["ended"], w)
+    asks._set(waiting=None, folders=0, left_count=2, left=[{"folder": "/x", "why": "a copy"}] * 9)
+    check("nights all left alone: Monitor says why, 5 of them at most", len(asks.shown()["left"]) == 5)
 
 
 def main():

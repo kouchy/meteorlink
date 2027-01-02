@@ -275,6 +275,25 @@ The mode is refused, and the line beside the button says why, when:
   night, or a custom output folder. The other way round, a full recording is refused in a folder that keeps only
   its meteors.
 
+### Compress the old events later
+
+With **Meteors only**, tick **Compress the old events of these nights** to have the raw file of each event replaced, later, by a video several times
+smaller. The box is never ticked beforehand.
+
+- **Older than (days)**: an event goes once it was recorded that long ago (30 to begin with).
+- **Or under, free on the disk (GB)**: the oldest events go as long as the disk has less free space than this. Give it well above *Keep free on the
+  disk*, under which the camera stops writing. Empty: never for want of room. The two may be given together.
+- **Codec, Bits, Quality**: the choices of the [codec of a night](#codec-raw-files-or-videos). To begin with: H.264, 10 bits, high quality, about 8
+  times smaller.
+
+It is done between the nights, when no camera records, one event at a time, from the oldest: the video is compared with the raw file image by image, and
+**the raw file is then removed**, which cannot be undone. An event that does not pass keeps its raw file. Monitor says how far it is, and has a
+button that [pauses it](watch.md#change-the-end-or-the-detection).
+
+Only the nights started with this box are concerned: never a night recorded before, a full recording, a copy of a night on another disk, nor a folder that is
+read only. Nothing goes by its age while the clock of the machine is not trusted. A camera whose *Codec* is not *Raw* writes videos from the start: nothing
+changes for it.
+
 On a machine without FMDT, **Meteors only** is greyed out and the form says why: nothing would find the meteors to keep
 (install steps `fmdt-src` and `fmdt-build`).
 

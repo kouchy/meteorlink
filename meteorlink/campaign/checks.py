@@ -152,9 +152,9 @@ def preflight(camera=None, settings=None, hours=None, folder=None, night=None, k
     """The checks before a night, for the camera and settings of the Start form: the folders of the nights and their
     free space, the night folder, the clock and the GPS, the camera (the checks of its driver), FMDT, systemd.
     keep_mode: what Start asks to keep, as it sends it ({keep, keep_margin_s, keep_buffer_min, segment_s, fmdt_off,
-    fmdt_preset, codec, codec_speed}); for the meteors only (keepmode.py) the room is the one of the buffer and of the events, and the
+    fmdt_preset, codec, codec_speed, age_days, age_free_gb, age_codec, age_speed}); for the meteors only (keepmode.py) the room is the one of the buffer and of the events, and the
     conditions of the mode are a check."""
-    from meteorlink.campaign import codec, keepmode
+    from meteorlink.campaign import ageing, codec, keepmode
     from meteorlink.campaign import drivers
     from meteorlink.campaign.nightctl import has_systemd
     checks = []
@@ -315,6 +315,10 @@ def preflight(camera=None, settings=None, hours=None, folder=None, night=None, k
                 seg = codec.SEGMENT_S
             for name, level, text in ([("Codec", "error", why)] if why else codec.say(co, not mo, speed, shape, rate, hours, seg, keep)):
                 add(name, level, text)
+        if isinstance(keep_mode, dict):   # what becomes of the events later: refused here as the start would
+            why = ageing.asked(keep_mode, {"mode": keepmode.METEORS} if mo else None, co, keep_gb, codec.pixel_format(d["manifest"], vals), night_out)[1]
+            if why:
+                add("Old events", "error", why)
         if not d["manifest"]["fmdt"]:
             add("Detection (FMDT)", "warn", "the %s driver does not feed FMDT yet (fmdt = false): the night is recorded "
                                             "without detection" % d["manifest"]["name"])

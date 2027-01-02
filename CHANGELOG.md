@@ -8,6 +8,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **The old events can be compressed later** (Start, 3 Keep, with *Meteors only*): once they have the age you give, or when the disk is short of room, their raw files are
+  replaced between the nights by videos compared with them image by image. Never ticked beforehand, and only for the nights started with it. Monitor says what
+  waits, what was done and the room given back, and pauses it.
 - **Viewer of Campaign: a Download block**, under the timeline. It says what is selected, the object, the passage between the two marks or
   the frame shown, and gives a video, the frames, the labels or the metadata of it. It takes the place of the button of the video in the
   ground truth.

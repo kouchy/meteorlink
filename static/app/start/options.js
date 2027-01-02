@@ -7,6 +7,7 @@ import {codecAny, codecOn, updCodec} from './codec.js';
 import {camOf, driverOf, pixOf} from './drivers.js';
 import {fpGet} from './presets.js';
 import {TABS, readDom} from './tabs.js';
+import {ageUntick, updAge} from './ageing.js';
 import {schedEvery} from '../schedule.js';
 import {camNow, durTyped, effPix, rateNow, untilVal} from './kind.js';
 
@@ -57,6 +58,7 @@ export function setKeep(mode) {
   document.querySelectorAll('#f_keepSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.keep === $('#f_keep').value)));
   // Meteors only: every camera of this start detects (the tab shown: its box, in updDetection; the others: what they hold)
   if (keepMeteors()) TABS.list.forEach(t => { if ((driverOf(t.camera) || {}).fmdt !== false) t.fmdt_off = false; });
+  else ageUntick();   // (chosen again with Meteors only, as it is)
   updDetection(); updKeep();
   levelMark($('#f_keepSec'));
 }
@@ -64,6 +66,7 @@ export function updKeep() {
   const none = noFmdt();   // without FMDT nothing finds the meteors: Meteors only cannot be chosen, and is left if it was
   setDis('#f_keepSeg [data-keep="meteors"]', none ? 'Meteors only needs the detection: ' + NO_FMDT : '');
   if (none && keepMeteors()) return setKeep('full');
+  updAge();
   const on = keepMeteors(), why = keepIssue(), rate = rateNow(), margin = keepNum('#f_keepMargin', 2), buffer = keepNum('#f_keepBuffer', 60);
   $('#f_keepRow').hidden = !on;
   $('#f_keepNote').innerHTML = !on ? (codecAny() ? 'Every image of the night stays on the disk, in a video for the cameras whose Codec (4 Camera) is not Raw.' : 'Every raw segment of the night stays on the disk.') + (none ? ` Meteors only needs the detection: ${esc(NO_FMDT)}.` : '')

@@ -295,7 +295,7 @@ class Handler(BaseHTTPRequestHandler):
                                                         q.get("night", [None])[0] or None, keep,
                                                         q.get("out", [None])[0] or None,
                                                         schedule=q.get("schedule", [""])[0] == "1",
-                                                        keep_mode={k: q.get(k, [""])[0] for k in ("keep", "keep_margin_s", "keep_buffer_min", "segment_s", "fmdt_preset", "codec", "codec_speed")}
+                                                        keep_mode={k: q.get(k, [""])[0] for k in ("keep", "keep_margin_s", "keep_buffer_min", "segment_s", "fmdt_preset", "codec", "codec_speed", "age_days", "age_free_gb", "age_codec", "age_speed")}
                                                         | {"fmdt_off": q.get("fmdt_off", [""])[0] == "1"})})
 
     def get_storage(self, q):

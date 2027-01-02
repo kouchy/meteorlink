@@ -100,6 +100,7 @@ asks (0.5 s at least) for as long as it goes on asking (`SysMonitor`, see
 |---|---|
 | `cameras` | a block per camera Monitor shows: `runner`, `name`, `night`, `acq`, `fmdt`, `meteors`, `disk`, `encoder` (null for a night of raw files; `codec.info`)... The keys of the first one (the one that records, else the newest) are also at the top |
 | `recording` | how many cameras record |
+| `ageing` | the old events of the nights that asked for their compression: as `GET /api/ageing` without `first`, 5 folders of `left` at most; null when no night asked for it, nothing was done and nothing is paused |
 | `keep_left` | the nights that kept the meteors only and still hold what was left of their buffer (the nights shown, and the last 20 noted in `keep_left.json`): `[{out, launch, segments, why, busy, read_only}]`; `why`: what the last keeper asked to remove it said when it could not; see `POST /api/keeper/drain` |
 | `schedules` | the scheduled nights, a block per camera that has a schedule, as `GET /api/schedule` gives them (the last 14 evenings of `history`) |
 | `alerts` | `[{"level", "msg", "key"}]`; `key` stays the same while the numbers of the message change |

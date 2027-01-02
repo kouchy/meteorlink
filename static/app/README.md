@@ -69,7 +69,7 @@ without the campaign (this is what MeteorLink Catalog does: `../catalog/viewer.j
 | `timesource.js` | Machine tab: the time source (GPS, Internet or Manual), the clock set by hand |
 | `availability.js` | what is possible now (buttons disabled with their reason), external disks |
 | `header.js` | full screen, clock |
-| `start/form.js`, `tabs.js`, `drivers.js`, `presets.js`, `kind.js`, `options.js`, `camera.js`, `codec.js` | Start tab; `tabs.js`: a tab per camera; `drivers.js`: the cameras and the settings their drivers declare; `camera.js`: black level and compression measured on the camera; `codec.js`: raw files or 8-bit videos, and the speed of the encoder measured |
+| `start/form.js`, `tabs.js`, `drivers.js`, `presets.js`, `kind.js`, `options.js`, `camera.js`, `codec.js`, `ageing.js` | Start tab; `ageing.js`: what becomes of the events later; `tabs.js`: a tab per camera; `drivers.js`: the cameras and the settings their drivers declare; `camera.js`: black level and compression measured on the camera; `codec.js`: raw files or 8-bit videos, and the speed of the encoder measured |
 | `logs.js` | Logs tab: the table of the services and of their programs, where a log is chosen, and its text |
 | `logfmt.js` | the text of a log laid out: entries, levels, what stands out (no page: `dev/test_logfmt.mjs`) |
 | `clip.js` | meteor clip player |

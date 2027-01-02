@@ -1,6 +1,6 @@
 """Ageing, in Campaign: what the start of a night may ask, and the turn taken now and then at the nights that asked it.
 
-What a start sends (not in the form yet): age_days and/or age_free_gb, with age_codec and age_speed (as codec and codec_speed). Only
+What a start sends (Start, 3 Keep): age_days and/or age_free_gb, with age_codec and age_speed (as codec and codec_speed). Only
 with the meteors only, and not with a codec: the events are then videos from the start. The plan holds the rule of
 recording/ageing.py under "ageing", which the night runner writes in the record of each launch.
 
@@ -32,6 +32,7 @@ THREADS = max(1, (os.cpu_count() or 2) // 2)   # (the other half stays cool, and
 MAKING = "a file is being made for a download, or waits for it"
 _STATE = {"waiting": "not looked at yet"}   # what state() gives, with the file
 _LOCK, _FILE = threading.Lock(), threading.Lock()
+_WAKE = threading.Event()   # something was asked: the next look does not wait for its time
 _HOLD, _LAST = threading.Event(), {}   # paused from the page since Campaign started; the totals last read
 
 
@@ -82,6 +83,11 @@ def asked(p, keep=None, codec_asked=None, min_free_gb=None, fmt=None, out=None):
     return (got, None) if got else (None, "ageing: speed of the codec: %s" % ", ".join(encode.speeds(q)))
 
 
+def offers():
+    """What the form offers: the codec when none is chosen, those that make a file smaller, the least and the most of each number."""
+    return {"quality": QUALITY, "qualities": [q for q in encode.QUALITIES if encoder.first_share(q) < 1], "days": list(ageing.DAYS), "free_gb": list(ageing.FREE_GB)}
+
+
 def codec_min_free(v):
     """The free space the driver keeps (GB): its own default when the plan gives none."""
     try:
@@ -122,7 +128,16 @@ def change(p):
             write_json(_file(), dict(_kept(), paused=p["paused"]))
         except OSError as e:
             return 500, {"error": ("paused now, but this cannot be kept for the next start of Campaign: %s" if p["paused"] else "still paused: this cannot be written: %s") % e}
+    _WAKE.set()
     return 200, state()
+
+
+def shown():
+    """What Monitor shows, None when no night asked for it, nothing was ever done and nothing is paused."""
+    s = state()
+    if not (s.get("folders") or s.get("left_count") or s["total"]["done"] or s["paused"] or (s.get("work") or {}).get("failed")):
+        return None
+    return dict({k: v for k, v in s.items() if k != "first"}, left=(s.get("left") or [])[:5])
 
 
 def _count(x):
@@ -164,7 +179,11 @@ def work(cmd, held):
         env["METEORLINK_CAMPAIGN_BASE"] = disks.CFG["base"]
     w = {"since": time.time(), "busy": None, "folder": None, "done": 0, "failed": 0, "raw_bytes": 0, "bytes": 0, "last_failure": None, "ended": None}
     _put(work=dict(w))
-    p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=ROOT, env=env)
+    try:
+        p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=ROOT, env=env)
+    except OSError as e:
+        w.update(until=time.time(), ended="its program could not be started: %s" % e)
+        return _put(work=dict(w))
     said = []
 
     def lines():
@@ -231,13 +250,17 @@ def turn(clock, synced=_synced, running=None, cmd=command):
         return _put(waiting=MAKING, looking=None)
     _put(looking=time.time())   # (a disk that does not answer: how long it has been waited for)
     why = clock.good(synced())
-    s = ageing.survey(ageing.recordings(disks.night_bases()), ageing.boot_id(), clock=why, stop=running)
+    look = lambda: ageing.survey(ageing.recordings(disks.night_bases()), ageing.boot_id(), clock=why, stop=running)
+    s = look()
     if s is None:
         return _put(waiting="a camera records", looking=None)
     _set(**dict(ageing.summary(s), waiting=None, looking=None, work=state().get("work")))
     held = lambda: "a camera records" if running() else "paused" if _kept()["paused"] else MAKING if disks.MAKING else None
     if s["todo"] and not held():
         work(cmd(why is None and clock.good(synced()) is None), held)   # (asked again: the look may have been long)
+        s = look()   # (what is left to do, for who reads it: nothing more is begun in this turn)
+        if s is not None:
+            _put(**ageing.summary(s))
 
 
 def loop(every=EVERY_S, first=60.0):
@@ -248,4 +271,5 @@ def loop(every=EVERY_S, first=60.0):
             turn(clock)
         except Exception as e:   # noqa: BLE001 (never in the way of Campaign)
             _put(waiting="it failed: %s: %s" % (type(e).__name__, e), looking=None)
-        time.sleep(every)
+        _WAKE.wait(every)
+        _WAKE.clear()

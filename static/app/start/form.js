@@ -6,6 +6,7 @@ import {camBusy, fillFolders, nightBase, outPath, tabFolder, updActions} from '.
 import {tzLabel} from '../header.js';
 import {poll} from '../monitor/status.js';
 import {blackCalibrate, blackText, blackUncalibrated, cmpMeasure, updBlack, updCmp} from './camera.js';
+import {ageFields, ageOn, ageWords} from './ageing.js';
 import {codecKeepsAll, codecOn, codecRaw, codecText} from './codec.js';
 import {campreFill, camFill, camOf, camScan, driverOf, hasSetting, setCams, setEffective, setFields, setSetting, setValues} from './drivers.js';
 import {durMin, durTyped, effPix, fillCodecs, rateNow, untilNow, untilSet, untilUtc, untilVal, updPix} from './kind.js';
@@ -128,6 +129,7 @@ async function runPreflight(tab = readDom()) {   // checks for a camera, its set
     q.set('segment_s', tab.segment_s || ''); q.set('fmdt_preset', tab.fmdt_preset || '');
     if (tab.fmdt_off || DEF.fmdt_built === false) q.set('fmdt_off', '1');
   }
+  Object.entries(ageFields(tab)).forEach(([k, v]) => q.set(k, v));   // what becomes of its events later: a check
   const r = await api('/api/preflight?' + q);
   if (r.error) { notify('error', 'Pre-flight checks could not run: ' + r.error); return null; }
   return r.checks || [];
@@ -240,6 +242,7 @@ export function init() {
       : `SIMULATED NIGHT · no real camera`}</div>` +
       (fd.keep === 'meteors' ? `<p class="lvl warn"><b>METEORS ONLY: the images that hold no meteor are REMOVED during the night</b>, once they are ${esc(fd.keep_buffer_min || 60)} min old, ` +
         `and cannot be brought back. Each meteor FMDT finds stays with ${esc(fd.keep_margin_s || 2)} s before and after; a meteor FMDT misses is lost. For a night to keep whole, cancel and choose <b>Full recording</b>.</p>` : '') +
+      (ageOn() ? `<p class="lvl warn"><b>OLD EVENTS: ${esc(ageWords().when)}, the raw file of each event is REMOVED</b>, a video in its place (${esc(ageWords().codec)}), compared with it before. ${ageWords().loss ? esc(ageWords().loss[0].toUpperCase() + ageWords().loss.slice(1)) + '.' : 'Every bit of the camera stays.'} It cannot be brought back.${ageWords().some ? ` For ${esc(ageWords().who.join(', '))}: the other cameras write videos already.` : ''} To keep the raw files, cancel and untick <b>Compress the old events</b>.</p>` : '') +
       (eight.length ? `<p class="lvl warn"><b>${cut.length ? 'FEWER BITS, NO WAY BACK' : 'VIDEOS IN THE PLACE OF THE RAW FILES'}${eight.length < tabs.length ? ` for ${esc(eight.join(', '))}` : ''}: the raw file of each ${fd.keep === 'meteors' ? 'event' : 'segment'} is REMOVED</b> once its video was compared with it. ` +
         (cut.length ? 'The low bits of the pixels cannot be brought back. ' : 'Every bit of the camera stays. ') + 'To keep the raw files, cancel and choose the codec <b>Raw</b>.</p>' : '') +
       (adds.length ? `<p class="lvl warn"><b>${adds.length > 1 ? 'These folders exist already' : 'This folder exists already'} and ${adds.length > 1 ? 'hold' : 'holds'} a recording:</b> ${adds.map(a => `<span class="mono">${esc(a)}</span>`).join(', ')}. ` +
@@ -259,7 +262,8 @@ export function init() {
                     yes: nBad ? 'Start despite the failed checks' : adds.length ? 'Add to the existing recording' : $('#startBtn').textContent.trim(), no: 'Cancel'})) return;
     if (!fd.until) delete fd.until;
     fd.settings = tabs[cur].settings || {};
-    if (many) fd.cameras = tabs.map(x => ({camera: x.camera, settings: x.settings || {}, compress: x.compress, codec: x.codec, codec_speed: x.codec_speed, segment_s: x.segment_s,
+    if (!many) Object.assign(fd, ageFields(tabs[cur]));
+    if (many) fd.cameras = tabs.map(x => ({camera: x.camera, ...ageFields(x), settings: x.settings || {}, compress: x.compress, codec: x.codec, codec_speed: x.codec_speed, segment_s: x.segment_s,
                                           ram_mb: x.ram_mb, fmdt_preset: x.fmdt_preset, fmdt_off: !!x.fmdt_off || DEF.fmdt_built === false, ...(x.base && x.base.path ? {folder: x.base.path} : {})}));
     $('#startMsg').textContent = many ? `starting ${tabs.length} cameras…` : 'starting…';
     const r = await api('/api/start', fd);

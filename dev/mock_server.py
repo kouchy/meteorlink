@@ -54,6 +54,7 @@ from meteorlink.recording import frames       # noqa: E402  (the real compact fo
 from meteorlink.machine import machine      # noqa: E402  (standard library only: the real parsers of the network section, fed with recorded outputs)
 from meteorlink.machine import netconf      # noqa: E402  (the real checks of a change of the network)
 from meteorlink.machine import timesource   # noqa: E402  (the real check of the server addresses and the names of the states)
+from meteorlink.campaign import ageing      # noqa: E402  (what its form offers; nothing is encoded)
 from meteorlink.campaign import codec       # noqa: E402  (the real texts and choices of the codec; no video is made)
 from meteorlink.campaign import units       # noqa: E402  (which log each program of a night writes)
 from meteorlink.campaign import drivers     # noqa: E402  (the real manifests of drivers/: their settings, rates, codecs; no driver is run)
@@ -1589,6 +1590,7 @@ def build_status(w, now):
         alert("warn", "Network: “%s” waits to be kept (Machine tab, Network): undone by itself at %s UTC" % (np["what"], ut(np["deadline"], "%H:%M:%S")), key="net-pending")
     if disk["int_free_gb"] < 20:
         alert("warn", "internal disk low: %.0f GB free (FMDT logs, dashboard state)" % disk["int_free_gb"], key="int-20")
+    r["ageing"] = ageing_demo(w, now, running)
     r["alerts"] = alerts
     r["phase"] = "stopping" if night.get("stopping") else ("running" if running else ("finished" if out and r.get("summary") else "idle"))
     # as Campaign: a block per camera Monitor shows (the demo has one camera at a time)
@@ -1597,6 +1599,28 @@ def build_status(w, now):
                                             "black", "phase", "encoder") if k in r}, runner="demo", name=night.get("camera_name"))]
     r["recording"] = 1 if running else 0
     return r
+
+
+AGEING = {"paused": False}
+
+
+def ageing_demo(w, now, running):
+    """The old events as campaign/ageing.py says them: waiting for the camera, else one encoded every 20 s."""
+    k = int(now / 20) % 30
+    r = {"t": now - 200, "clock": None, "folders": 6, "raw": 212, "raw_bytes": int(21.6e9), "took_s": 0.4, "waiting": "a camera records" if running else None, "looking": None,
+         "todo": {"events": 31, "age": 31, "room": 0, "bytes": int(31 * 102e6), "gain": int(31 * 89e6)}, "left": [], "left_count": 0, "work": None,
+         "total": {"done": 148 + k, "raw_bytes": int((148 + k) * 102e6), "bytes": int((148 + k) * 13e6)}, "paused": AGEING["paused"]}
+    if not running and not AGEING["paused"]:
+        r["work"] = {"since": now - 20 * k - 5, "busy": "evt_0001_%06d" % (4100 + 37 * k), "folder": DISK + "/demo/2026-11-29/East", "done": k, "failed": 0, "raw_bytes": int(k * 102e6), "bytes": int(k * 13e6),
+                     "last_failure": None, "ended": None}
+    return r
+
+
+def ageing_pause(w, now, p):
+    if not isinstance(p.get("paused"), bool):
+        return 400, {"error": "paused: true or false"}
+    AGEING["paused"] = p["paused"]
+    return 200, dict(ageing_demo(w, now, False))
 
 
 def paths_info(w, n, run, fmdt, now):
@@ -1995,6 +2019,7 @@ def defaults(w, now):
             "codec": {"why": None, "formats": ["Mono10", "Mono12", "Mono12p", "Mono16", "Mono8"], "speeds": ["ultrafast", "superfast", "veryfast", "fast"], "speed": codec.SPEED,
                       "qualities": {k: dict(q, why=None) for k, q in codec.qualities().items()},
                       "margin": codec.MARGIN, "known": codec_known(w, now)},
+            "ageing": ageing.offers(),
             "last": {"camera": "basler:40000000", "settings": {}, "compress": "none", "restart_after_reboot": True, "time_log": True},
             "last_preset": SHIPPED_BASLER, "mem_mb": 8064, "fmdt_bin": FMDT_BIN, "fmdt_built": True, "systemd": True, "unit": NIGHT_UNIT,
             "state_dir": STATE_DIR, "folders": stor_folders(w, now)}
@@ -3414,7 +3439,7 @@ POST_ROUTES = {
     "/api/configure": configure_camera, "/api/camera/name": set_camera_name, "/api/preview/start": start_preview, "/api/preview/stop": stop_preview,
     "/api/camera/preset": save_camera_preset, "/api/camera/preset/delete": delete_camera_preset, "/api/mount": stor_mount_known,
     "/api/codec/measure": codec_measure, "/api/disks/speed": disks_speed, "/api/storage/mount": stor_mount, "/api/storage/unmount": stor_unmount, "/api/storage/disk": stor_disk,
-    "/api/storage/folder": stor_folder, "/api/storage/browse": stor_browse, "/api/storage/mkdir": stor_mkdir,
+    "/api/ageing": ageing_pause, "/api/storage/folder": stor_folder, "/api/storage/browse": stor_browse, "/api/storage/mkdir": stor_mkdir,
     "/api/storage/timezone": stor_timezone,
     "/api/fmdt/preset": save_preset, "/api/fmdt/preset/delete": delete_preset, "/api/fmdt/apply": apply_fmdt_live,
     "/api/fmdt/pause": fmdt_pause, "/api/fmdt/retry": lambda w, now, p: (200, {"ok": True}), "/api/keeper/drain": lambda w, now, p: (200, {"ok": True, "unit": None}), "/api/night/end": set_night_end,

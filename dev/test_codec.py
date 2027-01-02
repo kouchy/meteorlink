@@ -110,7 +110,8 @@ def test_preflight(tmp):
                                                                                             "free_gb": 1000.0, "total_gb": 2000.0, "default": True}]),
                         (checks, "default_folder", lambda: {"key": "k", "path": tmp}), (checks, "check_gps", lambda: {"mode": 0}), (checks, "gps_set_up", lambda: False)):
             st.enter_context(mock.patch.object(o, n, v))
-        for name, k in (("raw", {}), ("ultra", {"codec": "high", "codec_speed": "ultrafast"}), ("sure", {"codec": "lossless", "codec_speed": "ultrafast"}), ("bad", {"codec": "x"}), ("colour", {"codec": "high"})):
+        for name, k in (("raw", {}), ("ultra", {"codec": "high", "codec_speed": "ultrafast"}), ("sure", {"codec": "lossless", "codec_speed": "ultrafast"}), ("bad", {"codec": "x"}), ("colour", {"codec": "high"}),
+                        ("old", {"age_days": "30"}), ("old, meteors", {"keep": "meteors", "age_days": "30"}), ("old, no room", {"keep": "meteors", "age_free_gb": "5"}), ("old, large", {"keep": "meteors", "age_days": "3", "age_codec": "ffv1_12"})):
             out[name] = {c["name"]: c for c in checks.preflight("cam:0", {"pixel_format": "BayerRG8"} if name == "colour" else {}, 10.0, keep_mode=dict({"keep": "full"}, **k))}
     f = {n: out[n]["Folder D (chosen)"] for n in out}
     check("the checks before a night: raw, the disk holds 3 h for the 10 h asked", f["raw"]["level"] == "warn" and not [n for n in out["raw"] if n.startswith("Codec")], f["raw"])
@@ -118,6 +119,8 @@ def test_preflight(tmp):
           and out["sure"]["Codec: speed"]["level"] == "ok", (f["sure"], out["sure"].get("Codec: speed")))
     check("... at one that falls behind during the night, the raw files that wait are counted: 7.8 h of the 10", f["ultra"]["level"] == "warn"
           and out["ultra"]["Codec: speed"]["level"] == "warn" and "126 GB/h" in f["ultra"]["detail"], (f["ultra"], out["ultra"].get("Codec: speed")))
+    old = lambda n: (out[n].get("Old events") or {}).get("level")
+    check("... what becomes of the events later: refused before the start as by the start", (old("raw"), old("old"), old("old, no room"), old("old, large")) == (None, "error", "error", "error"), [out[n].get("Old events") for n in out])
     check("... a codec that cannot be read, a format that cannot be encoded: an error", out["bad"]["Codec"]["level"] == out["colour"]["Codec"]["level"] == "error", out["bad"])
 
 

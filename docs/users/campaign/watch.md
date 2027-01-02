@@ -196,6 +196,10 @@ home, to change before a night in the field. These ask you to act:
   the raw files wait on the disk, and are encoded after the night (*finishing*, then *done*). Other warnings: a file that did
   not pass its comparison (its raw file stays), no room or no ffmpeg, an encoder that stopped. The hours left on the disk count
   what the videos save, once a first segment was encoded: an estimate.
+- **Old events**, once a night asked for [their compression](start.md#compress-the-old-events-later): how many wait to be compressed now and how many are
+  not yet to be (too recent), what was done on this machine and the room given back. *Waiting*: a camera records, or a file is being made for a download. **Pause** stops it, and
+  **Go on** lets it work again between the nights; what was being compressed keeps its raw file. An event that could not be compressed is named with why: it is
+  tried again another day, three days in all.
 - **Buffer left**, when a night that keeps the meteors only did not reach its end (stopped by hand, a camera that
   failed, the machine shut down): such a night keeps what was left of its buffer. A night that reached its end may be
   listed too, when its last turn could not remove a segment (its labels changed meanwhile). Each night in that case is listed

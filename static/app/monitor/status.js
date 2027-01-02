@@ -1,3 +1,4 @@
+import {ageing} from './ageing.js';
 import {$, api, ask, busy, CLK, esc, fmtDur, notify, num, PHASE, placePop, renderAlerts, setPHASE, setST, ST} from '../base/core.js';
 import {renderSchedules} from '../schedule.js';
 import {std} from '../base/level.js';
@@ -333,7 +334,7 @@ export function render(s) {
     $('#kevents').innerHTML = (K.events || []).length ? K.events.map(n => `<tr><td class="mono">${esc(n)}</td></tr>`).join('')
       : '<tr><td class="muted">no event yet</td></tr>';
   }
-  keepLeft(s.keep_left || []);
+  keepLeft(s.keep_left || []); ageing(s.ageing);
   const tg = (name, T) => T.length ? `<div class="tgroup"><div class="tgk">${name}</div><div class="grid">${T.join('')}</div></div>` : '';
   const onUsb = document.activeElement && document.activeElement.id === 'usbBtn';
   $('#tiles').innerHTML = tg('Acquisition', tA) + tg('Detection', tD) + tg('Machine', tM);

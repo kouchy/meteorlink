@@ -3,6 +3,7 @@ import {dtAttach} from './base/datetime.js';
 import {tzLabel} from './header.js';
 import {camRid, MON, poll, recordingCams} from './monitor/status.js';
 import {updActions} from './availability.js';
+import {ageFields} from './start/ageing.js';
 import {updMode} from './start/options.js';
 
 // ---------------- scheduled nights: a night every evening, from dusk to dawn (campaign/schedule.py) ----------------
@@ -209,7 +210,7 @@ export function setSchedule(every) {
 export async function scheduleAll(tabs, fd) {
   const sch = schedBody(), out = [];
   for (const x of tabs) {
-    const body = {...fd, camera: x.camera, settings: x.settings || {}, compress: x.compress, codec: x.codec, codec_speed: x.codec_speed, segment_s: x.segment_s, ram_mb: x.ram_mb, fmdt_preset: x.fmdt_preset,
+    const body = {...fd, ...ageFields(x), camera: x.camera, settings: x.settings || {}, compress: x.compress, codec: x.codec, codec_speed: x.codec_speed, segment_s: x.segment_s, ram_mb: x.ram_mb, fmdt_preset: x.fmdt_preset,
       fmdt_off: !!x.fmdt_off || DEF.fmdt_built === false, ...(x.base && x.base.path ? {folder: x.base.path} : {}), schedule: sch};
     ['night', 'until', 'duration_min', 'out', 'cameras', 'restart_after_reboot'].forEach(k => delete body[k]);
     Object.keys(body).forEach(k => { if (body[k] === undefined || body[k] === '') delete body[k]; });

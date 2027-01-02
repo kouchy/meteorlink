@@ -718,6 +718,12 @@ def build_status():
     except Exception as e:   # noqa: BLE001
         print("keep_left: %s: %s" % (type(e).__name__, e), flush=True)
         r["keep_left"] = []
+    try:   # the old events of the nights that asked for it, encoded between the nights
+        from meteorlink.campaign import ageing
+        r["ageing"] = ageing.shown()
+    except Exception as e:   # noqa: BLE001
+        print("ageing: %s: %s" % (type(e).__name__, e), flush=True)
+        r["ageing"] = None
     r["alerts"] = alerts
     return r
 
@@ -927,6 +933,8 @@ def camera_alerts(now, b, many, alert0):
               key="fmdtrestart|%d" % q)
     if running and not night.get("fmdt_enabled"):
         alert("warn", "no detection during this night: %s" % (night.get("fmdt_why_off") or "FMDT off"), key="fmdt-off")
+    if running and b["_plan"].get("ageing_why"):   # a scheduled night whose old events cannot be compressed as asked
+        alert("warn", "%s: the events of this night stay as they are" % b["_plan"]["ageing_why"], key="ageing-off")
     keep, kr = b["_plan"].get("keep"), b["_run"].get("keeper")
     keep, kr = keep if isinstance(keep, dict) else {}, kr if isinstance(kr, dict) else {}
     if running and keep.get("asked") == "meteors":   # a scheduled night that could not keep only its meteors

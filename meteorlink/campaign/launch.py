@@ -474,6 +474,7 @@ def defaults():
             "preset_for": {c["key"]: presets.for_camera(c.get("model")) for c in cams if c.get("key")},
             "codec": {"why": encode.available(), "formats": sorted(encode.BITS), "speeds": list(encode.SPEEDS), "qualities": codec.qualities(), "speed": codec.SPEED, "margin": codec.MARGIN,
                       "known": codec.known()},
+            "ageing": ageing.offers(),
             "last": dict({k: plan.get(k) for k in ("settings", "compress", "restart_after_reboot",
                                                    "segment_s", "min_free_gb", "ram_mb", "campaign")},
                          keep_margin_s=(plan.get("keep") or {}).get("margin_s") if keepmode.by_start(plan) else None,

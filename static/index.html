@@ -158,6 +158,12 @@
         <p class="note">These nights kept the meteors only and still hold what was left of their buffer. A night that reaches its end empties it by itself, a few minutes after; one that was stopped, or whose camera failed, keeps it until you ask.</p>
         <table id="keepLeftRows"></table>
       </div>
+      <div id="agePanel" hidden>
+        <h2>Old events <span class="muted" id="ageWord"></span></h2>
+        <p class="note" id="ageNote"></p>
+        <table id="ageRows"></table>
+        <p><button class="btn" type="button" id="ageBtn" data-op></button></p>
+      </div>
       <div id="keepBox" hidden>
         <h2>Events <span class="muted" id="keepcount"></span></h2>
         <p class="note" id="keepnote"></p>
@@ -240,6 +246,22 @@
         <input name="keep_buffer_min" id="f_keepBuffer" type="number" min="5" max="1440" step="1" size="6" placeholder="60"></label>
     </div>
     <p class="note" id="f_keepNote"></p>
+    <div id="f_ageBox" hidden>
+    <div class="row"><label class="cb" title="Later, between the nights, the raw file of each event is replaced by a video, several times smaller, compared with it image by image before. Only for the nights of this start, and only when this box is ticked"><input type="checkbox" id="f_ageOn"> Compress the old events of these nights</label></div>
+    <div class="row" id="f_ageRow" hidden>
+      <label title="An event is compressed once it was recorded that many days ago. Empty: never by its age">Older than (days)
+        <input id="f_ageDays" type="number" min="1" max="3650" step="1" size="5"></label>
+      <label title="The oldest events are compressed as long as the disk has less free space than this, whatever their age. Above what Keep free on the disk says, under which the camera stops writing. Empty: never for want of room">Or under, free on the disk (GB)
+        <input id="f_ageFree" type="number" min="1" max="100000" step="any" size="6"></label>
+      <label title="What the videos are made in: the choices of the codec of a night (4 Camera)">Codec
+        <select id="f_ageName"></select></label>
+      <label title="How many of the bits of each pixel are kept, the high ones">Bits
+        <select id="f_ageBits" style="width:5rem"></select></label>
+      <label title="Lossless: the bits kept come back exactly. High quality: a few gray levels of difference at most, and smaller files">Quality
+        <select id="f_ageLoss"></select></label>
+    </div>
+    <p class="note" id="f_ageNote"></p>
+    </div>
     </div>
     <div class="camtabs" id="f_tabsBox">
     <div class="camtabbar"><span class="seg" id="f_tabs" role="tablist" aria-label="The cameras this start launches"></span>
