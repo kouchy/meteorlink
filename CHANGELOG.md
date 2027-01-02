@@ -309,6 +309,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- **Viewer, the buttons that move a block** (left, under, right) are smaller and in the middle of its title line: a block
+  folded to one line has the same room above them and under.
 - **Viewer, Download in the Standard mode**: it shows the video, the labels and the metadata. The *Frames* tab, the
   numbers of the first and the last frame and the file of fmdt-check are of Advanced. So are the codec and the speed of
   the video, the margin in pixels and the position, which stay shown in Standard when they are not at their default.
