@@ -88,7 +88,7 @@ function rZoomAll() { R.v0 = 0; R.v1 = Math.max(1, rTotal()); rDrawTimeline(); }
 // list of the objects: they walk the list. 'tl', the Timeline block: they zoom it. Elsewhere they are left to the page,
 // which scrolls; Shift + ↑ ↓ zooms from everywhere.
 let KEY_AT = '';
-function keyAt(at) { KEY_AT = at; const t = $('#tl_bar'); if (t) t.classList.toggle('haskeys', at === 'tl'); }
+function keyAt(at) { KEY_AT = at; for (const [id, k] of [['#tl_bar', 'tl'], ['#ol_bar', 'list']]) { const t = $(id); if (t) t.classList.toggle('haskeys', at === k); } }   // (shown by a border: replay.css)
 function rListMove(dir) {
   if (KEY_AT !== 'list') return false;
   // several rows are selected together when one label holds several FMDT tracks: the row after the last / before the first

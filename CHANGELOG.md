@@ -309,6 +309,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- **Viewer, Objects list**: a blue border, as around the timeline, while the ↑ ↓ keys go from one row to the next (after
+  a click on a row).
 - **Viewer, the buttons that move a block** (left, under, right) are smaller and in the middle of its title line: a block
   folded to one line has the same room above them and under.
 - **Viewer, Download in the Standard mode**: it shows the video, the labels and the metadata. The *Frames* tab, the
