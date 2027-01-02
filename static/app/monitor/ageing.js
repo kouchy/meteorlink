@@ -20,7 +20,8 @@ export function ageing(a) {
     : late ? `It has been looking at the nights for ${fmtDur(Date.now() / 1000 - a.looking)}: a disk may not answer.`
     : a.waiting ? `It waits: ${esc(a.waiting)}.` : a.clock && !todo.events ? `Nothing goes by its age now: ${esc(a.clock)}.` : 'It looks at the nights every ten minutes, when no camera records.';
   const row = (k, v, lvl) => `<tr><td>${k}</td><td${lvl ? ` class="lvl ${lvl}"` : ''}>${v}</td></tr>`, left = Math.max(0, (a.raw || 0) - (now.events || 0)), saved = (T.raw_bytes || 0) - (T.bytes || 0);
-  const html = (todo.events ? row('To compress now', `${many(todo.events, 'event')}, ${size(todo.bytes)}` + (todo.room ? ` · ${num(todo.room)} for want of room` : '') + (todo.gain > 0 ? ` · about ${size(todo.gain)} given back` : '')) : '') +
+  const html = (a.trial_day_s ? row('TRIAL', `a day of the rules lasts <b>${fmtDur(a.trial_day_s)}</b> on this machine (METEORLINK_AGEING_DAY_S): the events are compressed much sooner than asked. Not for the nights of a mission`, 'warn') : '') +
+    (todo.events ? row('To compress now', `${many(todo.events, 'event')}, ${size(todo.bytes)}` + (todo.room ? ` · ${num(todo.room)} for want of room` : '') + (todo.gain > 0 ? ` · about ${size(todo.gain)} given back` : '')) : '') +
     (left ? row('Not to be compressed yet', many(left, 'event')) : '') +
     row('Done on this machine', T.done ? `${many(T.done, 'event')} · ${size(T.raw_bytes)} → ${size(T.bytes)}${saved > 0 ? ` · <b>${size(saved)} given back</b>` : ''}` : 'nothing yet') +
     (w.kept ? row('Left raw', `${many(w.kept, 'event')}: a video would take about as much room as the raw file`) : '') +

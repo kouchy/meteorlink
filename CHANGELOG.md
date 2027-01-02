@@ -8,6 +8,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **For a trial of the ageing**, `METEORLINK_AGEING_DAY_S` in the environment of Campaign shortens the days its rules count
+  (a developer setting, `docs/dev/testing.md`); Monitor says **TRIAL** in *Old events* while it is set.
 - **FMDT log** (Monitor, at the right of the title of the *Detection* tiles): opens the console of FMDT in Logs, for
   the camera shown in Monitor, as **Camera log** does for the camera driver.
 - **When the disk is full** (Start, 2 Destination): the recording waits for room, as before, or the night stops after 10 minutes without room (*Meteors only*: the buffer and 10 minutes). Monitor then says

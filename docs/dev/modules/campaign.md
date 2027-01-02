@@ -299,7 +299,8 @@ camera records, what is to be done. `work()` then starts `tools/ageing.py --do`,
 and reads what it says. It is stopped as soon as a camera records or the ageing is paused, killed 10 s later if it has not ended, and ends with
 Campaign. The pause and the totals are in `STATE_DIR/ageing.json`; a file that cannot be read means paused. `GET /api/ageing` says what is to be
 done and what is going on, `POST /api/ageing` pauses it, or lets it go on at once. `shown()` is what `/api/status` gives Monitor (`monitor/ageing.js`): null
-when no night asked for it.
+when no night asked for it. A [trial](../testing.md#a-trial-of-the-ageing-with-short-days) may shorten the days of the rules: the state then has
+`trial_day_s`, and Monitor says so.
 
 ### making: a file made before it is downloaded
 

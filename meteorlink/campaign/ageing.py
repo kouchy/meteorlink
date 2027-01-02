@@ -115,7 +115,8 @@ def _kept():
 def state():
     k = _kept()
     with _LOCK:
-        return dict(_STATE, paused=k.pop("paused"), total=k)
+        # (trial_day_s: a trial shortened the days of the rules, recording/ageing.trial_day; Monitor says so)
+        return dict(_STATE, paused=k.pop("paused"), total=k, **({"trial_day_s": ageing.DAY} if ageing.DAY != 86400.0 else {}))
 
 
 def change(p):
@@ -133,10 +134,10 @@ def change(p):
 
 
 def shown():
-    """What Monitor shows, None when no night asked for it, nothing was ever done and nothing is paused."""
+    """What Monitor shows, None when no night asked for it, nothing was ever done, nothing is paused and no trial shortens the days."""
     s = state()
     w = s.get("work") or {}
-    if not (s.get("folders") or s.get("left_count") or s["total"]["done"] or s["paused"] or w.get("failed") or w.get("kept")):
+    if not (s.get("trial_day_s") or s.get("folders") or s.get("left_count") or s["total"]["done"] or s["paused"] or w.get("failed") or w.get("kept")):
         return None
     return dict({k: v for k, v in s.items() if k != "first"}, left=(s.get("left") or [])[:5])
 

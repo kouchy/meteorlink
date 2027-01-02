@@ -308,6 +308,33 @@ The bench does not kill anything at random and does not restart the machine: the
 `dev/test_nightrun.py`. A run on a small machine with its real disk says more than one on a laptop: the answer times
 depend on the disk.
 
+## A trial of the ageing with short days
+
+The [ageing](modules/campaign.md#ageing-the-old-events-of-the-nights-that-asked-for-it) counts in days, one at least: seeing it work by
+itself takes days. For a trial on a test machine, `METEORLINK_AGEING_DAY_S` in the environment of Campaign gives the length of a day of
+the rules, in seconds, from 60 to less than 86400: with 1800, an event asked to be compressed after one day is old enough half an hour
+after it was recorded, and one that failed is tried again half an hour later. It is compressed at the next look of Campaign: every ten
+minutes, when no camera records, and not in the hour that follows a start of Campaign (the clock has to go on an hour without a leap;
+this is not shortened). Only the ageing reads it; the clock of the machine, the
+times of the frames and the nights are not concerned. Any other value is ignored.
+
+```sh
+systemctl --user set-environment METEORLINK_AGEING_DAY_S=1800   # no file is written: it lasts until it is unset or the machine restarts
+systemctl --user restart meteorlink-campaign
+# ... the trial ...
+systemctl --user unset-environment METEORLINK_AGEING_DAY_S
+systemctl --user restart meteorlink-campaign
+```
+
+While it is set, **Old events** in Monitor has a line **TRIAL** in yellow, even when no night asked for the ageing, and
+`GET /api/ageing` gives `trial_day_s`. Logging out does not clear it, and neither does a restart or an update of Campaign: unset it
+when the trial ends.
+
+It shortens the rule of **every** night that asked for the ageing, on every disk plugged in: a rule of 30 days becomes 15 hours. Never
+on a machine that records a mission, and never with a disk of a mission plugged in, unless its folder is read-only in Machine: its
+events would lose their raw files much sooner than asked. `tools/ageing.py` run by hand from a terminal does not have the variable
+and counts real days: put it before the command (`METEORLINK_AGEING_DAY_S=1800 python3 tools/ageing.py ...`) to see what Campaign sees.
+
 ## Before a commit
 
 1. The test suites of what you changed, and `check_names.py`, `check_page.py`.

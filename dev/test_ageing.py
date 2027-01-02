@@ -144,6 +144,20 @@ def test_when(base):
     check("a disk that does not answer: no room is asked of it", [a.why for a in ageing.decide([E(3, rule=room)], {}, NOW)] == [])
 
 
+def test_trial_day():
+    t = lambda v: ageing.trial_day({} if v is None else {ageing.TRIAL_DAY: v})
+    check("a trial may shorten the days of the rules, from a minute to less than a day", (t("1800"), t("60"), t("86399.5")) == (1800.0, 60.0, 86399.5))
+    check("... anything else leaves them as they are", [t(v) for v in (None, "", "x", "59", "0", "-5", "86400", "1e9", "nan")] == [None] * 9,
+          [t(v) for v in (None, "", "x", "59", "0", "-5", "86400", "1e9", "nan")])
+    check("the tests count real days, and Monitor is told nothing of a trial", ageing.DAY == 86400.0 and "trial_day_s" not in asks.state())
+    ageing.DAY = 1800.0
+    try:
+        check("a trial is said to Monitor even before any night asked for the ageing", asks.state().get("trial_day_s") == 1800.0
+              and (asks.shown() or {}).get("trial_day_s") == 1800.0)
+    finally:
+        ageing.DAY = 86400.0
+
+
 def test_clock():
     c = ageing.Clock()
     check("a clock just synchronized has to go on for an hour", c.good(True, 1000.0, 0.0) and c.good(True, 1000.0 + 3000, 3000.0) and c.good(True, 1000.0 + 3700, 3700.0) is None)
@@ -472,6 +486,7 @@ def main():
         test_rule()
         test_who(tmp)
         test_when(tmp)
+        test_trial_day()
         test_clock()
         asks.STATE_DIR = os.path.join(tmp, "state")   # (nothing of this machine is written)
         os.makedirs(asks.STATE_DIR)

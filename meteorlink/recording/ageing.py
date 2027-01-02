@@ -44,7 +44,20 @@ from meteorlink.recording import encode, encoder, events, host, keep, keeper, la
 
 DAYS = (1.0, 3650.0)          # least, most
 FREE_GB = (1.0, 1e5)
-DAY = 86400.0
+TRIAL_DAY = "METEORLINK_AGEING_DAY_S"   # a trial only: how long a day of the rules lasts, in seconds (docs/dev/testing.md)
+
+
+def trial_day(env=None):
+    """The length of a day asked for a trial (TRIAL_DAY in the environment), None when there is none or when it is no number
+    from a minute to less than a day: the ageing then counts real days. The clock of the machine is not concerned."""
+    try:
+        s = float((os.environ if env is None else env).get(TRIAL_DAY))
+    except (TypeError, ValueError):
+        return None
+    return s if 60.0 <= s < 86400.0 else None
+
+
+DAY = trial_day() or 86400.0   # (read once: Campaign and the program it starts have the same environment)
 STEADY_S = 3600.0             # the clock must have gone on without a leap for that long
 LEAP_S = 120.0                # ... a leap: that far from the pace of the machine
 ROW = 3                       # events that fail one after the other end a turn
