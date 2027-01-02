@@ -152,6 +152,15 @@ class NotSmaller(Exception):
     """The video of an event would take (nearly) as much room as its raw file, which stays: (bytes of the raw file, of the video)."""
 
 
+def _no_gain(folder, raw, st, made):
+    """Removes a video that makes no room, once the raw file, the one that was verified, is seen to be there still."""
+    now = os.lstat(raw)
+    if (now.st_mode, now.st_size, now.st_mtime_ns) != (st.st_mode, st.st_size, st.st_mtime_ns):
+        raise events.EventError("%s changed while it was encoded: its video stays beside it" % raw)
+    for p in made:
+        _remove(folder, p)
+
+
 def convert(folder, name, quality, speed, geometry=None, fps=25.0, threads=1, stop=None, say=None, check_threads=None, smaller=False):
     """Replaces the raw file of an event by its video (see the top of this module). Returns {"raw_bytes", "bytes", ...}, None
     when the event has no raw file any more. EventError or EncodeError: the raw file is still there and is the event. smaller: it is
@@ -182,7 +191,7 @@ def convert(folder, name, quality, speed, geometry=None, fps=25.0, threads=1, st
         _at("encode")
         info = encode.encode_file(raw, quality, speed, check="compare", geometry=geometry, fps=fps, threads=threads, stop=stop, say=say, check_threads=check_threads)
         if smaller and info["bytes"] > LEAST * st.st_size:
-            _remove(folder, video)
+            _no_gain(folder, raw, st, [video])
             raise NotSmaller(st.st_size, info["bytes"])
         try:
             if "sha256" in info["source"] and info["source"]["sha256"] != events.read(folder, name)["images"]["sha256"]:
@@ -200,8 +209,7 @@ def convert(folder, name, quality, speed, geometry=None, fps=25.0, threads=1, st
         events.verify_video(folder, name)
     info = events.read_video(folder, name)["video"]
     if smaller and info["bytes"] > LEAST * st.st_size:   # (whole, left by a turn that was stopped; the raw file was verified above)
-        for p in (vsheet, video):
-            _remove(folder, p)
+        _no_gain(folder, raw, st, [vsheet, video])
         raise NotSmaller(st.st_size, info["bytes"])
     _at("raw")
     if stop and stop():

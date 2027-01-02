@@ -124,6 +124,11 @@ def test_preflight(tmp):
     check("... a codec that cannot be read, a format that cannot be encoded: an error", out["bad"]["Codec"]["level"] == out["colour"]["Codec"]["level"] == "error", out["bad"])
 
 
+def test_log():
+    line = codec.log_lines([json.dumps({"t": "2027-01-02T00:00:00Z", "event": "evt_x", "not_smaller": True, "raw_bytes": 2000000, "bytes": 6500000})])[0]
+    check("the log of the encoder says in words why an event stays raw", line.endswith("evt_x: its raw file stays (2.0 MB): a video takes 6.5 MB"), line)
+
+
 def test_measure(tmp):
     codec.STORE = os.path.join(tmp, "codec_speed.json")
     frames = [tv.pack(tv.values(k)) for k in range(30)]
@@ -332,6 +337,7 @@ def main():
     test_requests()
     tmp = os.path.realpath(tempfile.mkdtemp(prefix="ml-codec-"))
     try:
+        test_log()
         test_preflight(tmp)
         test_monitor(tmp)
         why = encode.available()

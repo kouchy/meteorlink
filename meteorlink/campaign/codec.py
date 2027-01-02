@@ -314,6 +314,8 @@ def log_lines(data):
                     ", compared: at most %d gray levels away" % x["max_diff"] if x.get("max_diff") else ", compared: identical" if x.get("max_diff") == 0 else ""))
             elif x.get("failed") and name:
                 out.append(t + "(%s) %s: not encoded, its raw file stays (try %s): %s" % ("EE" if (x.get("tries") or 0) >= encoder.TRIES else "WW", name, x.get("tries"), x["failed"]))
+            elif x.get("not_smaller") and name:
+                out.append(t + "(II) %s: its raw file stays (%.1f MB): a video takes %.1f MB" % (name, x["raw_bytes"] / 1e6, x["bytes"] / 1e6))
             elif "late_s" in x:
                 out.append(t + ("(WW) late: %s segment(s) wait, the oldest for %s" % (x.get("waiting"), span(x["late_s"])) if x["late_s"] else "(II) no longer late"))
             elif x.get("encoder") == "started":
