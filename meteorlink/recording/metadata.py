@@ -137,7 +137,8 @@ def _segments(night, pieces, camera, less):
 
 def _object(m, a):
     p = lambda x, y: {"x": num(m.get(x), 2), "y": num(m.get(y), 2)} if num(m.get(x)) is not None and num(m.get(y)) is not None else None
-    return {"first": m["gbeg"] - a, "last": None if m.get("end_absent") else m["gend"] - a,   # (its last frame is not in the night)
+    last = None if m.get("end_absent") else m["gend"]   # (its last frame is not in the night)
+    return {"first": m["gbeg"] - a, "last": None if last is None else last - a, "night_first": m["gbeg"], "night_last": last,
             "start": p("xbeg", "ybeg"), "end": p("xend", "yend")}
 
 
@@ -153,8 +154,9 @@ def _keys(m, k):
 
 
 def _objects(items, a, b):
-    """Those that are in the passage, even in part."""
-    return [m for m in items or () if type(m.get("gbeg")) is int and type(m.get("gend")) is int and m["gend"] >= a and m["gbeg"] <= b]
+    """Those that are in the passage, even in part, in the order they begin: their rank here is their "index" in the file."""
+    return sorted((m for m in items or () if type(m.get("gbeg")) is int and type(m.get("gend")) is int and m["gend"] >= a and m["gbeg"] <= b),
+                  key=lambda m: (m["gbeg"], m["gend"]))
 
 
 def build(night, a, b, pieces, labels, tracks, source, file, place=None, video=None, less=()):
@@ -168,19 +170,19 @@ def build(night, a, b, pieces, labels, tracks, source, file, place=None, video=N
     T = _objects(tracks, a, b)
     here = {_track_id(t) for t in T}
     L = []
-    for m in _objects(labels, a, b):
+    for i, m in enumerate(_objects(labels, a, b)):
         o = m.get("origin") if isinstance(m.get("origin"), dict) else {}
         ids = [_track_id(o)] if o.get("kind") == "fmdt" else []
         ids += _keys(m, "links")
         away = _keys(m, "unlinks")
-        L.append(dict({"name": "G%s" % m.get("num"), "class": text(m.get("class")), "note": text(m.get("note")) or None}, **_object(m, a),
+        L.append(dict({"index": i, "name": "G%s" % m.get("num"), "id": text(m.get("id")), "class": text(m.get("class")), "note": text(m.get("note")) or None}, **_object(m, a),
                       tracks=[x for x in dict.fromkeys(ids) if x in here and x not in away]))
     out = {"format": FORMAT, "version": VERSION, "made_utc": iso(dt.datetime.now(dt.timezone.utc).timestamp())[:19] + "Z", "file": file, "source": source,
            "frames": {"count": b - a + 1, "night_first": a, "night_last": b, "night_total": idx.total},
            "utc": Times(night, a, b, idx),
            "holes": [{"before": g - a, "seconds": round(sec, 3), "recording_started_again": bool(new)} for g, sec, new in night.holes(idx) if a < g <= b],
            "camera": camera, "segments": _segments(night, pieces, camera, less),
-           "labels": L, "detections": [dict({"name": "T%s" % t.get("tid"), "id": _track_id(t), "type": text(t.get("type")), "approximate": bool(t.get("approx"))}, **_object(t, a)) for t in T]}
+           "labels": L, "detections": [dict({"index": i, "name": "T%s" % t.get("tid"), "id": _track_id(t), "type": text(t.get("type")), "approximate": bool(t.get("approx"))}, **_object(t, a)) for i, t in enumerate(T)]}
     if video is not None:
         out["video"] = video
     if place is not None:
@@ -195,8 +197,8 @@ def labels_of(night, a, b, labels, source, file):
     utc = lambda g: iso(night.frame_utc(*night.locate(g, idx)[1:])) if 0 <= g < idx.total else None
     return {"format": "meteorlink-labels", "version": VERSION, "made_utc": iso(dt.datetime.now(dt.timezone.utc).timestamp())[:19] + "Z", "file": file, "source": source,
             "frames": {"count": b - a + 1, "night_first": a, "night_last": b, "night_total": idx.total},
-            "labels": [dict({"name": "G%s" % m.get("num"), "class": text(m.get("class")), "note": text(m.get("note")) or None, "first_utc": utc(m["gbeg"]),
-                             "last_utc": None if m.get("end_absent") else utc(m["gend"])}, **_object(m, a)) for m in _objects(labels, a, b)]}
+            "labels": [dict({"index": i, "name": "G%s" % m.get("num"), "id": text(m.get("id")), "class": text(m.get("class")), "note": text(m.get("note")) or None, "first_utc": utc(m["gbeg"]),
+                             "last_utc": None if m.get("end_absent") else utc(m["gend"])}, **_object(m, a)) for i, m in enumerate(_objects(labels, a, b))]}
 
 
 def shown(s, crop, size, fps, drawn):

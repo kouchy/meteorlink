@@ -647,13 +647,16 @@ def test_extract(base):
           and len(md["utc"]) == 30 and md["utc"][3] == metadata.iso(n.frame_utc(*n.locate(75)[1:])), md["frames"])
     check("... the labels that are in it even in part, counted from its first frame", [(x["class"], x["first"], x["last"], x["start"], x["note"]) for x in md["labels"]] == [
         ("meteor", -2, 3, {"x": 5, "y": 6}, "né"), ("plane", 13, 58, {"x": 5, "y": 6}, "né")], md["labels"])
+    check("... each numbered here and in the night", [(x["index"], x["name"], x["night_first"], x["night_last"]) for x in md["labels"]] == [(0, "G2", 70, 75), (1, "G3", 85, 130)]
+          and [x["id"] for x in md["labels"]] == [done[0][1]["id"], done[1][1]["id"]] and all(x["first"] + md["frames"]["night_first"] == x["night_first"] for x in md["labels"]), md["labels"])
     check("... how its frames were kept", md["segments"][0]["video"]["bits"] == encode.QUALITIES[made[0]].bits and md["segments"][0]["video"]["multiply_by"] == 16
           and md["segments"][0]["video"]["quality"] == "lossless" and md["camera"]["width"] == W, md["segments"])
     odd = [{"num": 7, "class": float("nan"), "note": "a\ud800b", "gbeg": 80, "gend": 80, "xbeg": 10 ** 400, "links": 5, "unlinks": {}, "end_absent": True}]
     pieces = extract.plan(n, 72, 101)[2]
-    md = json.loads(metadata.dump(metadata.build(n, 72, 101, pieces, odd, [{"tid": 3, "gbeg": 75, "gend": 76, "approx": True}], {}, "f")))
+    md = json.loads(metadata.dump(metadata.build(n, 72, 101, pieces, odd, [{"tid": 9, "gbeg": 90, "gend": 95}, {"tid": 3, "gbeg": 75, "gend": 76, "approx": True}, {"tid": 1, "gbeg": 5, "gend": 9}], {}, "f")))
     check("... a label of any form does not prevent it; one without its last frame says so", md["labels"][0]["class"] is None and md["labels"][0]["note"] == "a?b"
-          and (md["labels"][0]["first"], md["labels"][0]["last"], md["labels"][0]["start"]) == (8, None, None), md["labels"])
+          and (md["labels"][0]["first"], md["labels"][0]["last"], md["labels"][0]["start"]) == (8, None, None) and (md["labels"][0]["night_first"], md["labels"][0]["night_last"]) == (80, None), md["labels"])
+    check("... the detections in the order they begin, those of the passage only", [(x["index"], x["name"], x["first"], x["night_first"], x["night_last"]) for x in md["detections"]] == [(0, "T3", 3, 75, 76), (1, "T9", 18, 90, 95)], md["detections"])
     check("... a track without a launch, and a guessed one", md["detections"][0]["id"] == "3" and md["detections"][0]["approximate"] is True, md["detections"])
     md = json.load(open(os.path.join(top, "metadata.json"), encoding="utf-8"))
     check("... no place unless it is asked", "position" not in md and "48." not in json.dumps(md))
@@ -691,7 +694,7 @@ def test_extract(base):
     check("the labels of a passage, with their times", md["format"] == "meteorlink-labels" and [(x["class"], x["first"], x["last"]) for x in md["labels"]] == [("meteor", -2, 3), ("plane", 13, 58)]
           and md["labels"][0]["first_utc"] == metadata.iso(n.frame_utc(*n.locate(70)[1:])) and name.endswith("_73-102_labels.json") and "author" not in body.decode(), (name, md["labels"]))
     name, body = review.replay_labels({"folder": [cam.folder]})
-    check("... and of the whole night", [x["first"] for x in json.loads(body)["labels"]] == [5, 70, 85] and re.search(r"[^0-9]_labels\.json$|[a-zA-Z]_labels\.json$", name) is not None and "_1-" not in name, name)
+    check("... and of the whole night", [(x["index"], x["first"], x["night_first"]) for x in json.loads(body)["labels"]] == [(0, 5, 5), (1, 70, 70), (2, 85, 85)] and re.search(r"[^0-9]_labels\.json$|[a-zA-Z]_labels\.json$", name) is not None and "_1-" not in name, name)
     os.remove(os.path.join(cam.p.time, "gps_20261218_131900.json"))
     check("a night without a GPS has no place to tell", metadata.position(n, n.idx.segs[0].utc0) is None)
 

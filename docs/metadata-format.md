@@ -10,14 +10,19 @@ written by `meteorlink/recording/metadata.py`, in Campaign and in the Catalog.
 import json
 m = json.load(open("night_2026-12-13_51-101.json"))
 for o in m["labels"]:
-    print(o["name"], o["class"], m["utc"][max(0, o["first"])], o["start"], o["end"])
+    print(o["index"], o["name"], o["class"], m["utc"][max(0, o["first"])], o["start"], o["end"])
 ```
 
-## Two rules
+## Three rules
 
 - **A frame is counted from the first one of the passage, which is 0**, as in the file beside. An object that started before the
   passage has a negative `first`, and one that goes on after it a `last` beyond the last frame. The number of a frame in the night
-  is `frames.night_first` plus its number here; the Viewer shows that number plus one (it counts from 1).
+  is `frames.night_first` plus its number here; each object gives it too, as `night_first` and `night_last`. The Viewer shows that number plus
+  one (it counts from 1).
+- **An object has a number in the file and a name in the night.** `index` is 0, 1, 2... in the order the objects of the passage begin, the
+  labels and the detections each on their own: it means nothing in another file. To say which object it is, or to compare two
+  passages, take `id`. `name` is what the Viewer shows, and is for the eye: the labels of a night are numbered in the order they begin, so that G12
+  becomes G13 when a label is added before it, and FMDT counts from the start again each time it is restarted, so a night may hold two T345.
 - **A position is in pixels of the whole image of the camera**, x to the right and y down from the top left corner, even when a video
   shows a part of it, or a smaller one. In the video, a point is at `((x - crop.x) / scale, (y - crop.y) / scale)`.
 
@@ -33,8 +38,8 @@ for o in m["labels"]:
 | `holes` | where the frames are not one after the other in time: `before` (the first frame after it), `seconds`, `recording_started_again`. Empty most of the time |
 | `camera` | `model`, `width`, `height`, `pixel_format`, `fps` (that the camera gave), `fps_asked`, `exposure_us`, `gain`, `gamma`: those the night wrote down, at the first frame. Its serial number is not copied from there, but the name of the camera, in `source` and in the name of the file, may hold it: the name Campaign proposes does. The Catalog leaves `model`, `gain` and `gamma` out |
 | `segments` | the files of the night the frames come from: `first`, `last`, `name`, `pixel_format` (of the frames as they are read), `video`, and `camera` when the recording started again with other settings: those that differ |
-| `labels` | the labels of the ground truth: `name` (G1...), `class`, `note`, `first`, `last`, `start` and `end` (`{"x", "y"}`), `tracks`: the `id` of the detections it was made from or tied to by hand. `last` is null when the night does not hold its last frame |
-| `detections` | what was found by FMDT, stars and noise included, or by RMS for its recordings: `name` (T12...), `id`, `type`, `first`, `last`, `start`, `end`, and `approximate`: true for one of a detection still running, known by its clip only (its frames are a guess) |
+| `labels` | the labels of the ground truth: `index` (here), `name` (G1..., in the night), `id`, `class`, `note`, `first` and `last` (here), `night_first` and `night_last` (in the night), `start` and `end` (`{"x", "y"}`), `tracks`: the `id` of the detections it was made from or tied to by hand. `last` and `night_last` are null when the night does not hold its last frame |
+| `detections` | what was found by FMDT, stars and noise included, or by RMS for its recordings: `index`, `name` (T12...), `id`, `type`, `first`, `last`, `night_first`, `night_last`, `start`, `end`, and `approximate`: true for one of a detection still running, known by its clip only (its frames are a guess) |
 | `video` | for a video: see below |
 | `position` | only when asked: see below |
 
