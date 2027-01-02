@@ -23,6 +23,7 @@ sys.path[:0] = [HERE, os.path.join(HERE, "install")]
 
 import gps_detect  # noqa: E402
 from meteorlink.campaign import night, nightrun, units  # noqa: E402
+from meteorlink.recording import layout  # noqa: E402
 
 SHOW = """Id=meteorlink-campaign.service
 LoadState=loaded
@@ -736,6 +737,45 @@ class ConsoleOfTheRunners(unittest.TestCase):
             self.assertEqual(os.path.getsize(p), len(b))
             nightctl.cut_console(os.path.join(d, "none"), 10)   # (no file: nothing, and no failure)
             self.assertEqual(os.listdir(d), ["runner_console.log"])
+
+
+class FinalSummary(unittest.TestCase):
+    """The final summary of a night, as Monitor and the log of the camera (Logs) show it: night.final_summary."""
+
+    def test_summary(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(night.final_summary(d))   # (an empty folder)
+            os.mkdir(os.path.join(d, layout.RECORDING))   # (the folder of a camera, as Campaign makes it)
+            acq = layout.Paths(d).acquisition
+            os.mkdir(acq)
+            self.assertIsNone(night.final_summary(d))
+            old, new = os.path.join(acq, "summary_20261219_200100.txt"), os.path.join(acq, "summary_20261219_210100.txt")
+            for p, text, t in ((old, "\nOLD\n", 1000), (new, "\nACQUISITION SUMMARY\nFrames grabbed: 3\n", 2000)):
+                with open(p, "w") as f:
+                    f.write(text)
+                os.utime(p, (t, t))
+            self.assertEqual(night.final_summary(d), {"path": new, "text": "ACQUISITION SUMMARY\nFrames grabbed: 3"})   # the newest, without its empty lines
+            self.assertEqual(night.final_summary(d, 1500)["path"], new)   # written after the launch began: its summary
+            self.assertIsNone(night.final_summary(d, 2500))   # of a launch before: this one has none yet
+
+    def test_log_of_the_camera(self):
+        from meteorlink.campaign import logs
+        with tempfile.TemporaryDirectory() as d:
+            os.mkdir(os.path.join(d, layout.RECORDING))   # (the folder of a camera, as Campaign makes it)
+            acq = layout.Paths(d).acquisition
+            os.mkdir(acq)
+            with open(os.path.join(acq, "acquisition.log"), "w") as f:
+                f.write("[2026-12-19T20:00:00Z] (II) one line\n")
+            with mock.patch.object(logs, "current_night", lambda *a: ({"out": d, "started": 1000}, {}, None)):
+                r = logs.log_view("acq", 10)
+                self.assertEqual((r["lines"], "summary" in r), (["[2026-12-19T20:00:00Z] (II) one line"], False))   # it runs: no summary
+                with open(os.path.join(acq, "summary_20261219_210100.txt"), "w") as f:
+                    f.write("\nACQUISITION SUMMARY\n")
+                r = logs.log_view("acq", 10)
+                self.assertEqual(r["summary"]["text"], "ACQUISITION SUMMARY")
+                self.assertNotIn("summary", logs.log_view("console", 10))   # the log of the camera only
+            with mock.patch.object(logs, "current_night", lambda *a: ({"out": d, "started": time.time() + 3600}, {}, None)):
+                self.assertNotIn("summary", logs.log_view("acq", 10))   # a launch begun since: the summary is of the one before
 
 
 if __name__ == "__main__":

@@ -1,7 +1,6 @@
 import {ageing} from './ageing.js';
 import {$, api, ask, busy, CLK, esc, fmtDur, notify, num, PHASE, placePop, renderAlerts, setPHASE, setST, ST} from '../base/core.js';
 import {renderSchedules} from '../schedule.js';
-import {std} from '../base/level.js';
 import {refreshS} from '../base/refresh.js';
 import {PAL, tok, US} from '../base/theme.js';
 import {updActions} from '../availability.js';
@@ -165,7 +164,7 @@ function camPhases(s) {   // what changed since the last refresh, camera by came
     if (was === undefined || was === b.phase) return;
     if (b.phase === 'running') notify('ok', who + 'the night is running' + (n.out ? ': ' + n.out : ''));
     else if (b.phase === 'stopping') notify('warn', who + 'the night is stopping (clean shutdown, up to a minute)…');
-    else if (was === 'running' || was === 'stopping') notify('info', who + 'the night is over: the acquisition stopped.' + (std() ? '' : ' See the final summary in Monitor.'), 15000);
+    else if (was === 'running' || was === 'stopping') notify('info', who + 'the night is over: the acquisition stopped. Its final summary is in Logs.', 15000);
   });
   MON.phases = now;
 }
@@ -335,25 +334,18 @@ export function render(s) {
       : '<tr><td class="muted">no event yet</td></tr>';
   }
   keepLeft(s.keep_left || []); ageing(s.ageing);
-  const tg = (name, T) => T.length ? `<div class="tgroup"><div class="tgk">${name}</div><div class="grid">${T.join('')}</div></div>` : '';
+  // (the messages of the camera and its final summary are in Logs: the title of its tiles leads there, once a night has a log)
+  const camLog = n.out ? `<button type="button" class="linkbtn" id="camLogBtn" title="The log of the camera driver, in the Logs tab: a status every 10 s, its messages${s.summary ? ', its final summary' : ''}">${s.summary ? 'Camera log and final summary' : 'Camera log'}</button>` : '';
+  const tg = (name, T, more) => T.length ? `<div class="tgroup"><div class="tgk">${name}${more || ''}</div><div class="grid">${T.join('')}</div></div>` : '';
+  const onLog = document.activeElement && document.activeElement.id === 'camLogBtn';
   const onUsb = document.activeElement && document.activeElement.id === 'usbBtn';
-  $('#tiles').innerHTML = tg('Acquisition', tA) + tg('Detection', tD) + tg('Machine', tM);
+  $('#tiles').innerHTML = tg('Acquisition', tA, camLog) + tg('Detection', tD) + tg('Machine', tM);
+  if (onLog && $('#camLogBtn')) $('#camLogBtn').focus({preventScroll: true});
   if (onUsb && $('#usbBtn')) $('#usbBtn').focus({preventScroll: true});
   usbPop(!$('#usbPop').hidden);
 
   drawCharts(s);
   meteorsShow(s);
-  let msgs = a.messages || [];
-  if (s.summary) {   // the summary block printed at the end is shown below, in Final summary: not twice
-    const k = msgs.findIndex(x => /ACQUISITION SUMMARY/.test(x.msg));
-    if (k >= 0) {
-      const from = k > 0 && /^=+$/.test(msgs[k - 1].msg.trim()) ? k - 1 : k;
-      let to = k + 2; while (to < msgs.length && !msgs[to].t && !/^=+$/.test(msgs[to].msg.trim())) to++;
-      msgs = msgs.slice(0, from).concat(msgs.slice(to + 1));
-    }
-  }
-  $('#msgs').textContent = msgs.map(x => (x.t ? x.t.slice(11, 19) + ' ' : '') + x.msg).join('\n') || '—';
-  if (s.summary) { $('#summaryBox').style.display = ''; $('#summary').textContent = s.summary.text; } else $('#summaryBox').style.display = 'none';
   renderPaths(s);
   camPhases(s);
   sourcesFollow(s);

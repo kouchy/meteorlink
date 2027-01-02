@@ -8,7 +8,7 @@ from meteorlink.campaign.camera import preview_folder
 from meteorlink.core import run, tail_lines
 from meteorlink.campaign.fmdt import TermFile, fmdt_runs, terminal_lines
 from meteorlink.campaign import codec, nightctl, nightrun
-from meteorlink.campaign.night import current_night
+from meteorlink.campaign.night import current_night, final_summary
 
 
 def journal(unit, n):
@@ -45,6 +45,9 @@ def log_view(which, n, run="", runner=None, camera=None, unit=None):
     out = night.get("out")
     if which == "acq" and out:
         res["path"] = os.path.join(layout.Paths(out).acquisition, "acquisition.log")
+        summ = final_summary(out, night.get("started"))
+        if summ:
+            res["summary"] = summ   # the night is over: what its driver counted, shown above its log
     elif which == "encoder" and out:   # its journal, said in words
         res["path"] = os.path.join(layout.Paths(out).events, encoder.JOURNAL)
         if os.path.exists(res["path"]):

@@ -111,7 +111,7 @@ curve **Power W (last hour)** under the tiles shows how it moved.
 A **Preview** tile joins them while a camera preview runs, with the time it has left.
 
 Under the tiles: the curves of the last hours (6), the end of the night, the settings of the detection, the
-meteors, the messages of the acquisition, and **Files & folders**, which says where each file is, for the camera that
+meteors, and **Files & folders**, which says where each file is, for the camera that
 records or for a night recorded before.
 
 ## See the sky live
@@ -250,7 +250,8 @@ camera, no disk), ✕ not recorded to its end. Point at a mark to read why.
 ## Stop
 
 **Stop night**, in the header, ends the night cleanly after a confirmation: the last file is closed, the detection
-writes its results, and the summary appears in Monitor.
+writes its results, and the camera driver writes its final summary: **Camera log and final summary**, at the right of
+the title of the *Acquisition* tiles, opens it in Logs.
 
 - With several cameras, or a camera that has a schedule, the button reads **Stop…** (**Schedules…** when nothing
   records) and opens one window: the
@@ -272,7 +273,7 @@ The **Logs** tab shows what each program writes, and the state of the services t
 | The line | What it opens |
 |---|---|
 | **night of** a camera | the log of its night runner: what was started, what ended, why. **This night** is its last night, with the works that follow its end; **All nights** is the journal of its service, where a night that could not start says why |
-| under it: **camera driver** | the log of the acquisition: a status every 10 s, the messages of the camera |
+| under it: **camera driver** | the log of the acquisition: a status every 10 s, the messages of the camera. Once the night is over, its **Final summary** is above the log: the duration, the frames grabbed, written and not written, the gaps. **Camera log**, in Monitor at the right of the title of the *Acquisition* tiles, opens this log |
 | under it: **FMDT** | its console, as in a terminal. A night has several runs of FMDT: choose one in **FMDT run**, the newest first |
 | under it: **encoder** | file by file, what was encoded in a video, in how much time and how much smaller; only for a night that has one |
 | **schedule of** a camera | the journal of the scheduler of its nights |

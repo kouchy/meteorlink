@@ -1820,6 +1820,8 @@ def log_view(w, now, which, n_lines, run_name=""):
         lines += [a.text(k) for k in range(max(0, a.count - n_lines), a.count)]
         if a.end and now >= a.end:
             lines += ["[%s] (II) stopping, flushing queues..." % iso(a.end)] + (a.summary() or "").split("\n")
+            if a.summary():
+                res["summary"] = {"path": "%s/summary_%s.txt" % (out, ut(a.end, "%Y%m%d_%H%M%S")), "text": a.summary().strip("\n")}
         res["lines"] = lines[-n_lines:]
     elif which == "encoder" and out:
         e = encoder_demo(run, now)

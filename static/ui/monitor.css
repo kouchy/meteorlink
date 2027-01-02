@@ -20,7 +20,9 @@
 #clips td { font-size: var(--fs-sm); padding: var(--sp-1) var(--sp-2); }
 #clips td { vertical-align: middle; } #clips td:last-child:not(:only-child) { width: 1%; }
 #clips .btn { height: auto; padding: 1px var(--sp-2); font-size: var(--fs-xs); }
-#msgs, #summary { max-height: 22rem; }
+#logSummary { max-height: 22rem; }
+#logSummaryBox { margin-bottom: var(--sp-4); }
+.tgk .linkbtn { order: 1; text-transform: none; letter-spacing: 0; }   /* after the rule of the title: the log of the camera */
 #m_endBox .row, #m_box > .row { margin-bottom: var(--sp-2); }
 
 /* a chart before its first drawing: nothing but a thin line that travels, no flash of a stretched picture */

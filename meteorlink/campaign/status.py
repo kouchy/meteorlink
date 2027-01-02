@@ -20,7 +20,7 @@ from meteorlink.campaign.fmdt import fmdt_info
 from meteorlink.recording.fmdtparams import FMDT_PARAMS
 from meteorlink.campaign.live import black_clip
 from meteorlink.recording.frames import recent_ratio, session_info
-from meteorlink.campaign.night import current_night, current_nights, delta_since, history, meteors_info, newest
+from meteorlink.campaign.night import current_night, current_nights, delta_since, history, meteors_info, final_summary
 from meteorlink.campaign.procs import CLK_TCK, scan_procs
 from meteorlink.machine import cores, cpu, netconf, power, timesource
 from meteorlink.recording.review import gt_count
@@ -811,10 +811,9 @@ def camera_status(now, night, procs, state, fl, disks, internal, many, alert):
         b["encoder"] = codec.info(out, b["_plan"], b["_run"], now, night["running"])
         k = b["_run"].get("keeper") or {}   # the buffer (s) of a night whose keeper removes now, else None
         b["_removes"] = (keepmode.by_start(b["_plan"]) or {}).get("buffer_s") if night["running"] and k.get("mode") == "meteors" and k.get("pid") else None
-        summ = newest(os.path.join(layout.Paths(out).acquisition, "summary_*.txt"))
-        if summ and (not night.get("started") or os.path.getmtime(summ) >= night["started"]):
-            with open(summ, errors="replace") as f:
-                b["summary"] = {"path": summ, "text": f.read().strip("\n")}   # (the file starts with an empty line)
+        summ = final_summary(out, night.get("started"))
+        if summ:
+            b["summary"] = summ
     b["acq"] = acq
     b["paths"] = paths_info(night, procs, b.get("fmdt"))
     if night.get("console_log"):

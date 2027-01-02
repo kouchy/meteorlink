@@ -16,6 +16,19 @@ def newest(pattern):
     return max(files, key=lambda p: os.path.getmtime(p)) if files else None
 
 
+def final_summary(out, started=None):
+    """What the camera driver counted when the night in out ended, {path, text}: its newest summary file, if it is of the
+    launch that began at started. None while the night runs, and for a night that did not end cleanly."""
+    try:
+        path = newest(os.path.join(layout.Paths(out).acquisition, "summary_*.txt"))
+        if not path or (started and os.path.getmtime(path) < started):
+            return None
+        with open(path, errors="replace") as f:
+            return {"path": path, "text": f.read().strip("\n")}   # (the file starts with an empty line)
+    except OSError:
+        return None
+
+
 def tag_time(tag):
     try:
         return dt.datetime.strptime(tag, "%Y%m%d_%H%M%S").replace(tzinfo=dt.timezone.utc).timestamp()

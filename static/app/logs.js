@@ -20,7 +20,7 @@ export async function loadLog() {
   }
   const s = target();
   logHead(s);
-  if (!s) { $('#logPath').textContent = 'no log yet: no service and no night on this machine'; LOG.lines = []; drawLog(''); $('#logState').textContent = ''; $('#logRunL').style.display = 'none'; return; }
+  if (!s) { $('#logSummaryBox').hidden = true; $('#logPath').textContent = 'no log yet: no service and no night on this machine'; LOG.lines = []; drawLog(''); $('#logState').textContent = ''; $('#logRunL').style.display = 'none'; return; }
   const which = s.log, runner = s.runner || (s.unit ? '' : MON.rid);   // (Standard: the camera shown in Monitor)
   const run = $('#logRun').selectedIndex > 0 ? $('#logRun').value : '';   // first entry = always the newest run
   const r = await api(`/api/log?which=${which}&n=${std() ? 2000 : $('#logN').value}&run=${encodeURIComponent(run)}` + (which === 'unit' ? `&unit=${encodeURIComponent(s.unit)}` : '') +
@@ -34,6 +34,8 @@ export async function loadLog() {
   $('#logPath').toggleAttribute('data-changed', !!r.error);   // (Standard: only when it says why there is nothing)
   $('#logPath').textContent = (r.path || '') + (r.error ? (r.path ? ' · ' : '') + r.error : '') || '(no file)';
   $('#logState').innerHTML = which === 'unit' ? `<b class="mono">${esc(s.unit)}</b>` + (r.active ? ` · ${esc(r.active)}` : '') : !which.startsWith('fmdt') || r.error ? '' : (r.running ? '<span class="lvl ok">● FMDT is running</span>' : 'this FMDT run is over') + (r.stdout_pending && which === 'fmdt' ? ' · no stdout yet' : '');
+  $('#logSummaryBox').hidden = !(which === 'acq' && r.summary);   // the night of this log is over: what its driver counted
+  if (which === 'acq' && r.summary && $('#logSummary').textContent !== r.summary.text) $('#logSummary').textContent = r.summary.text;
   LOG.lines = r.lines || [];
   drawLog(`${which}|${s.unit}|${r.run || run}|${runner}|${s.camera}`);
 }
@@ -84,6 +86,27 @@ function showLog(s) {   // chosen by hand: shown, and brought on the screen when
   if (s.log === 'fmdt') $('#logRun').innerHTML = '';   // (another night: its newest run)
   loadLog(); drawUnits();
   if ($('#logTitle').getBoundingClientRect().top > innerHeight * .7) $('#logTitle').scrollIntoView({block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+}
+// From Monitor: the log of the camera shown there (its driver), in this tab
+// The tab opens at once, on the log of this runner and of no other; its line of the table is marked as soon as the table,
+// read again, has it (the table is only kept up to date while Logs is shown: a camera started since is not in it)
+export async function cameraLog() {
+  const rid = MON.rid || '-';   // ('-': how the table and the server name the runner of before, which has no id)
+  const line = () => {
+    for (const u of UNITS.all.filter(x => x.runner === rid)) {
+      const p = subsOf(u).find(x => x.log === 'acq' && !x.camera);
+      if (p) return {unit: u.unit, top: u.what, what: p.what, sub: true, log: 'acq', runner: rid};
+    }
+    return null;
+  };
+  const adv = !std(), mine = adv ? line() || {what: 'camera driver', log: 'acq', runner: rid} : null;
+  LOG.sel = mine;
+  if (!adv) $('#logWhich').value = 'acq';
+  const tab = document.querySelector('nav button[data-tab=logs]');
+  tab.click();   // (it loads the log chosen, and the table)
+  tab.focus({preventScroll: true});   // (the button clicked is no longer shown)
+  ($('#logTitle').hidden ? $('#logWhich') : $('#logTitle')).scrollIntoView({block: 'center'});
+  if (adv && !mine.unit && await loadUnits() && LOG.sel === mine) { const s = line(); if (s) { LOG.sel = s; drawUnits(); } }
 }
 export function logLevel() {   // Standard or Advanced: each starts again from its own choice
   LOG.sel = null;
@@ -181,6 +204,7 @@ export async function loadUnits() {
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
 export function init() {
+  $('#tiles').addEventListener('click', e => { if (e.target.closest('#camLogBtn')) cameraLog(); });
   $('#logBtn').onclick = () => { getSelection().removeAllRanges(); loadLog(); loadUnits(); };   // (a text being selected holds the drawing back)
   const ub = $('#logUnitsBox');   // the table of the services, above the log: folded or not as it was left
   ub.open = localStorage.getItem('logUnitsOpen') !== '0';

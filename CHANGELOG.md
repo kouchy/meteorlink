@@ -305,6 +305,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- **The messages of the camera and its final summary are read in Logs**, no longer at the bottom of Monitor, where they
+  were a second copy of the log of the camera driver. **Camera log**, at the right of the title of the *Acquisition*
+  tiles, opens that log; once the night is over, its *Final summary* is above it.
 - **Nothing is drawn over a video unless you tick it**: the labels and the time were drawn by default.
 - **Viewer: the playback of a night kept as a video starts smoothly.** What follows the frame shown is decoded as soon as
   you stop on it, a thin bar at the foot of **Play** says how far it is, and the playback waits for it, 4 seconds at
