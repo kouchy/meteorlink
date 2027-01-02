@@ -258,9 +258,9 @@ def turn(clock, synced=_synced, running=None, cmd=command):
     held = lambda: "a camera records" if running() else "paused" if _kept()["paused"] else MAKING if disks.MAKING else None
     if s["todo"] and not held():
         work(cmd(why is None and clock.good(synced()) is None), held)   # (asked again: the look may have been long)
+        _put(looking=time.time())
         s = look()   # (what is left to do, for who reads it: nothing more is begun in this turn)
-        if s is not None:
-            _put(**ageing.summary(s))
+        _put(**(dict(ageing.summary(s), looking=None) if s is not None else {"waiting": "a camera records", "looking": None}))
 
 
 def loop(every=EVERY_S, first=60.0):

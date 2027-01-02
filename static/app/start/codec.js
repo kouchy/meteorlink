@@ -88,7 +88,7 @@ export function codecPicked(what, was, pix, p = 'f_codec', not = notThis) {
   // (from Raw: 8 bits without loss, whatever these lists held before: nobody sees them then)
   const bits = was === 'raw' ? 8 : +$(`#${p}Bits`).value || 8, loss = was === 'raw' || $(`#${p}Loss`).value !== '0';
   const L = Object.keys(Q()).filter(k => Q()[k].codec === name && !not(k, pix));
-  const far = k => { const x = Q()[k]; return (x.bits === bits ? 0 : what === 'bits' ? 40 : 10 + Math.abs(x.bits - bits)) + (x.lossless === loss ? 0 : what === 'loss' ? 40 : 20); };
+  const far = k => { const x = Q()[k]; return (x.bits === bits ? 0 : (what === 'bits' ? 40 : 10) + Math.abs(x.bits - bits)) + (x.lossless === loss ? 0 : what === 'loss' ? 40 : 20); };
   return name === 'raw' ? 'raw' : L.sort((a, b) => far(a) - far(b))[0] || 'raw';
 }
 export const codecOffered = q => Q()[q] || null;

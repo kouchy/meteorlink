@@ -33,7 +33,7 @@ export function ageWords() {   // the rule, in words
   const d = text('#f_ageDays'), g = text('#f_ageFree'), q = codecOffered(quality()) || {};
   return {when: [d && `once ${d} day${d === '1' ? '' : 's'} old`, g && `when the disk has less than ${g} GB free (the oldest first)`].filter(Boolean).join(', or '),
     codec: `${q.codec}, ${q.bits} bits, ${q.lossless ? 'lossless' : 'high quality'}`,
-    loss: [Math.max(0, ...pixels().map(bits)) > q.bits && `only the ${q.bits} high bits of each pixel stay`, !q.lossless && 'a pixel may be a few gray levels away'].filter(Boolean).join(', and '),
+    loss: [!pixels().length && 'the pixel format of this camera is not known here: bits may be lost', Math.max(0, ...pixels().map(bits)) > q.bits && `only the ${q.bits} high bits of each pixel stay`, !q.lossless && 'a pixel may be a few gray levels away'].filter(Boolean).join(', and '),
     who: tabs().map(t => (camOf(t.camera) || {}).name || t.camera), some: tabs().length < TABS.list.length};
 }
 export function ageIssue() {   // why this start cannot be asked so ('' when it can, or when nothing is asked)
@@ -71,7 +71,9 @@ export function init() {
     $(sel).addEventListener('input', () => { store(k, text(sel)); updAge(); updActions(); });
   }
   for (const [s, what] of [['Name', 'name'], ['Bits', 'bits'], ['Loss', 'loss']]) $('#f_age' + s).addEventListener('change', () => {
-    const q = codecPicked(what, quality(), pix(), 'f_age', not);
+    const was = codecOffered(quality()) || {}, name = $('#f_ageName').value;   // (never from lossless to less by the choice of another list)
+    const keep = what !== 'loss' && was.lossless && A().qualities.some(k => ok(k) && codecOffered(k).codec === name && codecOffered(k).lossless);
+    const q = codecPicked(what, quality(), pix(), 'f_age', (k, p) => not(k, p) || (keep && !codecOffered(k).lossless ? 'not lossless' : ''));
     if (q !== 'raw') store('age:codec', q);
     updAge(); updActions();
   });

@@ -11,7 +11,7 @@ let drawn = '';
 export function ageing(a) {
   $('#agePanel').hidden = !a;
   if (!a) return;
-  const w = a.work || {}, now = a.todo || {}, at = w.since && !w.until ? w : {}, T = a.total || {}, going = w.since && !w.until, late = a.looking && Date.now() / 1000 - a.looking > 60;
+  const w = a.work || {}, now = a.todo || {}, at = w.since > (a.t || 0) ? w : {}, T = a.total || {}, going = !!w.since && !w.until, late = a.looking && Date.now() / 1000 - a.looking > 60;
   // (the counts are those of the last look: what this turn did since is taken off)
   const gone = (at.done || 0) + (at.failed || 0), todo = {...now, events: Math.max(0, (now.events || 0) - gone), bytes: Math.max(0, now.bytes - (at.raw_bytes || 0)), gain: Math.max(0, now.gain - ((at.raw_bytes || 0) - (at.bytes || 0)))};
   const word = going && a.paused ? 'stopping…' : a.paused ? 'paused' : going ? 'encoding' : a.waiting ? 'waiting' : a.looking ? 'looking' : todo.events ? 'will go on' : 'up to date';
