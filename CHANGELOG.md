@@ -464,6 +464,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Fixed
 
+- **Files & folders, the list of the acquisitions**: what a night holds is a line of its own under its name. Beside
+  the name, a long one (segments without images, the name of the disk) hid the name of the camera and was drawn over
+  the line of the night.
 - **The journal of the dashboard is no longer filled by the browsers that go away.** Each phone put to sleep in the
   middle of an answer wrote 25 lines of an error that is none.
 - **Viewer: while another night is being opened, the timeline, the ground truth and the list of objects are greyed**
