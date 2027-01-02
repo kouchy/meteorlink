@@ -69,9 +69,10 @@ missing. The durations (of an object in the list and in its card, of the zoom, o
 holes: they are real times, not a number of frames divided by the rate of the camera.
 
 A hatched part of the timeline named **not kept** holds frames whose images are no longer on the disk: their numbers and
-their times are known, the image shown in their place says *not kept*, and a step goes over them, saying so. The
-playback stops when it reaches them: step once to go over, then play again. Inside such a part, the frames that
-were kept as an event (around a meteor, or a passage somebody labelled) are not hatched: they are shown as any other
+their times are known, the image shown in their place says *not kept*, and a step goes over them, saying so.
+**Play** goes through them at the speed chosen: the picture counts their frames, the playhead moves along the
+timeline, and the images come back at the next frame that was kept. Inside such a part, the frames that were kept as
+an event (around a meteor, or a passage somebody labelled) are not hatched: they are shown as any other
 frame, and the line under the image names the event they come from.
 
 ## The image

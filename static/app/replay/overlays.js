@@ -305,7 +305,9 @@ function rSayHoles(H, before) {   // before: they are before the frame shown, el
   const s = H.reduce((t, h) => t + Math.max(0, h[1]), 0), launch = H.some(h => h[2]);
   rNote((s >= 0.05 ? `nothing recorded for ${rSpan(s)}` : 'no time missing') + (launch ? ' · the recording was started again' : '') + (before ? ' (before this frame)' : ' (after this frame)'));
 }
-function rFailed(f) {   // a frame that did not come: said, and the playback stops
+// a frame that did not come: said, and the playback stops. playing: a frame that was not kept, reached by a playback,
+// which goes on over it
+function rFailed(f, playing) {
   rStale(false);
   if (f.gone) {   // its images were not kept: a picture of its own in place of the image, no error
     const [a, b] = rGone(f.g) || [f.g, f.g];
@@ -317,7 +319,7 @@ function rFailed(f) {   // a frame that did not come: said, and the playback sto
     $('#r_info').classList.remove('err');
     $('#r_info').setAttribute('data-changed', '');   // (Standard shows it: why there is no image)
     $('#r_info').textContent = `global ${f.g + 1}/${R.info.total} · not kept: only the frames around the meteors of this night were (frames ${a + 1} to ${b + 1} are not on the disk)`;
-    return rPause();
+    return playing ? undefined : rPause();
   }
   $('#r_info').classList.add('err');   // (shown even where the details of the timeline are hidden)
   if (f.net) { setNet(true); $('#r_info').textContent = 'no answer from ' + NET.server; } else $('#r_info').textContent = 'error: ' + f.error;
@@ -413,7 +415,7 @@ export async function rFetch(g) {
     if (!live) rCancel(x => Math.abs(x - g) <= AROUND);
     const f = live ? await rLoad(-1) : await rGet(g);
     if (f.aborted || id !== R.req || R.info !== I) return;   // (another frame asked, or another source chosen meanwhile)
-    if (!f.bmp) return rFailed(f);
+    if (!f.bmp) return rFailed(f, R.playing && f.gone);   // (a playback goes on over the frames that were not kept)
     rShow(f);
     if (!R.playing && !live) { rAround(f.meta.g); rPrepare(f.meta.g); }
   } finally { if (id === R.req) { R.loading = false; rStale(false); } }
@@ -441,10 +443,10 @@ async function rPlayLoop(going) {   // going: the playback runs already, nothing
   const step = () => Math.max(1, Math.round(rPeriod() * rate()));   // "refresh": frames from one image shown to the next (1: every frame)
   const ahead = [];   // {g, p, t, took}: the frames asked, in the order they are shown; took: ms, once it came
   rPrepStop();
-  if (!going && step() <= 25) { await rReady(Math.round(R.g0), on, PLAY_MAX, PLAY_STILL); if (R.playRun === run) rBar(1); }
+  if (!going && step() <= 25 && !rGone(Math.round(R.g0))) { await rReady(Math.round(R.g0), on, PLAY_MAX, PLAY_STILL); if (R.playRun === run) rBar(1); }
   if (R.playRun !== run) return;   // (another playback started meanwhile)
   R.t0 = performance.now();
-  let lat = 150, next = Math.round(R.g0), end = false;   // lat: how long a frame takes to come (ms), measured
+  let lat = 150, next = Math.round(R.g0), end = false, warmed = 0, zFrom = 0, zEnd = -1;   // warmed: when the end of a part not kept was last prepared   // lat: how long a frame takes to come (ms), measured
   if (on()) rCancel(x => x >= next);   // the frames asked behind are no longer needed (stopped meanwhile: the one asked since is)
   while (on()) {
     const now = performance.now(), last = rTotal() - 1;
@@ -462,6 +464,19 @@ async function rPlayLoop(going) {   // going: the playback runs already, nothing
     const a = ahead[0], f = await a.p; ahead.shift();
     if (!on()) break;
     if (f.aborted) continue;   // cancelled meanwhile (other settings): the next ones
+    if (f.gone) {   // not kept: the night goes on over them at its speed, the picture that says so counting its frames
+      await sleep(Math.max(0, due(f.g) - performance.now()));   // (always a pause: Pause and the page stay alive on a slow machine)
+      if (!on()) break;
+      // two seconds before the images come back, the server is told to get them ready, a few times (a video is laid out
+      // at the first call, decoded from the next): nothing was asked of it meanwhile. zEnd: the last frame not kept in
+      // a row, over the ends of the segments, found once per part
+      if (!(f.g <= zEnd && f.g >= zFrom)) { zFrom = f.g; zEnd = f.g; for (let z = rGone(zEnd); z; z = rGone(zEnd + 1)) zEnd = z[1]; }
+      const t = performance.now();
+      if (zEnd < last && (zEnd - f.g) / rate() < 2000 && t - warmed > 400) { warmed = t; fetch(`/api/replay/ready?${rQuery()}&g=${zEnd + 1}`).catch(() => {}); }
+      R.req++; rFailed(f, true); R.shownId = null; R.nnew = (R.nnew || 0) + 1;
+      rRate(true, true, step() / rate(), true);
+      continue;
+    }
     if (!f.bmp) { rFailed(f); break; }
     // (what THIS playback waited: a frame the page already had took its time before, often that of a whole block of a
     // video; counted, it made the playback believe itself late and skip frames)

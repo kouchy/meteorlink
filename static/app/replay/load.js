@@ -85,7 +85,8 @@ export async function rLoadInfo(reset) {
   rList();
   if (R.follow) R.g = I.total - 1;
   rDrawTimeline();
-  if (reset || !R.img) rFetch(R.follow ? -1 : R.g); else rDrawImage();   // new tracks drawn on the image shown
+  // (a playback going over frames that were not kept has no image, and needs none asked: it draws its own picture)
+  if (reset || (!R.img && !(R.playing && R.gone != null))) rFetch(R.follow ? -1 : R.g); else rDrawImage();   // new tracks drawn on the image shown
   gtBar(); rActions();
   const gt = gtLoad();
   if (reset) gt.finally(() => { if (R.src && rQuery() === src) { rWait('gt', false); gtBar(); } });

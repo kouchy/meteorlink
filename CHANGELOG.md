@@ -305,6 +305,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- **Viewer, Play over the frames that were not kept** (a *Meteors only* night): the playback no longer stops on them.
+  It goes on at the speed chosen, the *not kept* picture counting the frames and the playhead moving along the
+  timeline, and the images come back at the next frame that was kept.
 - **Viewer, zoom of the timeline with the keys**: Shift + ↑ / ↓ zooms from everywhere; ↑ / ↓ alone zoom only after a
   click in the Timeline block, whose frame is then lit. Elsewhere they scroll the page again, as in any page; after a
   click on a row of the list they still go to the row above / below.
