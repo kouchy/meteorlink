@@ -313,6 +313,7 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- **Monitor**: *Old events* is beside *Meteors* when the window is wide enough (Advanced), under it otherwise.
 - **Viewer, Objects list**: a blue border, as around the timeline, while the ↑ ↓ keys go from one row to the next (after
   a click on a row).
 - **Viewer, the buttons that move a block** (left, under, right) are smaller and in the middle of its title line: a block

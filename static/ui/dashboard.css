@@ -170,6 +170,8 @@ input.wide, select.wide { width: 100%; }
 a { color: var(--accent); }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 1.143rem; }
 @media (max-width: 900px) { .two { grid-template-columns: 1fr; } }
+#tab-mon .two { align-items: start; } #tab-mon .two > * { min-width: 0; }
+#tab-mon .two:has(> #agePanel[hidden]) { grid-template-columns: 1fr; }   /* Monitor: the meteors, and beside them the old events when there are some */
 .note { font-size: 0.857rem; color: var(--muted); }
 .intro { margin: 0 0 0.857rem; padding: 0.429rem 0.714rem; border-left: 0.143rem solid var(--line); color: var(--muted); font-size: 0.929rem; }
 .intro b { color: var(--text); font-weight: 600; }
