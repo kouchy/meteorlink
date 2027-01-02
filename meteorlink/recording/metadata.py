@@ -156,7 +156,7 @@ def _keys(m, k):
 def _objects(items, a, b):
     """Those that are in the passage, even in part, in the order they begin: their rank here is their "index" in the file."""
     return sorted((m for m in items or () if type(m.get("gbeg")) is int and type(m.get("gend")) is int and m["gend"] >= a and m["gbeg"] <= b),
-                  key=lambda m: (m["gbeg"], m["gend"]))
+                  key=lambda m: (m["gbeg"], m["num"] if type(m.get("num")) is int else 0, m["gend"]))   # (labels: the order of their G numbers)
 
 
 def build(night, a, b, pieces, labels, tracks, source, file, place=None, video=None, less=()):

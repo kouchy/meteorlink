@@ -18,11 +18,11 @@ for o in m["labels"]:
 - **A frame is counted from the first one of the passage, which is 0**, as in the file beside. An object that started before the
   passage has a negative `first`, and one that goes on after it a `last` beyond the last frame. The number of a frame in the night
   is `frames.night_first` plus its number here; each object gives it too, as `night_first` and `night_last`. The Viewer shows that number plus
-  one (it counts from 1).
+  one (it counts from 1). Files of the night that are added or taken away later may change it: the time in `utc` is what stays.
 - **An object has a number in the file and a name in the night.** `index` is 0, 1, 2... in the order the objects of the passage begin, the
   labels and the detections each on their own: it means nothing in another file. To say which object it is, or to compare two
   passages, take `id`. `name` is what the Viewer shows, and is for the eye: the labels of a night are numbered in the order they begin, so that G12
-  becomes G13 when a label is added before it, and FMDT counts from the start again each time it is restarted, so a night may hold two T345.
+  becomes G13 when a label is added before it, and FMDT counts from the start again each time it is restarted, so a night may hold two T345. Only the `id` of a detection of RMS is no more than its rank in what RMS wrote: compare those by their times.
 - **A position is in pixels of the whole image of the camera**, x to the right and y down from the top left corner, even when a video
   shows a part of it, or a smaller one. In the video, a point is at `((x - crop.x) / scale, (y - crop.y) / scale)`.
 

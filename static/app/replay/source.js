@@ -2,8 +2,9 @@ import {$, fmtDur} from '../base/core.js';
 import {GT, gtEntries, gtHas, gtOf, gtSame, rRows} from './groundtruth.js';
 
 // A source is being opened: what the blocks show is still of the one before. They are greyed and take no click until
-// theirs came: 'info' the image, the timeline and the list, 'gt' the ground truth (ui/replay.css, .waiting).
-const WAITS = {info: ['#tl_bar', '#ol_bar', '#r_img'], gt: ['#gt_bar']};
+// theirs came: 'info' the image, the timeline, the list and Download (but what is being made, that may be stopped), 'gt' the
+// ground truth (ui/replay.css, .waiting).
+const WAITS = {info: ['#tl_bar', '#ol_bar', '#r_img', '#dl_bar .dl-sel', '#dl_bar .dl-get', '#dl_bar .dl-foot'], gt: ['#gt_bar']};
 export const rWaiting = {info: false, gt: false};
 export function rWait(what, on) {
   rWaiting[what] = on;

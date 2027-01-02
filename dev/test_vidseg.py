@@ -657,6 +657,8 @@ def test_extract(base):
     check("... a label of any form does not prevent it; one without its last frame says so", md["labels"][0]["class"] is None and md["labels"][0]["note"] == "a?b"
           and (md["labels"][0]["first"], md["labels"][0]["last"], md["labels"][0]["start"]) == (8, None, None) and (md["labels"][0]["night_first"], md["labels"][0]["night_last"]) == (80, None), md["labels"])
     check("... the detections in the order they begin, those of the passage only", [(x["index"], x["name"], x["first"], x["night_first"], x["night_last"]) for x in md["detections"]] == [(0, "T3", 3, 75, 76), (1, "T9", 18, 90, 95)], md["detections"])
+    both = [{"num": 2, "id": "b", "gbeg": 80, "gend": 82}, {"num": 1, "id": "a", "gbeg": 80, "gend": 95}]
+    check("... two labels that begin together: in the order of their numbers", [x["id"] for x in metadata.labels_of(n, 72, 101, both, {}, "f")["labels"]] == ["a", "b"])
     check("... a track without a launch, and a guessed one", md["detections"][0]["id"] == "3" and md["detections"][0]["approximate"] is True, md["detections"])
     md = json.load(open(os.path.join(top, "metadata.json"), encoding="utf-8"))
     check("... no place unless it is asked", "position" not in md and "48." not in json.dumps(md))

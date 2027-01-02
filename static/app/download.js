@@ -9,7 +9,7 @@ import {making} from './making.js';
 import {GT, gtKey, gtName, gtOf} from './replay/groundtruth.js';
 import {markedRange, marksPut, videoMost} from './replay/marks.js';
 import {dockAdd, foldAdd, foldSet} from './replay/panels.js';
-import {R, rDurOf, rFps, rRecorded, rTotal, rUtcOf, rWhere, utcStr} from './replay/source.js';
+import {R, rDurOf, rFps, rRecorded, rTotal, rUtcOf, rWaiting, rWhere, utcStr} from './replay/source.js';
 import {codecOffered, codecPicked, drawCodec, notThis} from './start/codec.js';
 import {download, VIDEO_OVERLAYS, VIDEO_SPEEDS, videoCheck, videoNote, videoObject, videoParams, videoRange, videoSize, videoWhy} from './replay/video.js';
 
@@ -91,7 +91,7 @@ function follow() {   // the last one chosen: an object that was selected, marks
 }
 // At each drawing of the timeline (hooks.js timelineDrawn): all that changes a selection draws it again
 export function downloadShow() {
-  if (!$('#dl_bar') || !R.info || !rRecorded() || !rTotal()) return;
+  if (!$('#dl_bar') || !R.info || !rRecorded() || !rTotal() || rWaiting.info) return;   // (another night is being opened: what is held is of the one before)
   follow();
   const k_ = GT.data ? GT.data.entries : null;
   const moving = D.from === 'frame' && (R.playing || R.follow);   // (the frame shown changes all the time: said, not followed)
@@ -159,7 +159,7 @@ async function check() {   // what it would be: asked once the block is in sight
   for (const p of document.querySelectorAll('#dl_bar [data-pane]')) p.hidden = p.dataset.pane !== k;
   $('.dl-place').hidden = !['frames', 'meta'].includes(k);
   $('#dl_go').textContent = {video: 'Download the video', frames: 'Download the frames', labels: 'Download the labels', meta: 'Download the metadata'}[k];
-  if (!R.info || !D.range || !$('#dl_note').offsetParent) return;
+  if (!R.info || !D.range || rWaiting.info || !$('#dl_note').offsetParent) return;
   if (!$('.dl-place').hidden && $('#dl_place').disabled && performance.now() - D.placeAt > 60e3) placeKnown();   // (its GPS may have begun since)
   const all = k === 'labels' && val('dl_lab') === 'night';
   if (D.wrong && !all) return say(D.wrong, true);
@@ -191,7 +191,7 @@ async function check() {   // what it would be: asked once the block is in sight
     (long ? '. It is large: you may close the page meanwhile; a camera that records goes first.' : ''), false, long);
 }
 async function go() {
-  if (!D.ok) return;
+  if (!D.ok || rWaiting.info) return;
   const k = tab(), n = D.range[1] - D.range[0] + 1, of = D.from === 'object' ? objName().split(' · ')[0] : `${n.toLocaleString('en')} frames`;
   if (k === 'labels') return download('/api/replay/labels.json?' + (val('dl_lab') === 'night' ? new URLSearchParams(rWhere()) : passage({})));
   if (k === 'meta') { const p = video(); if ($('#dl_place').checked) p.set('place', '1'); return download('/api/replay/passage.json?' + p); }
