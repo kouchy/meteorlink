@@ -304,8 +304,9 @@ It is done between the nights, when no camera records, one event at a time, from
 would not be at least a fifth smaller: a very clean or simulated image can weigh less raw. Monitor says how far it is, and has a
 button that [pauses it](watch.md#change-the-end-or-the-detection).
 
-Only the nights started with this box are concerned: never a night recorded before, a full recording, a copy of a night on another disk, nor a folder that is
-read only. Nothing goes by its age while the clock of the machine is not trusted. A camera whose *Codec* is not *Raw* writes videos from the start: nothing
+Only the nights started with this box are concerned: never a night recorded before, a full recording, a copy of a night on another disk, a folder of a night
+that was moved or renamed since, nor a folder that is read only. Nothing goes by its age while the clock of the machine is not trusted; and the events of a night
+that began while it was not are never compressed by their age, only for want of room, last. A camera whose *Codec* is not *Raw* writes videos from the start: nothing
 changes for it.
 
 On a machine without FMDT, **Meteors only** is greyed out and the form says why: nothing would find the meteors to keep
