@@ -135,7 +135,8 @@ def change(p):
 def shown():
     """What Monitor shows, None when no night asked for it, nothing was ever done and nothing is paused."""
     s = state()
-    if not (s.get("folders") or s.get("left_count") or s["total"]["done"] or s["paused"] or (s.get("work") or {}).get("failed")):
+    w = s.get("work") or {}
+    if not (s.get("folders") or s.get("left_count") or s["total"]["done"] or s["paused"] or w.get("failed") or w.get("kept")):
         return None
     return dict({k: v for k, v in s.items() if k != "first"}, left=(s.get("left") or [])[:5])
 

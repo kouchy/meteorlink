@@ -455,6 +455,8 @@ def test_start():
     asks.work(["/nowhere/at/all"], lambda: None)
     w = asks.state()["work"]
     check("a program that cannot be started: it says so, and is over", w["until"] and "could not be started" in w["ended"], w)
+    asks._set(waiting=None, folders=0, work={"kept": 3, "failed": 0})
+    check("every event left raw, as its video makes no room: Monitor says it", asks.shown()["work"]["kept"] == 3)
     asks._set(waiting=None, folders=0, left_count=2, left=[{"folder": "/x", "why": "a copy"}] * 9)
     check("nights all left alone: Monitor says why, 5 of them at most", len(asks.shown()["left"]) == 5)
 
