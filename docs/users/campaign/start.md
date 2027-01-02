@@ -287,7 +287,8 @@ smaller. The box is never ticked beforehand.
   times smaller.
 
 It is done between the nights, when no camera records, one event at a time, from the oldest: the video is compared with the raw file image by image, and
-**the raw file is then removed**, which cannot be undone. An event that does not pass keeps its raw file. Monitor says how far it is, and has a
+**the raw file is then removed**, which cannot be undone. An event that does not pass keeps its raw file, and so does one whose video
+would not be at least a fifth smaller: a very clean or simulated image can weigh less raw. Monitor says how far it is, and has a
 button that [pauses it](watch.md#change-the-end-or-the-detection).
 
 Only the nights started with this box are concerned: never a night recorded before, a full recording, a copy of a night on another disk, nor a folder that is

@@ -145,9 +145,17 @@ def _raw_goes(folder, raw, st):
         pass   # (gone all the same; a raw file that comes back after a power cut is what counts again, and goes again)
 
 
-def convert(folder, name, quality, speed, geometry=None, fps=25.0, threads=1, stop=None, say=None, check_threads=None):
+LEAST = 0.8                 # ageing: a video that takes more than this of its raw file is not worth what it loses
+
+
+class NotSmaller(Exception):
+    """The video of an event would take (nearly) as much room as its raw file, which stays: (bytes of the raw file, of the video)."""
+
+
+def convert(folder, name, quality, speed, geometry=None, fps=25.0, threads=1, stop=None, say=None, check_threads=None, smaller=False):
     """Replaces the raw file of an event by its video (see the top of this module). Returns {"raw_bytes", "bytes", ...}, None
-    when the event has no raw file any more. EventError or EncodeError: the raw file is still there and is the event."""
+    when the event has no raw file any more. EventError or EncodeError: the raw file is still there and is the event. smaller: it is
+    done to make room: NotSmaller, the raw file as it was and no video, when the video makes none."""
     raw = events.images_path(folder, name)
     if raw is None or raw.endswith(events.VIDEO_EXT):
         return None
@@ -173,6 +181,9 @@ def convert(folder, name, quality, speed, geometry=None, fps=25.0, threads=1, st
                 _remove(folder, p)
         _at("encode")
         info = encode.encode_file(raw, quality, speed, check="compare", geometry=geometry, fps=fps, threads=threads, stop=stop, say=say, check_threads=check_threads)
+        if smaller and info["bytes"] > LEAST * st.st_size:
+            _remove(folder, video)
+            raise NotSmaller(st.st_size, info["bytes"])
         try:
             if "sha256" in info["source"] and info["source"]["sha256"] != events.read(folder, name)["images"]["sha256"]:
                 raise events.EventError("%s: what was encoded is not what its sheet describes" % name)   # (a .bin has no CRC of its own)
@@ -188,6 +199,10 @@ def convert(folder, name, quality, speed, geometry=None, fps=25.0, threads=1, st
         _at("verify the video")
         events.verify_video(folder, name)
     info = events.read_video(folder, name)["video"]
+    if smaller and info["bytes"] > LEAST * st.st_size:   # (whole, left by a turn that was stopped; the raw file was verified above)
+        for p in (vsheet, video):
+            _remove(folder, p)
+        raise NotSmaller(st.st_size, info["bytes"])
     _at("raw")
     if stop and stop():
         raise encode.Stopped("stopped before the raw file of %s went" % name)
@@ -311,6 +326,7 @@ class Encoder:
         self.paths = layout.Paths(folder, layout.LAYOUT)
         self.ev, self.rec, self.threads, self.launch, self.boot = self.paths.events, self.paths.recording, threads, launch, boot
         self.check_threads = check_threads
+        self.smaller, self.kept = False, None   # ageing: only a video that makes room; (raw, video) bytes of the last event left raw for that
         self.told_by = launches.Launches(self.paths.acquisition)
         self.say, self.stop = say or (lambda text: None), stop or (lambda: False)
         self.failed = {}   # event or segment -> [tries, when, why]
@@ -541,11 +557,16 @@ class Encoder:
             if segment:
                 got = convert_segment(folder, name, quality, speed, rec["n"], geometry, fps, self.threads, self.stop, tell, self.check_threads)
             else:
-                got = convert(folder, name, quality, speed, geometry, fps, self.threads, self.stop, tell, self.check_threads)
+                got = convert(folder, name, quality, speed, geometry, fps, self.threads, self.stop, tell, self.check_threads, self.smaller)
             if got is None and raw_files(folder, name):
                 raise events.EventError("%s: its raw file is there and is not a file that can be read" % name)
         except encode.Stopped:
             raise NotNow("stopped")
+        except NotSmaller as e:
+            self.kept = e.args
+            self.journal(event=name, not_smaller=True, quality=quality, speed=speed, raw_bytes=e.args[0], bytes=e.args[1])
+            self.say("%s: its raw file stays: its video takes %.1f MB, it takes %.1f" % (name, e.args[1] / 1e6, e.args[0] / 1e6))
+            return False
         except (events.EventError, encode.EncodeError, OSError) as e:
             if host.refusal(folder) or self.stop():   # (a stop may reach ffmpeg first: it did not fail)
                 raise NotNow(str(e))

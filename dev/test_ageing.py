@@ -243,6 +243,42 @@ def test_work(base):
     check("nothing is left to do", todo() == [])
 
 
+def test_no_gain(base):
+    """A video as large as its raw file makes no room: the raw file stays, as it was, and it is not tried again."""
+    cam = night(os.path.join(base, "no_gain"), "a")
+    F, before, told = firsts(cam), tree(cam.p.events), []
+    todo = lambda: ageing.survey([cam.folder], "boot-now", NOW, None)["todo"]
+    with mock.patch.object(ageing.encoder, "LEAST", 1e-6):
+        w = ageing.Worker("boot-now", tell=told.append)
+        why = w.run(todo())
+        only = lambda L: [x for x in L if "encoder" not in str(x)]
+        now = tree(cam.p.events)
+        check("videos that make no room: every raw file is as it was, no video is left, and it is not a failure", why is None and (w.done, w.failed, w.kept) == (0, 0, 3)
+              and only(now) == only(before) and sum("kept" in x for x in told) == 3, (why, w.done, w.failed, w.kept, now, before))
+    check("... they are never tried again", todo() == [] and right(cam, F))
+    b = night(os.path.join(base, "no_gain"), "b", t=T0 + 5000)
+    ev, name = b.p.events, sorted(firsts(b))[0]
+    at = ageing.encoder._at
+
+    def stop(step):
+        if step == "raw":
+            raise KeyboardInterrupt
+        return at(step)
+    with mock.patch.object(ageing.encoder, "_at", stop):
+        try:
+            ageing.encoder.convert(ev, name, "high", "superfast", (tv.W, tv.H, tv.FMT), smaller=True)
+        except KeyboardInterrupt:
+            pass
+    left = [x for x in te.files(b) if x.startswith(name)]
+    with mock.patch.object(ageing.encoder, "LEAST", 1e-6):
+        try:
+            ageing.encoder.convert(ev, name, "high", "superfast", (tv.W, tv.H, tv.FMT), smaller=True)
+            got = None
+        except ageing.encoder.NotSmaller as e:
+            got = e.args
+    check("... nor a whole video left by a stop: it goes, the raw file stays", got and len(left) > 3 and not [x for x in te.files(b) if x.startswith(name) and x.endswith((".mkv", events.VIDEO_SHEET))] and right(b, firsts(b)), (got, left, te.files(b)))
+
+
 def test_changed(base):
     """What changed between the decision and the event: it is looked at again."""
     root = os.path.join(base, "changed")
@@ -444,6 +480,7 @@ def main():
             print("SKIPPED: the encoding (%s)" % why)
         else:
             test_work(tmp)
+            test_no_gain(tmp)
             test_changed(tmp)
             test_killed(tmp)
             test_campaign(tmp)

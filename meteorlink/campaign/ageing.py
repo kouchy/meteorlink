@@ -177,7 +177,7 @@ def work(cmd, held):
     env = dict(os.environ, METEORLINK_CAMPAIGN_CONFIG=os.path.abspath(disks.config_path()))
     if disks.CFG.get("base"):
         env["METEORLINK_CAMPAIGN_BASE"] = disks.CFG["base"]
-    w = {"since": time.time(), "busy": None, "folder": None, "done": 0, "failed": 0, "raw_bytes": 0, "bytes": 0, "last_failure": None, "ended": None}
+    w = {"since": time.time(), "busy": None, "folder": None, "done": 0, "failed": 0, "kept": 0, "raw_bytes": 0, "bytes": 0, "last_failure": None, "ended": None}
     _put(work=dict(w))
     try:
         p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=ROOT, env=env)
@@ -195,6 +195,8 @@ def work(cmd, held):
                 elif "done" in x:
                     w.update(busy=None, folder=None, done=w["done"] + 1, raw_bytes=w["raw_bytes"] + x["raw_bytes"], bytes=w["bytes"] + x["bytes"])
                     _count(x)
+                elif "kept" in x:   # (its video makes no room)
+                    w.update(busy=None, folder=None, kept=w["kept"] + 1)
                 elif "failed" in x:
                     w.update(busy=None, folder=None, failed=w["failed"] + 1, last_failure={"event": x["failed"], "folder": x["folder"], "why": x["why"]})
                 elif "ended" in x:

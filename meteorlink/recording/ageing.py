@@ -7,7 +7,8 @@ time, as the encoder of a night does: THE RAW FILE IS REMOVED LAST, once its vid
 again (encoder.py). Everything the decision rests on is looked at again just before each event, with the lock of the encoder of that
 folder held. A stop at any moment leaves an event that reads back; the next turn goes on from there. What was done is in
 events/encoder.jsonl, as for a night that asked for videos from the start. An event that could not be encoded is tried
-again the next day, encoder.TRIES days in all, then left as it is.
+again the next day, encoder.TRIES days in all, then left as it is. An event whose video would not be much smaller than its raw file
+(encoder.LEAST) keeps its raw file, for good: no room would be made.
 
 A night ages only when it asked for it: the record of its launch (launches.py, written by the night runner) holds
 
@@ -103,13 +104,15 @@ def rule_here(rule, folder, clock):
 
 def put_off(ev, now):
     """The events that are not to be tried now, as the journal of this folder says: those that failed within the last day, and those that
-    did on encoder.TRIES days or more (one bad hour of the disk or of ffmpeg gives up nothing). OSError when it cannot be read."""
+    did on encoder.TRIES days or more, or whose video makes no room (one bad hour of the disk or of ffmpeg gives up nothing). OSError when it cannot be read."""
     days, out = collections.defaultdict(set), set()
     try:
         with open(os.path.join(ev, encoder.JOURNAL), "rb") as f:
             for line in f:
                 try:
                     x = json.loads(line)
+                    if x.get("not_smaller") is True and isinstance(x.get("event"), str):
+                        out.add(x["event"])
                     if x.get("failed") and isinstance(x.get("event"), str):
                         t = keeper._epoch(x.get("t"))
                         days[x["event"]].add(int(t // DAY))
@@ -287,12 +290,12 @@ def summary(s):
 
 class Worker:
     """Encodes what a survey says, one event at a time. tell(dict): {"busy": event, "folder"}, then {"done": event, "raw_bytes", "bytes"} or
-    {"failed": event, "why"}. stop(): asked often; what is going on is then left as it was."""
+    {"failed": event, "why"}, or {"kept": event, "raw_bytes", "bytes"}: its video makes no room. stop(): asked often; what is going on is then left as it was."""
 
     def __init__(self, boot, stop=None, tell=None, say=None, threads=1):
         self.boot, self.stop, self.threads = boot, stop or (lambda: False), threads
         self.tell, self.say = tell or (lambda x: None), say or (lambda text: None)
-        self.done = self.failed = self.raw_bytes = self.bytes = 0
+        self.done = self.failed = self.kept = self.raw_bytes = self.bytes = 0
         self.why = None   # of the last failure
         self.t0 = (time.time(), time.monotonic())
 
@@ -351,12 +354,16 @@ class Worker:
             n = int(events.NAME_RE.fullmatch(name).group(2))
             after = next((recs[k] for k in sorted(recs) if k > n and not recs[k].get("unreadable")), None)
             e = encoder.Encoder(folder, self.say, self.stop, self.threads, boot=self.boot)
+            e.smaller = True   # (to make room, and for nothing else)
             e.publish = lambda *a, **k: None   # (events/encoder_state.json says what the encoder of a launch did: it is not this one)
             self.tell({"busy": name, "folder": folder, "why": act.why})
             got = e.one(name, dict(recs[n], codec={k: now.rule[k] for k in ("quality", "speed")}), after, 1)
             if got:
                 self.done, self.raw_bytes, self.bytes = self.done + 1, self.raw_bytes + e.raw_bytes, self.bytes + e.bytes
                 self.tell({"done": name, "folder": folder, "raw_bytes": e.raw_bytes, "bytes": e.bytes})
+            elif e.kept:
+                self.kept += 1
+                self.tell({"kept": name, "folder": folder, "raw_bytes": e.kept[0], "bytes": e.kept[1]})
             else:
                 self.failed, self.why = self.failed + 1, (e.failed.get(name) or (0, 0, "it went meanwhile"))[2]
                 self.tell({"failed": name, "folder": folder, "why": self.why})
@@ -389,6 +396,8 @@ def _do(a, folders):
             return
         elif "done" in x:
             line = "%s: %.1f MB -> %.1f MB" % (x["done"], x["raw_bytes"] / 1e6, x["bytes"] / 1e6)
+        elif "kept" in x:
+            line = "%s: its raw file stays (%.1f MB): its video takes %.1f MB" % (x["kept"], x["raw_bytes"] / 1e6, x["bytes"] / 1e6)
         else:
             line = "%s: not encoded, its raw file stays: %s" % (x["failed"], x["why"])
         try:
@@ -399,7 +408,7 @@ def _do(a, folders):
     s = survey(folders, w.boot, clock=None if a.clock_good else "--clock-good was not given", stop=stop)
     why = "stopped" if s is None else w.run(s["todo"])
     if not a.json:
-        print("%d event(s) encoded, %.2f GB -> %.2f GB; %d could not be%s" % (w.done, w.raw_bytes / 1e9, w.bytes / 1e9, w.failed, "; ended early: " + why if why else ""))
+        print("%d event(s) encoded, %.2f GB -> %.2f GB; %d left raw, their videos being as large; %d could not be%s" % (w.done, w.raw_bytes / 1e9, w.bytes / 1e9, w.kept, w.failed, "; ended early: " + why if why else ""))
     elif why:
         tell({"ended": why})
     return 1 if why or w.failed else 0
