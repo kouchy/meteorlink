@@ -1,4 +1,4 @@
-import {$, api, esc, OV, setDis, sleep, ST} from '../base/core.js';
+import {$, ageOf, api, esc, OV, setDis, sleep, ST} from '../base/core.js';
 import {up} from '../base/hooks.js';
 import {every} from '../base/refresh.js';
 import {store} from '../base/theme.js';
@@ -158,7 +158,8 @@ function srcList() {
 export function rSrcDraw() {   // the button says the source chosen; the sheet follows when it is open
   const sel = $('#r_src'), b = $('#r_srcBtn'), o = sel.selectedOptions[0], p = srcParts(o ? o.textContent : '');
   b.querySelector('.srct').textContent = p.t || '—';
-  b.querySelector('.srcs').textContent = p.s.concat(p.c).join(' · ');
+  const a = sel.value.startsWith('night:') ? ageOf(sel.value.slice(6)) : null;   // (Campaign: what its start asked of its events)
+  b.querySelector('.srcs').textContent = p.s.concat(p.c, a ? [`${a.rule} (${a.state})`] : []).join(' · ');
   b.classList.toggle('live', p.live);
   if (!$('#r_srcPop').hidden) srcList();
 }

@@ -1609,9 +1609,16 @@ def ageing_demo(w, now, running):
     k = int(now / 20) % 30
     r = {"t": now - 200, "clock": None, "folders": 6, "raw": 212, "raw_bytes": int(21.6e9), "took_s": 0.4, "waiting": "a camera records" if running else None, "looking": None,
          "todo": {"events": 31, "age": 31, "room": 0, "bytes": int(31 * 102e6), "gain": int(31 * 89e6)}, "left": [], "left_count": 0, "work": None,
-         "total": {"done": 148 + k, "raw_bytes": int((148 + k) * 102e6), "bytes": int((148 + k) * 13e6)}, "paused": AGEING["paused"]}
+         "total": {"done": 148 + k, "raw_bytes": int((148 + k) * 102e6), "bytes": int((148 + k) * 13e6)}, "paused": AGEING["paused"], "ruled": 4,
+         "nights": [{"folder": DISK + "/meteors/demo_mission/ground/camera_1920_12mm/2026-11-29", "rules": [{"days": 30.0, "free_gb": None, "quality": "h264_10_high"}], "videos": 148 + k, "raw": 31, "may": 31, "undated": 0, "raw_bytes": int(31 * 102e6), "left": None,
+                     "now": 31, "gain": int(31 * 89e6)},
+                    {"folder": DISK + "/meteors/demo_mission/ground/camera_1920_12mm/2026-12-13", "rules": [{"days": 30.0, "free_gb": 200.0, "quality": "h264_10_high"}], "videos": 0, "raw": 120, "may": 120, "undated": 0, "raw_bytes": int(120 * 102e6), "left": None,
+                     "next_t": now + 8.4 * 86400},
+                    {"folder": DISK + "/meteors/demo_mission/ground/camera_1920_12mm/2026-12-11", "rules": [{"days": None, "free_gb": 200.0, "quality": "h264_10_high"}], "videos": 0, "raw": 61, "may": 61, "undated": 0, "raw_bytes": int(61 * 102e6), "left": None},
+                    {"folder": DISK + "/meteors/demo_mission/ground/camera_1920_12mm/2026-11-20", "rules": [{"days": 30.0, "free_gb": None, "quality": "high"}], "videos": 81, "raw": 6, "may": 0, "undated": 0, "raw_bytes": 0, "left": None}],
+         "first": [{"folder": DISK + "/meteors/demo_mission/ground/camera_1920_12mm/2026-11-29", "event": "evt_0001_%06d" % (4100 + 37 * (k + i)), "why": "age", "days": 34.2, "bytes": int(102e6), "gain": int(89e6), "quality": "h264_10_high"} for i in range(10)]}
     if not running and not AGEING["paused"]:
-        r["work"] = {"since": now - 20 * k - 5, "busy": "evt_0001_%06d" % (4100 + 37 * k), "folder": DISK + "/demo/2026-11-29/East", "done": k, "failed": 0, "raw_bytes": int(k * 102e6), "bytes": int(k * 13e6),
+        r["work"] = {"since": now - 20 * k - 5, "busy": "evt_0001_%06d" % (4100 + 37 * k), "folder": DISK + "/meteors/demo_mission/ground/camera_1920_12mm/2026-11-29", "done": k, "failed": 0, "raw_bytes": int(k * 102e6), "bytes": int(k * 13e6),
                      "last_failure": None, "ended": None}
     return r
 

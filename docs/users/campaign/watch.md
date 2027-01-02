@@ -199,7 +199,10 @@ home, to change before a night in the field. These ask you to act:
 - **Old events**, once a night asked for [their compression](start.md#compress-the-old-events-later): how many wait to be compressed now and how many are
   not yet to be (too recent), what was done on this machine and the room given back. *Waiting*: a camera records, or a file is being made for a download. **Pause** stops it, and
   **Go on** lets it work again between the nights; what was being compressed keeps its raw file. An event that could not be compressed is named with why: it is
-  tried again another day, three days in all.
+  tried again another day, three days in all. **Which nights, and what comes next** unfolds the nights that asked for it (fifty at most), each with its rule, how many of
+  its events are compressed, and what comes next: how many are compressed now, or when the first of those that wait is old enough; then the next ten
+  events, in order. The same rule is said in the line of each night in **Files & folders**, and under the source in the Viewer. These counts are those of the last look at the
+  nights: none is taken while a camera records, so a night being recorded is named only once it is over.
 - **Buffer left**, when a night that keeps the meteors only did not reach its end (stopped by hand, a camera that
   failed, the machine shut down): such a night keeps what was left of its buffer. A night that reached its end may be
   listed too, when its last turn could not remove a segment (its labels changed meanwhile). Each night in that case is listed

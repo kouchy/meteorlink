@@ -1,5 +1,5 @@
 import {ageing} from './ageing.js';
-import {$, api, ask, busy, CLK, esc, fmtDur, notify, num, PHASE, placePop, renderAlerts, setPHASE, setST, ST} from '../base/core.js';
+import {$, ageOf, api, ask, busy, CLK, esc, fmtDur, notify, num, PHASE, placePop, renderAlerts, setPHASE, setST, ST} from '../base/core.js';
 import {renderSchedules} from '../schedule.js';
 import {refreshS} from '../base/refresh.js';
 import {PAL, tok, US} from '../base/theme.js';
@@ -406,12 +406,13 @@ function renderPaths(s) {
   const b = cams.find(c => c.paths.folder === sel) || null, old = b ? null : past.find(x => x.folder === sel) || null;
   const state = c => c.phase === 'running' || c.phase === 'stopping' ? c.phase : c.paths.status || 'not running';
   const day = x => x.start ? new Date(x.start * 1000).toISOString().slice(0, 10) : '';
+  const aged = f => { const a = ageOf(f, MON.raw); return a ? `${a.rule} (${a.state})` : ''; };   // (asked at its start: Start, 3 Keep)
   // an acquisition, as its line says it: {v: its folder, kind: run | stop | done | past, cam, sub, meta}
   const items = cams.map(c => ({v: c.paths.folder, kind: state(c) === 'running' ? 'run' : state(c) === 'stopping' ? 'stop' : 'done',
-    cam: c.paths.camera || c.name || camRid(c) || 'camera', sub: [c.paths.night ? 'night ' + c.paths.night : '', state(c) === 'running' ? 'recording now' : state(c)].filter(Boolean).join(' · '), meta: ''}))
+    cam: c.paths.camera || c.name || camRid(c) || 'camera', sub: [c.paths.night ? 'night ' + c.paths.night : '', state(c) === 'running' ? 'recording now' : state(c)].filter(Boolean).join(' · '), meta: aged(c.paths.folder)}))
     .concat(past.map(x => { const night = x.night || x.name;
       return {v: x.folder, kind: 'past', cam: x.camera_folder || x.camera || x.name, sub: ['night ' + night, day(x) && !String(night).includes(day(x)) ? 'recorded ' + day(x) : ''].filter(Boolean).join(' · '),
-              meta: [`${x.segments} segment${x.segments === 1 ? '' : 's'}` + (x.removed ? ` (${x.removed} without images, meteors only)` : ''), `${num(x.gb, 1)} GB`, x.disk || ''].filter(Boolean).join(' · ')}; }));
+              meta: [`${x.segments} segment${x.segments === 1 ? '' : 's'}` + (x.removed ? ` (${x.removed} without images, meteors only)` : ''), `${num(x.gb, 1)} GB`, x.disk || '', aged(x.folder)].filter(Boolean).join(' · ')}; }));
   const line = i => `<span class="acqdot ${i.kind}"></span><span class="acqmain"><b>${esc(i.cam)}</b><span class="muted">${esc(i.sub)}</span></span><span class="acqmeta mono muted">${esc(i.meta)}</span>`;
   const cur = items.find(i => i.v === sel) || null;
   put($('#pathsBtn'), (cur ? line(cur) : '<span class="acqdot"></span><span class="acqmain"><b>None yet</b><span class="muted">where the next start would write</span></span><span class="acqmeta"></span>') +

@@ -8,6 +8,10 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **Monitor, Old events**: *Which nights, and what comes next* names the nights that asked for the compression of
+  their events, each with its rule, how far it is, and when its next event is old enough; then the next events, in
+  order. The rule of a night is also said in its line of *Files & folders* and under the source in the Viewer, and
+  the block is shown as soon as one night asked for it, even with nothing to do.
 - **For a trial of the ageing**, `METEORLINK_AGEING_DAY_S` in the environment of Campaign shortens the days its rules count
   (a developer setting, `docs/dev/testing.md`); Monitor says **TRIAL** in *Old events* while it is set.
 - **FMDT log** (Monitor, at the right of the title of the *Detection* tiles): opens the console of FMDT in Logs, for

@@ -123,3 +123,8 @@ h3.pathsH .sub { font-size: var(--fs-sm); font-weight: 400; color: var(--text-mu
 #logUnits .fold:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; border-radius: var(--r-sm); }
 #logUnits tr.procrow td { padding-top: var(--sp-1); padding-bottom: var(--sp-1); font-size: var(--fs-sm); color: var(--text-muted); }
 #logUnits tr.procrow td:first-child { padding-left: calc(var(--sp-3) + 1.6em); }
+
+/* Old events: the nights that asked for it and the next events, unfolded by "Which nights" (monitor/ageing.js) */
+#ageNext { margin: var(--sp-2) 0; } #ageNext > summary { cursor: pointer; color: var(--text-muted); font-size: var(--fs-sm); }
+#ageNextIn { overflow-x: auto; } .agenext { margin: var(--sp-2) 0; font-size: var(--fs-sm); border-collapse: collapse; }
+.agenext th { text-align: left; font-weight: 600; color: var(--text-muted); } .agenext :is(th, td) { padding: 2px var(--sp-3) 2px 0; vertical-align: top; } .agenext td.mono { min-width: 12rem; }

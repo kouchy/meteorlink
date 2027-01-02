@@ -61,7 +61,7 @@ DAY = trial_day() or 86400.0   # (read once: Campaign and the program it starts 
 STEADY_S = 3600.0             # the clock must have gone on without a leap for that long
 LEAP_S = 120.0                # ... a leap: that far from the pace of the machine
 ROW = 3                       # events that fail one after the other end a turn
-SHOWN = 50                    # events named in summary()
+SHOWN = 50                    # events named in summary(), and folders
 
 Event = collections.namedtuple("Event", "folder name utc size held rule dated")   # held: the room its raw file takes on the disk (blocks); dated: its date can be trusted
 Act = collections.namedtuple("Act", "event why gain")                       # why: "age" or "room"; gain: bytes, estimated
@@ -189,6 +189,31 @@ def look(folder, boot, ours=False, now=None):
     return sorted(out, key=lambda e: (e.utc, e.name)), None
 
 
+def ruled(folder):
+    """What the launches of the folder of a camera ask of its events, for who shows it: {"rules": [{"days", "free_gb", "quality"}], each
+    once, "videos": the events of these launches that are videos, "raw": those that are raw, whatever may be done of them}. None when no launch of it has a rule. Nothing is decided from it."""
+    paths = layout.Paths(folder)
+    rules = {r["n"]: asked(r) for r in launches.read(paths.acquisition)}
+    if not any(rules.values()):
+        return None
+    try:
+        names = os.listdir(paths.events)
+    except OSError:
+        names = []
+    videos = raw = 0
+    for f in names:
+        name, ext = os.path.splitext(f)
+        m = events.NAME_RE.fullmatch(name) if ext in (events.VIDEO_EXT, segz.EXT, ".bin") else None
+        if m and rules.get(int(m.group(2))):
+            videos, raw = videos + (ext == events.VIDEO_EXT), raw + (ext != events.VIDEO_EXT)
+    out = []
+    for r in rules.values():
+        r = r and {k: r[k] for k in ("days", "free_gb", "quality")}
+        if r and r not in out:
+            out.append(r)
+    return {"rules": out, "videos": videos, "raw": raw}
+
+
 class Clock:
     """Whether the dates can be trusted to say how old an event is: good(synced) gives None, or why not. Asked now and then; the
     clock must have been good, and have kept the pace of the machine, for STEADY_S."""
@@ -274,26 +299,45 @@ def survey(folders, boot, now=None, clock=None, stop=None):
     """One look at these folders: {"t", "clock", "folders" (with a rule, looked at), "raw" (their events still raw), "todo" (Acts),
     "left" ([(folder, why)]), "took_s"}. Nothing is written. None when stop() said so meanwhile."""
     t0, now = time.monotonic(), time.time() if now is None else now
-    evs, left, seen = [], [], 0
+    evs, left, seen, nights = [], [], 0, {}
     for d in folders:
         if stop and stop():
             return None
         try:
             got, why = look(d, boot, now=now)
+            asks = ruled(d)
         except (OSError, ValueError) as e:
-            got, why = [], "it cannot be read (%s)" % e
+            got, why, asks = [], "it cannot be read (%s)" % e, None
         if why:
             left.append((d, why))
+        if asks:
+            # raw: every raw event of its launches; may: those that may be encoded (not those given up, that failed today, cut...)
+            nights[d] = dict(asks, folder=d, may=len(got), raw_bytes=sum(e.held for e in got), left=why,
+                             undated=sum(1 for e in got if not e.dated))
         seen += bool(got)
         evs += got
+    todo = decide(evs, free_of({e.folder for e in evs}), now, clock)
+    for a in todo:
+        n = nights.get(a.event.folder)
+        if n is not None:
+            n["now"], n["gain"] = n.get("now", 0) + 1, n.get("gain", 0) + a.gain
+    doing = {(a.event.folder, a.event.name) for a in todo}
+    for e in evs:   # when the first of those that wait for their age is old enough (a date that can be trusted)
+        n = nights.get(e.folder)
+        if n is not None and clock is None and e.dated and e.rule["days"] is not None and (e.folder, e.name) not in doing:
+            n["next_t"] = min(n.get("next_t", math.inf), e.utc + e.rule["days"] * DAY)
     return {"t": now, "clock": clock, "folders": seen, "raw": len(evs), "raw_bytes": sum(e.held for e in evs),
-            "todo": decide(evs, free_of({e.folder for e in evs}), now, clock), "left": left, "took_s": round(time.monotonic() - t0, 2)}
+            "todo": todo, "left": left, "took_s": round(time.monotonic() - t0, 2), "nights": list(nights.values())}
 
 
 def summary(s):
     """A survey in plain values, for a page or a file: counts, and the first SHOWN events."""
     todo = s["todo"]
     return dict({k: s[k] for k in ("t", "clock", "folders", "raw", "raw_bytes", "took_s")},
+                # the folders whose launches asked for it, those with something to do first: "now" events would be encoded, "next_t"
+                # is when the first of the others is old enough (none: they wait for want of room only, or their dates say nothing)
+                nights=sorted(s.get("nights") or [], key=lambda n: (-n.get("now", 0), n.get("next_t", math.inf), n["folder"]))[:SHOWN],
+                ruled=len(s.get("nights") or []),
                 todo={"events": len(todo), "age": sum(1 for a in todo if a.why == "age"), "room": sum(1 for a in todo if a.why == "room"),
                       "bytes": sum(a.event.held for a in todo), "gain": sum(a.gain for a in todo)},
                 first=[{"folder": a.event.folder, "event": a.event.name, "why": a.why, "days": round((s["t"] - a.event.utc) / DAY, 1),

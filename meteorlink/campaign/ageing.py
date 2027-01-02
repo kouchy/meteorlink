@@ -24,6 +24,7 @@ from meteorlink.recording import ageing, encode, encoder
 from meteorlink.campaign import codec, disks, keepmode, nightctl
 
 EVERY_S = 600.0
+NEXT = 10                     # events named to Monitor: the next ones
 QUALITY = "h264_10_high"
 STOP_S = 10.0          # the program is asked to stop, then killed (what it was at is left whole either way)
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -137,9 +138,9 @@ def shown():
     """What Monitor shows, None when no night asked for it, nothing was ever done, nothing is paused and no trial shortens the days."""
     s = state()
     w = s.get("work") or {}
-    if not (s.get("trial_day_s") or s.get("folders") or s.get("left_count") or s["total"]["done"] or s["paused"] or w.get("failed") or w.get("kept")):
+    if not (s.get("trial_day_s") or s.get("folders") or s.get("ruled") or s.get("left_count") or s["total"]["done"] or s["paused"] or w.get("failed") or w.get("kept")):
         return None
-    return dict({k: v for k, v in s.items() if k != "first"}, left=(s.get("left") or [])[:5])
+    return dict(s, first=(s.get("first") or [])[:NEXT], left=(s.get("left") or [])[:5])
 
 
 def _count(x):

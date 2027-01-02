@@ -205,6 +205,16 @@ export function fmtDur(s) {
   const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
   return (neg ? '-' : '') + (h ? h + 'h' + String(m).padStart(2, '0') : m + 'm' + String(x).padStart(2, '0') + 's');
 }
+// What becomes of the events of a night later, when it asked for it at its start (campaign/ageing.py, in the status): {rule: "after 30
+// days", state: "12 of 40 events compressed", n: what the status says of this folder}. null when nothing is asked, or not known yet.
+// The counts are those of the last look at the nights: once a turn began after it, the state says of when it is.
+export function ageOf(folder, st = ST) {
+  const n = ((st && st.ageing && st.ageing.nights) || []).find(x => x.folder === folder);
+  if (!n) return null;
+  const one = r => [r.days != null ? `after ${Number(r.days)} day${r.days === 1 ? '' : 's'}` : '', r.free_gb != null ? `under ${Number(r.free_gb)} GB free` : ''].filter(Boolean).join(' or ');
+  const all = n.videos + n.raw, A = st.ageing, old = A.work && A.work.since > (A.t || 0) && A.t ? ` at ${new Date(A.t * 1000).toISOString().slice(11, 16)} UTC` : '';
+  return {n, rule: 'events compressed ' + [...new Set(n.rules.map(one))].join('; '), state: n.left ? 'left alone' : !all ? 'no event yet' : !n.raw ? `all ${all} compressed` : `${n.videos} of ${all} compressed${old}`};
+}
 export const num = (v, d = 0) => v == null || isNaN(v) ? '—' : Number(v).toFixed(d);
 // ---------------- header clock: the machine's time (GPS-disciplined), ticking every second, UTC and local time ----------------
 // the offset between the machine and this computer is taken from each status (every 5 s): the clock shown is the machine's,

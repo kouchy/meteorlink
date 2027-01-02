@@ -196,7 +196,8 @@ def test_turn(base):
         check("paused: kept in a file, nothing is started; then again", asks.change({"paused": True})[1]["paused"] is True and shown()["paused"] is True and len(began) == 1
               and asks.change({"paused": False})[1]["paused"] is False and shown() and len(began) == 2 and asks.change({"paused": "no"})[0] == 400)
         got = asks.shown()
-        check("what Monitor shows: no list of events; nothing at all when no night asked for it", got["raw"] == 6 and "first" not in got and json.dumps(got, allow_nan=False))
+        check("what Monitor shows: the next events, a few, and the nights that asked; nothing at all when no night asked for it", got["raw"] == 6 and len(got["first"]) <= asks.NEXT
+              and [n["raw"] for n in got["nights"]] and got["ruled"] == len(got["nights"]) and json.dumps(got, allow_nan=False), got)
         asks._set(waiting=None, folders=0, work=None)
         check("...", asks.shown() is None and asks.change({"paused": True})[0] == 200 and asks.shown()["paused"] is True and asks.change({"paused": False})[0] == 200)
         asks._WAKE.clear()
@@ -246,6 +247,13 @@ def test_work(base):
     others = tree(young.folder), tree(full.folder)
     todo = lambda clock=None, **k: ageing.survey([c.folder for c in (a, b, young, full)], "boot-now", NOW, clock)["todo"]
     told = []
+    N = lambda: {n["folder"]: n for n in ageing.summary(ageing.survey([c.folder for c in (a, b, young, full)], "boot-now", NOW, None))["nights"]}
+    by = N()
+    check("the nights that asked for it are named with their rule, what is to do now and when the next one is old enough; the others are not",
+          len(N()) == 3 and all(n["rules"] == [{k: RULE.get(k) for k in ("days", "free_gb", "quality")}] and (n["videos"], n["raw"], n["may"], n["undated"]) == (0, 3, 3, 0) for n in by.values())
+          and (by[a.folder].get("now"), by[b.folder].get("now"), by[young.folder].get("now")) == (3, 3, None) and "next_t" not in by[a.folder]
+          and NOW < by[young.folder]["next_t"] <= NOW + RULE["days"] * 86400 and ageing.summary(ageing.survey([c.folder for c in (a, b, young, full)], "boot-now", NOW, None))["ruled"] == 3, N())
+    check("... a clock that cannot be trusted gives no date", all("next_t" not in n for n in ageing.summary(ageing.survey([young.folder], "boot-now", NOW, "leap"))["nights"]))
     w = ageing.Worker("boot-now", tell=told.append)
     why = w.run(todo())
     check("the old events of the nights that asked for it are videos, which read back as their frames", why is None and (w.done, w.failed) == (6, 0) and ended(a, F[a]) and ended(b, F[b])
@@ -255,6 +263,8 @@ def test_work(base):
     check("... said one by one, the oldest first, and written in the journal of their night", [x["done"] for x in told if "done" in x] == sorted(F[a]) + sorted(F[b]) and w.raw_bytes > w.bytes > 0
           and [json.loads(x)["event"] for x in open(os.path.join(a.p.events, encoder.JOURNAL))] == sorted(F[a]), told)
     check("nothing is left to do", todo() == [])
+    by = N()
+    check("... and the nights say so: their events are videos", (by[a.folder]["videos"], by[a.folder]["raw"], by[a.folder]["may"], by[a.folder].get("now")) == (3, 0, 0, None) and ageing.ruled(full.folder) is None, by[a.folder])
 
 
 def test_no_gain(base):
@@ -270,6 +280,8 @@ def test_no_gain(base):
         check("videos that make no room: every raw file is as it was, no video is left, and it is not a failure", why is None and (w.done, w.failed, w.kept) == (0, 0, 3)
               and only(now) == only(before) and sum("kept" in x for x in told) == 3, (why, w.done, w.failed, w.kept, now, before))
     check("... they are never tried again", todo() == [] and right(cam, F))
+    n = ageing.survey([cam.folder], "boot-now", NOW, None)["nights"][0]
+    check("... and the night says that they stay raw", (n["videos"], n["raw"], n["may"]) == (0, 3, 0), n)
     b = night(os.path.join(base, "no_gain"), "b", t=T0 + 5000)
     ev, name = b.p.events, sorted(firsts(b))[0]
     at = ageing.encoder._at
