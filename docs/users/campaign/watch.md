@@ -182,8 +182,10 @@ home, to change before a night in the field. These ask you to act:
 - **Meteors**: the last twelve FMDT found, the newest first, with their time, their duration and their length in the image. One that
   FMDT takes back (it turned out to be noise) leaves the list. **Viewer** opens the Viewer just before the meteor; a click on the
   rest plays [its clip](../viewer.md#play-a-clip).
-- **Events**, for a night that keeps [the meteors only](start.md#keep-the-full-recording-or-the-meteors-only): the
-  last events written. The **Keeper** tile says **REMOVES** while the program that removes the images runs, how many
+- **Events**, for a night that keeps [the meteors only](start.md#keep-the-full-recording-or-the-meteors-only): how many
+  pieces of the recording were kept, and a reminder of what is removed. The list unfolds to the last thirty, each with its time, its duration, its frames,
+  its size, whether it is still raw or was [compressed since](start.md#compress-the-old-events-later) (*video*), and **Viewer**, which opens the night there.
+  An event is a meteor with its margins, or several close ones: there are fewer events than meteors. The **Keeper** tile says **REMOVES** while the program that removes the images runs, how many
   segments went, and how far behind the camera it is. An alert says so when nothing is removed although it was asked
   (the keeper stopped, a condition of the mode that no longer holds): the night is then recorded in full, and the
   disk fills at the rate of the camera. With this mode the hours left on the disk are an estimate. Once the night

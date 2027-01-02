@@ -330,8 +330,16 @@ export function render(s) {
       : K.asked && K.why ? `${K.why}.`
       : K.key ? `Trial key: camera ${K.key.camera}, nights under ${K.key.folder}. The whole night is recorded; nothing is removed.`
       : K.key_problem ? K.key_problem : 'The trial key is gone: no keeper is started any more.';
-    $('#kevents').innerHTML = (K.events || []).length ? K.events.map(n => `<tr><td class="mono">${esc(n)}</td></tr>`).join('')
-      : '<tr><td class="muted">no event yet</td></tr>';
+    // the last events written, each a line: when, how long, how large, raw or encoded since (Old events), and the Viewer on it
+    const E = K.events_info || (K.events || []).map(name => ({name})), folder = s.paths && !s.paths.planned ? s.paths.folder : null;
+    const size = b => b >= 1e9 ? num(b / 1e9, 1) + ' GB' : b >= 1e6 ? num(b / 1e6) + ' MB' : num(b / 1e3) + ' kB';
+    const html = E.map(e => `<tr title="${esc(e.name)}"><td class="mono">${e.utc != null ? new Date(e.utc * 1000).toISOString().slice(11, 19) : esc(e.name)}</td>` +
+      `<td>${e.seconds != null ? num(e.seconds, 1) + ' s' : ''}</td><td>${e.frames != null ? `${e.frames} frame${e.frames === 1 ? '' : 's'}` : ''}</td>` +
+      `<td>${e.bytes != null ? size(e.bytes) : ''}</td><td>${e.video == null ? '' : e.video ? 'video' : 'raw'}</td>` +
+      `<td>${folder && e.utc != null ? `<button class="btn small" type="button" data-evview="${esc(JSON.stringify({f: folder, t: e.utc}))}" title="Show it in the Viewer">Viewer</button>` : ''}</td></tr>`).join('');
+    const box = $('#keventsBox'), n = K.n_events || 0; box.hidden = !E.length;
+    $('#keventsSum').textContent = n > E.length ? `The last ${E.length} of ${n} events` : `The ${E.length === 1 ? 'event' : E.length + ' events'}`;
+    if ($('#kevents').dataset.html !== html) { $('#kevents').innerHTML = html; $('#kevents').dataset.html = html; }   // (a button being pressed is not replaced)
   }
   keepLeft(s.keep_left || []); ageing(s.ageing);
   // (the messages of the camera and its final summary are in Logs: the title of its tiles leads there, once a night has a log)

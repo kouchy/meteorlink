@@ -313,6 +313,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- **Monitor, Events** (a night that keeps its meteors only): the list is folded, and each event is a line one can
+  read: its time, duration, frames, size, raw or video, and a *Viewer* button that opens the night on it.
 - **Monitor**: *Old events* is beside *Meteors* when the window is wide enough (Advanced), under it otherwise.
 - **Viewer, Objects list**: a blue border, as around the timeline, while the ↑ ↓ keys go from one row to the next (after
   a click on a row).

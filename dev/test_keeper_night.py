@@ -284,6 +284,16 @@ def test_end(tmp):
     open(os.path.join(out, "events", "evt_20261220_000000_L1_F5.bin"), "wb").close()
     info = status.keeper_info(out, {"keep": {"mode": "witness"}}, {}, time.time())
     check("Monitor is given the events of the folder", info.get("events") == ["evt_20261220_000000_L1_F5"] and info.get("n_events") == 1, info)
+    check("... each with what is known of it: here a file without its sheet, raw and empty", info.get("events_info") == [{"name": "evt_20261220_000000_L1_F5", "bytes": 0, "video": False}], info.get("events_info"))
+    with open(os.path.join(out, "events", "evt_20261220_000000_L1_F5.json"), "w") as f:
+        json.dump({"version": 1, "event": "evt_20261220_000000_L1_F5", "frames": 50, "first_ut": "20261220_000000.000000", "last_ut": "20261220_000001.960000"}, f)
+    os.utime(os.path.join(out, "events"), None)
+    status.KEEP_NAMES.clear()
+    status.KEEP_SHEETS.clear()
+    line = status.keeper_info(out, {"keep": {"mode": "witness"}}, {}, time.time())["events_info"][0]
+    check("... and with its sheet: when, how long, how many frames", (line.get("frames"), line.get("seconds"), line.get("video")) == (50, 1.96, False)
+          and abs(line.get("utc", 0) - 1797724800.0) < 1, line)
+    os.remove(os.path.join(out, "events", "evt_20261220_000000_L1_F5.json"))
     files = sorted(os.listdir(os.path.join(out, "recording")))
     check("... and nothing of recording/ was touched by it", len(files) >= 1 and all(n.endswith(".bin") for n in files), files)
 

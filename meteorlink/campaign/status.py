@@ -728,7 +728,38 @@ def build_status():
     return r
 
 
-KEEP_NAMES = {}   # folder of events -> (its mtime, how many events, the last ones): of the last folder asked
+KEEP_NAMES = {}   # folder of events -> (its mtime, how many events, the last ones, what is known of them): of the last folder asked
+KEEP_SHEETS = {}  # (folder, event) -> what its sheet says, read once: a sheet never changes (the last ones of the last folders asked)
+KEEP_LAST = 30
+
+
+def _event_line(folder, name):
+    """An event for Monitor: {"name", "utc" (of its first frame), "frames", "seconds", "bytes" (of its file of frames), "video": it was
+    encoded since}. What cannot be read is left out: the name is always there."""
+    from meteorlink.recording import events
+    from meteorlink.recording.keep import _utc
+    out = {"name": name}
+    try:
+        p = events.images_path(folder, name)   # (its file may have become a video since: looked at each time)
+        if p:
+            out.update(bytes=os.path.getsize(p), video=p.endswith(events.VIDEO_EXT))
+        said = KEEP_SHEETS.get((folder, name))
+        if said is None:
+            s, said = events.read(folder, name), {}
+            a, b = _utc(str(s.get("first_ut") or "")), _utc(str(s.get("last_ut") or ""))
+            if isinstance(s.get("frames"), int) and not isinstance(s["frames"], bool):
+                said["frames"] = s["frames"]
+            if a is not None:
+                said["utc"] = a
+                if b is not None and b >= a:
+                    said["seconds"] = round(b - a, 3)
+            if len(KEEP_SHEETS) > 20 * KEEP_LAST:
+                KEEP_SHEETS.clear()
+            KEEP_SHEETS[(folder, name)] = said
+        out.update(said)
+    except Exception:   # noqa: BLE001 (a disk that does not answer, a sheet that is none: the line says less)
+        pass
+    return out
 
 
 def keeper_info(out, plan, run, now):
@@ -747,20 +778,22 @@ def keeper_info(out, plan, run, now):
         state = state if isinstance(state, dict) else None
         if state and isinstance(state.get("t"), (int, float)):
             state["age_s"] = now - state["t"]
-        try:   # (the folder is listed again only when it changed: this is asked at each status)
+        try:   # (the folder is listed again only when it changed, which the state file of a keeper at work does often; the sheets are read once)
             at = os.stat(folder).st_mtime_ns
             if KEEP_NAMES.get(folder, (None,))[0] != at:
                 names = events.names(folder)
+                last = names[-KEEP_LAST:][::-1]
+                got = (at, len(names), last, [_event_line(folder, n) for n in last])
                 KEEP_NAMES.clear()
-                KEEP_NAMES[folder] = (at, len(names), names[-30:][::-1])
-            n_events, last = KEEP_NAMES[folder][1:]
+                KEEP_NAMES[folder] = got
+            n_events, last, lines = KEEP_NAMES[folder][1:]
         except Exception:   # noqa: BLE001
-            n_events, last = None, []
+            n_events, last, lines = None, [], []
         asked = keepmode.by_start(plan)
         return {"key": None if asked else key and {"camera": key["camera"], "folder": key["folder"], "mode": key["mode"]},
                 "key_problem": None if asked else why, "mode": keep.get("mode"), "by": keep.get("by"), "asked": keep.get("asked"),
                 "margin_s": keep.get("margin_s"), "buffer_s": keep.get("buffer_s"),
-                "why": keep.get("why"), "runner": mine, "state": state, "n_events": n_events, "events": last}
+                "why": keep.get("why"), "runner": mine, "state": state, "n_events": n_events, "events": last, "events_info": lines}
     except Exception as e:   # noqa: BLE001
         return {"error": "%s: %s" % (type(e).__name__, e)}
 

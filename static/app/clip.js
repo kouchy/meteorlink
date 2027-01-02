@@ -2,7 +2,7 @@ import {$, esc, notify, num} from './base/core.js';
 import {rLoadInfo} from './replay/load.js';
 import {rLoadSources, rSelect, rSrcValue} from './replay/groundtruth.js';
 import {rSeek} from './replay/overlays.js';
-import {R, rLeadOf, rTotal} from './replay/source.js';
+import {R, rFps, rGone, rLeadOf, rTotal} from './replay/source.js';
 import {cropMargin, cropMarginSet} from './replay/video.js';
 import {tabFromHash} from './shell.js';
 import {loadDefaults} from './start/form.js';
@@ -65,6 +65,23 @@ async function toViewer(c) {   // the Viewer, on this night, a few frames before
   if (!moved && c.b < rTotal()) rSeek(rLeadOf({gbeg: c.a, gend: c.b}));
   else notify('warn', 'The frames of this night were numbered again: choose the object in the list of the Viewer.');
 }
+// The Viewer on this night, at this time (an event of Monitor: its first frame, by the times of the segments)
+async function toViewerAt(c) {
+  const v = 'night:' + c.f, tab = document.querySelector('nav button[data-tab=replay]');
+  if (rSrcValue() !== v) await rLoadSources(v);
+  if (!tab.classList.contains('active')) tab.click();
+  if (rSrcValue() !== v) await rSelect(v);
+  if (rSrcValue() === v && R.info) await rLoadInfo(false);   // (a night that runs grew since)
+  if (rSrcValue() !== v || !R.info) return;
+  const B = (R.info.bands || []).filter(b => b[2] != null), fps = rFps(), holds = b => c.t < b[2] + b[1] / fps + 1; let at = null;
+  for (const b of B) if (b[2] <= c.t + 0.5 / fps && (!at || (holds(b) && !holds(at)) || (holds(b) === holds(at) && b[2] >= at[2]))) at = b;   // the segment that holds it, the latest one
+  if (!at || !holds(at)) return notify('warn', 'This moment is not in the frames of the night as the Viewer has them: choose it in the timeline.');
+  let g = Math.max(0, Math.min(rTotal() - 1, at[0] + at[1] - 1, at[0] + Math.round((c.t - at[2]) * fps)));
+  // (a time counted from the start of a segment is a few frames off: beside the event, in what was not kept, its first or last frame is taken)
+  const gone = rGone(g), near = 5 * fps;
+  if (gone) g = gone[1] + 1 < rTotal() && gone[1] + 1 - g <= near && !rGone(gone[1] + 1) ? gone[1] + 1 : gone[0] > 0 && g - (gone[0] - 1) <= near && !rGone(gone[0] - 1) ? gone[0] - 1 : g;
+  rSeek(g);
+}
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
 export function init() {
@@ -106,6 +123,7 @@ export function init() {
   }, true);
   document.addEventListener('click', e => {   // clip links of Monitor and of the Viewer: the clips of the same list follow
     const b = e.target.closest('[data-viewer][data-clip]'); if (b) { e.preventDefault(); toViewer(of(b)); return; }
+    const ev = e.target.closest('[data-evview]'); if (ev) { e.preventDefault(); toViewerAt(JSON.parse(ev.dataset.evview)); return; }
     const a = e.target.closest('a.cliplink'); if (!a) return;
     e.preventDefault(); e.stopPropagation();
     const L = [...a.closest('table').querySelectorAll('a.cliplink')];

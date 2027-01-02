@@ -51,7 +51,7 @@ export function ageing(a) {
   const sig = [word, note, html, list].join('\n');
   if (sig === drawn) return;   // (a button being pressed is not replaced)
   drawn = sig;
-  $('#ageWord').textContent = word; $('#ageNote').innerHTML = note; $('#ageRows').innerHTML = html;
+  $('#ageWord').textContent = `(${word})`; $('#ageNote').innerHTML = note; $('#ageRows').innerHTML = html;
   $('#ageNext').hidden = !list; $('#ageNextIn').innerHTML = list;   // (its <details> stays as it was, open or not)
   $('#ageNextSum').textContent = `Which nights, and what comes next (${many((a.ruled != null ? a.ruled : (a.nights || []).length), 'night')})`;
   const b = $('#ageBtn'); b.textContent = a.paused ? 'Go on' : 'Pause'; b.dataset.pause = a.paused ? '' : '1';

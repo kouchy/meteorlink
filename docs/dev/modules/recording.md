@@ -464,7 +464,7 @@ nothing `unread` and no `why`.
 
 After each turn the keeper rewrites `events/keeper_state.json` (when it changed, and every 30 s): what the turn found,
 for who shows it. Nothing reads it back to decide anything. The status of Campaign (`status.keeper_info`) gives Monitor
-what Start asked or the trial key as long as its file is there, what the runner says of its keeper, that state and the last events: a
+what Start asked or the trial key as long as its file is there, what the runner says of its keeper, that state and the last events (`events`: their names; `events_info`: `{name, utc, seconds, frames, bytes, video}` of each, as far as its sheet and its file tell): a
 **Keeper** tile (events written, segments it would remove, how far behind it is) and the list of the events.
 
 <a id="the-mode-that-removes"></a>

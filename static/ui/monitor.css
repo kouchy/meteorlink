@@ -128,3 +128,6 @@ h3.pathsH .sub { font-size: var(--fs-sm); font-weight: 400; color: var(--text-mu
 #ageNext { margin: var(--sp-2) 0; } #ageNext > summary { cursor: pointer; color: var(--text-muted); font-size: var(--fs-sm); }
 #ageNextIn { overflow-x: auto; } .agenext { margin: var(--sp-2) 0; font-size: var(--fs-sm); border-collapse: collapse; }
 .agenext th { text-align: left; font-weight: 600; color: var(--text-muted); } .agenext :is(th, td) { padding: 2px var(--sp-3) 2px 0; vertical-align: top; } .agenext td.mono { min-width: 12rem; }
+/* Events of a night that keeps its meteors only: the list unfolds (monitor/status.js) */
+#keventsBox > summary { cursor: pointer; color: var(--text-muted); font-size: var(--fs-sm); margin: var(--sp-2) 0; } #kevents td { white-space: nowrap; font-size: var(--fs-sm); padding: var(--sp-1) var(--sp-2); vertical-align: middle; }
+#kevents .btn { height: auto; padding: 1px var(--sp-2); font-size: var(--fs-xs); } #kevents td:last-child { width: 1%; }
