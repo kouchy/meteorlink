@@ -47,7 +47,7 @@ The buttons of the timeline:
 |---|---|
 | go to a moment | click, or drag along the night |
 | go to an object, or select it | click its marker: what a click would take is lit under the pointer |
-| zoom | the wheel, or ++arrow-up++ / ++arrow-down++ |
+| zoom | the wheel, or ++shift+arrow-up++ / ++shift+arrow-down++. After a click in the Timeline block, ++arrow-up++ / ++arrow-down++ alone zoom too: its frame is lit while they do |
 | move along a zoomed timeline | drag the frame of the strip under it, which shows the whole night; a click on the strip goes there. The playhead stays where it is |
 | see the whole night again | double-click, or ++d++ |
 

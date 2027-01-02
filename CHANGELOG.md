@@ -305,6 +305,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- **Viewer, zoom of the timeline with the keys**: Shift + ↑ / ↓ zooms from everywhere; ↑ / ↓ alone zoom only after a
+  click in the Timeline block, whose frame is then lit. Elsewhere they scroll the page again, as in any page; after a
+  click on a row of the list they still go to the row above / below.
 - **The messages of the camera and its final summary are read in Logs**, no longer at the bottom of Monitor, where they
   were a second copy of the log of the camera driver. **Camera log**, at the right of the title of the *Acquisition*
   tiles, opens that log; once the night is over, its *Final summary* is above it.

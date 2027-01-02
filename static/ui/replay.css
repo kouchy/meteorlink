@@ -439,6 +439,7 @@ button.btn.primary.kflash { background: var(--accent); border-color: var(--accen
 #ol_bar:is(.sized, .side) #r_list th { background: linear-gradient(var(--surface-pop), var(--surface-pop)), var(--page); }   /* (never see-through: the rows pass under it) */
 #gt_bar.sized:not(.side) .gt-body, #dl_bar.sized:not(.side) .dl-body { height: var(--below-h); overflow: auto; }
 #tl_bar { border: 1px solid var(--border); border-radius: var(--r-lg); padding: var(--sp-2) var(--sp-3); margin-top: var(--sp-2); }
+#tl_bar.haskeys:not(.folded, .notl) { border-color: var(--accent-border); }   /* the last click was in it: ↑ ↓ zoom the timeline (navigate.js) */
 #tl_bar .tl-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-2); min-height: var(--ctl-h-sm); }
 #tl_bar .tl-head > b { color: var(--text-strong); font-size: var(--fs-md); margin-right: var(--sp-2); }
 #tl_bar .tl-head .btn { height: var(--ctl-h-sm); padding: 0 var(--sp-2); font-size: var(--fs-sm); background: transparent; }

@@ -43,8 +43,8 @@ The five keys to know first:
 
 | Keys or mouse | What |
 |---|---|
-| ++arrow-up++ / ++arrow-down++ | zoom in / out; after a click on a row of the list of objects: the row above / below |
-| ++shift+arrow-up++ / ++shift+arrow-down++ | zoom, always |
+| ++shift+arrow-up++ / ++shift+arrow-down++ | zoom in / out, from everywhere |
+| ++arrow-up++ / ++arrow-down++ | after a click in the Timeline block (its frame is lit): zoom in / out; after a click on a row of the list of objects: the row above / below; elsewhere: the page scrolls, as in any page |
 | ++d++, or double-click | the whole timeline |
 | wheel | zoom at the pointer, unless **Wheel zoom** is off (then the wheel scrolls the page) |
 | left click | go to this frame; on a marker: select the object |

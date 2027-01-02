@@ -134,7 +134,7 @@ const HTML = `
     <b>Timeline</b><span class="fold-sum" data-sum="tb"></span><button class="btn foldbtn" type="button" data-fold="tb" aria-expanded="true" title="Fold the timeline to one line, or unfold it (or click the title)" aria-label="Fold or unfold the timeline"><ui-icon name="chevron-up"></ui-icon></button>
     <button class="btn" type="button" data-adv="state" data-fold="tl" aria-pressed="false" title="A lower timeline: more room for the rest (again: as high as before)">↕ Low</button>
     <button class="btn" type="button" data-adv="only" id="tl_det" aria-pressed="true" title="Show or hide the details under the timeline: its legend, and the line that says which frame is shown (time, segment, frame, levels...)">Details</button>
-    <button class="btn" type="button" data-adv="state" id="r_wheel" title="Zoom of the timeline with the mouse wheel: on / off (off: the wheel scrolls the page as usual; the ↑ ↓ keys still zoom, with Shift after a click on a row of the list)">Wheel zoom: on</button>
+    <button class="btn" type="button" data-adv="state" id="r_wheel" title="Zoom of the timeline with the mouse wheel: on / off (off: the wheel scrolls the page as usual; Shift + ↑ ↓ still zooms, and ↑ ↓ alone after a click in this block)">Wheel zoom: on</button>
     <span class="tl-marks rnav" role="group" aria-label="Passage to download">
       <button class="btn" type="button" id="tl_ma" aria-pressed="false" title="Start of the passage to download: the frame shown (i)">⟦ Start</button>
       <button class="btn" type="button" id="tl_mb" aria-pressed="false" title="End of the passage to download: the frame shown (o). Video, frames and metadata are then of this passage">End ⟧</button>

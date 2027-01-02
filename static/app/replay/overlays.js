@@ -29,7 +29,7 @@ export function rShownW(c) {
 const KEYS = [
   ['Playback', [['Space', 'play / pause'], ['← / →', 'one step back / forward (1 frame at ×1, 2 at ×2…)'], ['Shift + ← / →', '25 steps'],
     ['n / p', 'next / previous meteor'], ['b', 'begin: back to the first frame'], ['l', 'back to live (recorded night: last frame)']]],
-  ['Timeline', [['↑ / ↓', 'zoom in / out (after a click in the list: row above / below)'], ['Shift + ↑ / ↓', 'zoom, always'],
+  ['Timeline', [['Shift + ↑ / ↓', 'zoom in / out, from everywhere'], ['↑ / ↓', 'zoom in / out, after a click in the Timeline block (after a click in the list: row above / below)'],
     ['d / double-click', 'the whole timeline', 'km'], ['wheel', 'zoom at the pointer, unless “Wheel zoom” is off', 'm'],
     ['left\u00a0click', 'go to this frame; on a marker: select the object', 'm'], ['left\u00a0click + drag', 'hold the button and move: travel along the night', 'm'],
     ['i / o', 'start / end of the passage to download = this frame (drag their flags to move them)', 'km'],

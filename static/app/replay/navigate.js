@@ -84,12 +84,13 @@ const rWheelOn = () => store('r_wheel') !== '0';
 function rWheelShow() { const b = $('#r_wheel'), on = rWheelOn(); b.toggleAttribute('data-changed', !on); b.textContent = 'Wheel zoom: ' + (on ? 'on' : 'off'); b.classList.toggle('primary', on); }   // a switch, not an alarm: lit when on, quiet when off
 function rZoomAll() { R.v0 = 0; R.v1 = Math.max(1, rTotal()); rDrawTimeline(); }   // the whole timeline (double-click, d)
 // ↑ / ↓ with an object selected in the list: the row above / below in the list, as it is sorted and filtered (same as a click on it).
-// false when the object was not picked in the list: the keys zoom the timeline then
-// The keys walk the list only when the object was picked IN the list (the last click was on one of its rows): an object
-// picked on the timeline or in the image leaves them to the zoom.
-let LIST_NAV = false;
+// Whose the ↑ ↓ keys are, KEY_AT: the place of the last click (or of the focus, with the keyboard). 'list', a row of the
+// list of the objects: they walk the list. 'tl', the Timeline block: they zoom it. Elsewhere they are left to the page,
+// which scrolls; Shift + ↑ ↓ zooms from everywhere.
+let KEY_AT = '';
+function keyAt(at) { KEY_AT = at; const t = $('#tl_bar'); if (t) t.classList.toggle('haskeys', at === 'tl'); }
 function rListMove(dir) {
-  if (!LIST_NAV) return false;
+  if (KEY_AT !== 'list') return false;
   // several rows are selected together when one label holds several FMDT tracks: the row after the last / before the first
   const S = [...document.querySelectorAll('#r_list tr.selrow')].map(r => +r.dataset.i).sort((a, b) => a - b); if (!S.length) return false;
   // from the row last clicked / reached (the rows of a group are apart when the list is sorted by another column),
@@ -360,14 +361,20 @@ export function init() {
   })();
   $('#r_wheel').onclick = () => { store('r_wheel', rWheelOn() ? '0' : '1'); rWheelShow(); rDrawTimeline(); };
   rWheelShow();
-  document.addEventListener('pointerdown', e => { LIST_NAV = !!e.target.closest('#r_list tr[data-i]'); }, true);
+  document.addEventListener('pointerdown', e => keyAt(e.target.closest('#r_list tr[data-i]') ? 'list' : e.target.closest('#tl_bar') ? 'tl' : ''), true);
+  // (the keyboard: Tab into the Timeline block gives it the keys, Tab out of it takes them back)
+  document.addEventListener('focusin', e => { const t = e.target.closest ? e.target : null; if (t && !(t.closest('#r_list') && KEY_AT === 'list')) keyAt(t.closest('#tl_bar') ? 'tl' : ''); });
   document.addEventListener('keydown', e => {
     // a field, a list or a slider keeps its keys; a box just ticked (auto-advance, Auto levels) keeps Space and Enter only
     const ae = document.activeElement, box = ae.tagName === 'INPUT' && ae.type === 'checkbox' && e.key !== ' ' && e.key !== 'Enter';
     if (!$('#tab-replay').classList.contains('active') || (/INPUT|SELECT|TEXTAREA/.test(ae.tagName) && !box)) return;
+    // (a timeline that is not shown, folded or in a camera preview, takes no key; nor does a list with no row selected)
+    const tlOn = KEY_AT === 'tl' && !$('#tl_bar').matches('.folded, .notl'), listOn = KEY_AT === 'list' && !!document.querySelector('#r_list tr.selrow');
+    const arrow = (dir, f) => e.shiftKey || tlOn ? () => rZoomKey(f) : listOn ? () => rListMove(dir) : null;
     const k = {ArrowLeft: () => rStepTo(R.g - rStep(e.shiftKey)), ArrowRight: () => rStepTo(R.g + rStep(e.shiftKey)),
-      // an object selected in the list: the row above / below; else (or with Shift) zoom of the timeline
-      ArrowUp: () => (!e.shiftKey && rListMove(-1)) || rZoomKey(1 / 1.4), ArrowDown: () => (!e.shiftKey && rListMove(1)) || rZoomKey(1.4),
+      // with Shift, or in the Timeline block: zoom of the timeline; after a click on a row of the list: the row above /
+      // below; elsewhere the key is not taken (the page scrolls)
+      ArrowUp: arrow(-1, 1 / 1.4), ArrowDown: arrow(1, 1.4),
       ' ': () => $('#r_play').click(), n: () => rJumpMeteor(1), p: () => rJumpMeteor(-1), l: () => R.info && (R.info.live ? $('#r_live').click() : rSeek(rTotal() - 1)),   // no running night: the last frame
    
       h: () => ovHide(!OV.hide), k: () => GT.sel && gtArm('link'), a: gtAdd, '[': () => gtSetFrame('beg'), ']': () => gtSetFrame('end'), s: () => GT.sel && gtArm('start'), e: () => GT.sel && gtArm('end'),

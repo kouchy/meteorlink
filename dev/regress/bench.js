@@ -126,7 +126,7 @@
     await step('row 0 click', () => q('#r_list tr[data-i="0"]').click());
     await step('img click centre', () => { ev(im, 'mousedown', .5, .5); ev(im, 'mouseup', .5, .5); ev(im, 'click', .5, .5); });
     await step('escape', () => keydown('Escape'));
-    await step('arrow up (zoom)', () => keydown('ArrowUp'));
+    await step('arrow up (zoom)', () => keydown('ArrowUp', {shiftKey: true}));
     await step('shift right', () => keydown('ArrowRight', {shiftKey: true}));
     await post();
     // previous / next meteor, with and without the false positives of the timeline
