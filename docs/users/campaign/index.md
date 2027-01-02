@@ -114,7 +114,7 @@ setting. The mode changes **what is shown, never how a night is recorded**; choo
 |---|---|
 | **Monitor** | the tiles *Gaps*, *Disk write*, *RAM pool free*, *Pixels at 0*, *CPU*, *RAM used*, *Power*, *Keeper*, *Encoder*, and *GPS* when the clock does not follow it; the small line of each tile; the curves; the settings of FMDT; the files and folders |
 | **Start** | the custom output folder, the campaign name, the space to keep free, **Keep** (the full recording is kept), the compression (the best lossless one is used), the codec (the raw files are kept), the segment length and the RAM pool, the details of the FMDT preset, the settings of the camera other than its exposure, its gain and its presets, the advanced settings |
-| **Viewer** | the images per second, the refresh, the finer choices of **Image ▾** and **Draw ▾**, two of the speeds, the buttons that move the panels, the line of the segment and the frame, the files, the choice of the columns, the stars and the noise |
+| **Viewer** | the images per second, the refresh, the finer choices of **Image ▾** and **Draw ▾**, two of the speeds, the buttons that move the panels, the line of the segment and the frame, the files, the choice of the columns, the stars and the noise; in **Download**: the frames themselves (the **Frames** tab), the numbers of the first and the last frame, the codec and the speed of the video, the margin in pixels, the file of fmdt-check and the position |
 | **Logs** | the table of the services, the console of FMDT, the raw text: three logs are left, laid out |
 | **Machine** | the processor, the audio output, Bluetooth, the file indexer, the remote desktop, the configuration, the time servers, the roles of the network interfaces |
 

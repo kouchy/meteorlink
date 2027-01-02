@@ -307,6 +307,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Changed
 
+- **Viewer, Download in the Standard mode**: it shows the video, the labels and the metadata. The *Frames* tab, the
+  numbers of the first and the last frame and the file of fmdt-check are of Advanced. So are the codec and the speed of
+  the video, the margin in pixels and the position, which stay shown in Standard when they are not at their default.
 - **Viewer, Play over the frames that were not kept** (a *Meteors only* night): the playback no longer stops on them.
   It goes on at the speed chosen, the *not kept* picture counting the frames and the playhead moving along the
   timeline, and the images come back at the next frame that was kept.

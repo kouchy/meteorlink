@@ -4,6 +4,7 @@
 // (recording/metadata.py). At its bottom, what is being made (making.js).
 
 import {$, DEF, esc, fmtDur, notify} from './base/core.js';
+import {levelMark, std} from './base/level.js';
 import {store} from './base/theme.js';
 import {isMaking, making} from './making.js';
 import {GT, gtKey, gtName, gtOf} from './replay/groundtruth.js';
@@ -21,12 +22,16 @@ const FORMATS = [['bin', 'Raw (.bin)', 'A session folder: the frames one after t
 const D = {from: 'frame', object: '', track: null, marks: '', range: null, drawn: '', seq: 0, t: 0, ok: false, place: '', placeAt: 0, wrong: false, asking: false};   // track: the one that was selected; wrong: what was typed is not a passage
 const AROUND_MAX = 600;
 const around = () => { const s = store('dl_around'), v = s === null || s === '' ? 1 : +s; return v >= 0 && v <= AROUND_MAX ? v : 1; };   // (of this browser; one second when never chosen)
-const tab = () => TABS.some(t => t[0] === store('dl_tab')) ? store('dl_tab') : 'video';
+// Standard (base/level.js) shows the video, the labels and the metadata: the frames themselves, the numbers of the frames,
+// the codec and the speed of the video, the margin in pixels, the file of fmdt-check and the position are of Advanced.
+// A setting that is not at its default stays shown, as everywhere; the tab chosen is kept for Advanced.
+const ADV_TAB = 'frames';
+const tab = () => { const t = TABS.some(x => x[0] === store('dl_tab')) ? store('dl_tab') : 'video'; return std() && t === ADV_TAB ? 'video' : t; };
 const val = name => (document.querySelector(`#dl_bar input[name="${name}"]:checked`) || {}).value;
 
 const radios = (name, L, on) => L.map(([v, t, h]) => `<label class="cb" title="${esc(h)}"><input type="radio" name="${name}" value="${v}"${v === on ? ' checked' : ''}> ${t}</label>`).join('');
 // a line of the block: its name at the left, what sets it at the right
-const row = (name, what, of) => `<div class="dl-row">${of ? `<label class="dl-k" ${of}>${name}</label>` : `<span class="dl-k">${name}</span>`}<div class="dl-v"${of ? '' : ` role="group" aria-label="${name}"`}>${what}</div></div>`;
+const row = (name, what, of, attr = '') => `<div class="dl-row"${attr}>${of ? `<label class="dl-k" ${of}>${name}</label>` : `<span class="dl-k">${name}</span>`}<div class="dl-v"${of ? '' : ` role="group" aria-label="${name}"`}>${what}</div></div>`;
 const html = () => `
   <div class="dl-head">
     <span class="gt-grip" title="Drag this panel to the left or the right of the image (or under it, before or after another block); with two panels at the same side, drop it in the upper or the lower half to put it above or below the other.">⠿</span>
@@ -37,15 +42,15 @@ const html = () => `
     <div class="dl-sel">
       ${row('Selected', '<select id="dl_from" title="What is downloaded: the last one chosen counts"></select><p class="dl-what"><span id="dl_what"></span><span class="mono" id="dl_when"></span></p>', 'for="dl_from"')}
       <div class="dl-row" id="dl_aroundL" title="The seconds taken before and after: 0 for the object alone. They stop at a hole of the recording, and at frames that were not kept"><label class="dl-k" for="dl_around">Margin</label><div class="dl-v"><input type="number" id="dl_around" min="0" max="${AROUND_MAX}" step="0.5"><span class="dl-u">s before and after</span></div></div>
-      <div class="dl-row" title="The first and the last frame: typing here puts the two marks in the timeline"><label class="dl-k" for="dl_a">Frames</label><div class="dl-v"><input type="number" id="dl_a" min="1" aria-label="First frame"><span class="dl-u">to</span><input type="number" id="dl_b" min="1" aria-label="Last frame"></div></div>
+      <div class="dl-row" data-adv="only" title="The first and the last frame: typing here puts the two marks in the timeline"><label class="dl-k" for="dl_a">Frames</label><div class="dl-v"><input type="number" id="dl_a" min="1" aria-label="First frame"><span class="dl-u">to</span><input type="number" id="dl_b" min="1" aria-label="Last frame"></div></div>
     </div>
     <div class="dl-get">
-      <span class="seg dl-tabs" role="tablist" aria-label="What to download">${TABS.map(([k, t, h]) => `<button type="button" role="tab" id="dl_t_${k}" data-dl="${k}" title="${h}">${t}</button>`).join('')}</span>
+      <span class="seg dl-tabs" role="tablist" aria-label="What to download">${TABS.map(([k, t, h]) => `<button type="button" role="tab" id="dl_t_${k}" data-dl="${k}"${k === ADV_TAB ? ' data-adv="only"' : ''} title="${h}">${t}</button>`).join('')}</span>
       <div class="dl-pane" data-pane="video">
         <p class="note" title="With the gain, the levels and the curve of Image">MP4 of the frames as shown: to look at, not to measure.</p>
-        ${row('Area', radios('dl_part', [['whole', 'whole image', 'The whole image'], ['object', 'around the object', 'A part of the image around the object selected']], 'whole') + `<label class="cb" id="dl_cropL" title="Pixels kept on each side of the object (top, bottom, left, right), from its first to its last position. Empty: 80, made wider to 4:3">margin <input type="number" id="dl_crop" min="0" max="${MARGIN_MAX}" step="10" placeholder="auto" inputmode="numeric"> px</label>`)}
-        ${row('Codec', radios('dl_vcodec', [['h264', 'H.264', 'Played everywhere'], ['h265', 'H.265', 'About 3 times smaller, 4 times as long to make. The faintest meteors lose up to a quarter of their light, and some browsers and players do not read it']], store('dl_vcodec') === 'h265' ? 'h265' : 'h264'))}
-        ${row('Speed', `<select id="dl_speed">${VIDEO_SPEEDS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>`, 'for="dl_speed"')}
+        ${row('Area', radios('dl_part', [['whole', 'whole image', 'The whole image'], ['object', 'around the object', 'A part of the image around the object selected']], 'whole') + `<label class="cb" id="dl_cropL" data-adv title="Pixels kept on each side of the object (top, bottom, left, right), from its first to its last position. Empty: 80, made wider to 4:3">margin <input type="number" id="dl_crop" min="0" max="${MARGIN_MAX}" step="10" placeholder="auto" inputmode="numeric"> px</label>`)}
+        ${row('Codec', radios('dl_vcodec', [['h264', 'H.264', 'Played everywhere'], ['h265', 'H.265', 'About 3 times smaller, 4 times as long to make. The faintest meteors lose up to a quarter of their light, and some browsers and players do not read it']], store('dl_vcodec') === 'h265' ? 'h265' : 'h264'), '', ' id="dl_vcodecL" data-adv="state"')}
+        ${row('Speed', `<select id="dl_speed">${VIDEO_SPEEDS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>`, 'for="dl_speed"', ' data-adv')}
         ${row('Overlay', VIDEO_OVERLAYS.map(([v, t, h]) => `<label class="cb" title="${esc(h)}"><input type="checkbox" name="dl_ov" value="${v}"> ${t}</label>`).join(''))}
       </div>
       <div class="dl-pane" data-pane="frames">
@@ -60,12 +65,12 @@ const html = () => `
       <div class="dl-pane" data-pane="labels">
         <p class="note">JSON of the ground truth: what each object is, its frames, its times, where it goes.</p>
         ${row('Labels', radios('dl_lab', [['passage', 'of the passage', 'The labels that are in the passage, even in part'], ['night', 'of the whole night', 'Every label of the night']], 'passage'))}
-        ${row('Other file', '<span id="dl_gtfile" title="The labels of the whole night, for fmdt-check and fmdt-visu"></span>')}
+        ${row('Other file', '<span id="dl_gtfile" title="The labels of the whole night, for fmdt-check and fmdt-visu"></span>', '', ' data-adv="only"')}
       </div>
       <div class="dl-pane" data-pane="meta">
         <p class="note" title="And, when a video can be made of the passage, how that video, as set in Video, shows the frames">JSON of the passage: the time of each frame, the camera, the objects labelled and detected.</p>
       </div>
-      <div class="dl-row dl-place"><span class="dl-k">Position</span><div class="dl-v"><label class="cb" title="The position of the camera (GPS of the night) is written in the metadata: useful to triangulate a meteor, and private. Nothing else of what you download says where the camera was"><input type="checkbox" id="dl_place" disabled> write where the camera was</label></div></div>
+      <div class="dl-row dl-place" data-adv><span class="dl-k">Position</span><div class="dl-v"><label class="cb" title="The position of the camera (GPS of the night) is written in the metadata: useful to triangulate a meteor, and private. Nothing else of what you download says where the camera was"><input type="checkbox" id="dl_place" disabled> write where the camera was</label></div></div>
     </div>
     <div class="dl-foot"><p class="note mono" id="dl_note" role="status"></p><button class="btn primary" type="button" id="dl_go">Download</button></div>
     <div id="dl_jobs"></div>
@@ -165,6 +170,8 @@ async function check() {   // what it would be: asked once the block is in sight
   clearTimeout(D.t);
   const k = tab(), my = ++D.seq, [a, b] = D.range || [0, 0];
   $('#dl_bar').dataset.tab = k; $('#dl_cropL').hidden = val('dl_part') !== 'object'; mkvShow(); store('dl_vcodec', val('dl_vcodec'));
+  if (val('dl_vcodec') === 'h265' || !$('#dl_vcodecL').contains(document.activeElement)) $('#dl_vcodecL').toggleAttribute('data-changed', val('dl_vcodec') === 'h265');   // (not taken from under the hand)
+  levelMark($('#dl_bar'));   // (Standard: what is not at its default stays shown)
   for (const t of document.querySelectorAll('[data-dl]')) { const on = t.dataset.dl === k; t.setAttribute('aria-pressed', String(on)); t.setAttribute('aria-selected', String(on)); }
   for (const p of document.querySelectorAll('#dl_bar [data-pane]')) p.hidden = p.dataset.pane !== k;
   $('.dl-place').hidden = !['frames', 'meta'].includes(k);
@@ -249,6 +256,8 @@ export function init() {
   new MutationObserver(() => { if (!bar.classList.contains('folded')) later(); }).observe(bar, {attributes: true, attributeFilter: ['class']});
   new IntersectionObserver(L => { if (L.some(x => x.isIntersecting)) later(); }).observe($('#dl_go'));   // (in sight again: the tab opened, the block scrolled)
   document.addEventListener('making-changed', goShow);
+  // Standard has no Frames tab (the video then) and no frame numbers: a passage typed wrong there is forgotten
+  document.addEventListener('ui-level', () => { if (std() && D.wrong) { D.wrong = false; D.drawn = ''; downloadShow(); } check(); });
   $('#dl_go').onclick = () => go().catch(e => notify('error', 'Download: ' + e.message));
   check();
 }

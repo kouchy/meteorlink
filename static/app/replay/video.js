@@ -103,7 +103,9 @@ export function download(url) {
 export function videoWhy(a, b, why) {
   const n = b - a + 1, most = videoMost(), t = k => { const s = k / rFps(); return s < 60 ? Math.round(s) + ' s' : fmtDur(s); };
   return most && n > most ? `Too long for a video: ${n.toLocaleString('en')} frames (${t(n)}), at most ${most.toLocaleString('en')} (${t(most)}). ` +
-    (markedRange() ? 'Bring Start and End closer in the timeline, or change the numbers above.' : 'Change the numbers above.') : why;
+    (document.documentElement.dataset.level === 'standard'   // (Standard shows no frame numbers: base/level.js)
+      ? (markedRange() ? 'Bring Start and End closer in the timeline.' : 'Take a smaller margin.')
+      : markedRange() ? 'Bring Start and End closer in the timeline, or change the numbers above.' : 'Change the numbers above.') : why;
 }
 export const videoSize = b => b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : b >= 1e6 ? Math.round(b / 1e6) + ' MB' : Math.max(1, Math.round(b / 1e3)) + ' kB';
 

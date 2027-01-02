@@ -239,7 +239,8 @@ In the Catalog, the **Download** menu takes the passage chosen so, and the rest 
 ## Download
 
 In Campaign, the **Download** block is under the timeline, folded to one line that says what is selected. It unfolds with a click on its title, and by itself when
-you put the two marks. Like the other blocks, it can be [moved](#move-the-panels) beside the image.
+you put the two marks. Like the other blocks, it can be [moved](#move-the-panels) beside the image. In the Standard mode it shows less: the video,
+the labels and the metadata, with their main settings.
 
 **Selected**, at its top, is what you will get, with its frames, its duration and its time:
 
