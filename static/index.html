@@ -231,6 +231,8 @@
         <input name="campaign" id="f_campaign" size="24" maxlength="80" autocomplete="off" placeholder="(none)"></label>
       <label data-adv title="Every camera stops writing its raw segments when the disk of the night has less free space than this (FMDT goes on): the cameras that write on one disk share its free space. Empty: 20 GB">Keep free on the disk (GB)
         <input name="min_free_gb" id="f_minfree" type="number" min="0" max="100000" step="any" size="6" placeholder="20"></label>
+      <label data-adv title="Once the disk has less free space than that. Pause the recording: the detection goes on, and the recording starts again by itself when room is made. Stop the night: it ends once the recording was paused for 10 minutes without a break (Meteors only: the buffer and 10 minutes, as room is made when it gets old); the files written stay, and a schedule goes on with its next evening">When the disk is full
+        <select name="disk_full" id="f_diskFull" data-def="pause"><option value="pause">pause the recording</option><option value="stop">stop the night</option></select></label>
     </div>
     </div>
     <div class="fsec" data-adv id="f_keepSec"><div class="fsk"><span class="n">3</span>Keep<span class="sub">what stays on the disk of each night, for every camera of this start; Meteors only needs the detection</span></div>

@@ -29,6 +29,7 @@ export async function loadDefaults() {
     if (DEF.last.time_log != null) $('#f_timelog').checked = DEF.last.time_log !== false;
     for (const [sel, k] of [['#f_seg', 'segment_s'], ['#f_minfree', 'min_free_gb'], ['#f_ram', 'ram_mb']])   // those of the last night
       if (localStorage.getItem('rec:' + k) == null && DEF.last[k] != null) $(sel).value = DEF.last[k];
+    if (localStorage.getItem('rec:disk_full') == null && DEF.last.disk_full === 'stop') $('#f_diskFull').value = 'stop';
     if (localStorage.getItem('campaign') == null && DEF.last.campaign) $('#f_campaign').value = DEF.last.campaign;
   }
   camsChanged(!$('#f_cam').dataset.init && DEF.last && !store('camera') ? DEF.last.camera : null);
@@ -196,6 +197,8 @@ export function init() {
     $(sel).value = localStorage.getItem('rec:' + k) || '';
     $(sel).addEventListener('input', () => { localStorage.setItem('rec:' + k, $(sel).value.trim()); updPix(); updActions(); });
   }
+  $('#f_diskFull').value = localStorage.getItem('rec:disk_full') === 'stop' ? 'stop' : 'pause';
+  $('#f_diskFull').addEventListener('change', () => { localStorage.setItem('rec:disk_full', $('#f_diskFull').value); updActions(); });
   $('#f_campaign').value = localStorage.getItem('campaign') || '';   // kept from one start to the next, like the options above
   $('#f_campaign').addEventListener('input', () => localStorage.setItem('campaign', $('#f_campaign').value.trim()));
   $('#f_camScan').onclick = () => busy($('#f_camScan'), async () => { if (await camScan(true)) { camsChanged(); notify('info', 'Cameras listed again'); } });
@@ -253,7 +256,8 @@ export function init() {
       '<table>' + (many && !std() ? row('Cameras', `${tabs.length}, each in its folder ${fd.out ? '' : where.length > 1 ? `<its folder of the nights>/${fd.night}/<its name>` : `${nightBase()}/${fd.night}/<its name>`} with its own night runner`) : '') +
       row('Stops', fd.until ? fd.until + ' UTC · ' + hm(Date.parse(fd.until + 'Z')) + ' ' + tzLabel(Date.parse(fd.until + 'Z')) + ' (in ' + fmtDur((Date.parse(fd.until + 'Z') - Date.now()) / 1000) + ')' : fd.duration_min ? 'after ' + fd.duration_min + ' min' : 'only when you stop it') +
       (fd.campaign ? row('Campaign', fd.campaign + (fd.out && !schedEvery() ? ' (kept in the plan only: a custom output folder has no night.json)' : '')) : '') +
-      (std() ? (fd.min_free_gb ? row('Keep free', fd.min_free_gb + ' GB') : '') + (fd.out ? row('Folder', fd.out) : '') : row('Keep free', `${fd.min_free_gb || 20} GB on the disk of the night (each camera stops writing its segments below)`) +
+      (std() ? (fd.min_free_gb ? row('Keep free', fd.min_free_gb + ' GB') : '') + (fd.disk_full === 'stop' ? row('Disk full', `the night stops after ${fd.keep === 'meteors' ? 10 + Number(fd.keep_buffer_min || 60) : 10} min without room`) : '') + (fd.out ? row('Folder', fd.out) : '') : row('Keep free', `${fd.min_free_gb || 20} GB on the disk of the night (each camera stops writing its segments below)`) +
+      row('Disk full', fd.disk_full === 'stop' ? `the night stops after ${fd.keep === 'meteors' ? 10 + Number(fd.keep_buffer_min || 60) : 10} min without room` : 'the recording waits for room, the detection goes on') +
       row('Keep', fd.keep === 'meteors' ? `METEORS ONLY · margin ${fd.keep_margin_s || 2} s · buffer ${fd.keep_buffer_min || 60} min` : 'the full recording') +
       row('After a reboot', fd.restart_after_reboot ? 'the night starts again by itself' : 'the night stops (an error, not restarted)')) + '</table>' +
       blocks.map(b => b.html).join('');

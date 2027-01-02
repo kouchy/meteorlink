@@ -8,6 +8,8 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 
 ### Added
 
+- **When the disk is full** (Start, 2 Destination): the recording waits for room, as before, or the night stops after 10 minutes without room (*Meteors only*: the buffer and 10 minutes). Monitor then says
+  why it stopped, and a schedule goes on with its next evening. Nothing is deleted to make room.
 - **The old events can be compressed later** (Start, 3 Keep, with *Meteors only*): once they have the age you give, or when the disk is short of room, their raw files are
   replaced between the nights by videos compared with them image by image. Never ticked beforehand, and only for the nights started with it. Monitor says what
   waits, what was done and the room given back, and pauses it.

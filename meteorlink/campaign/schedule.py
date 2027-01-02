@@ -501,6 +501,9 @@ class Scheduler:
                 if by_itself and self.d.stop_asked(e.get("plan_id")):
                     # Stop night came while the night ended by itself: not started again against the Stop
                     e.update(stopped=True, detail="%s (Stop night was asked while it ended)" % (e.get("detail") or r["status"]))
+                elif r["status"] == "finished" and r.get("ended_by") == "disk":
+                    # its disk was full, and Start asked to stop then: this evening is over, the next one is tried
+                    e.update(stopped=True, outcome="disk full")
                 elif r["status"] == "finished" and r.get("ended_by") == "driver" and t < (e.get("end") or 0) - MIN_LEFT_S:
                     # the camera driver ended by itself with the code of a clean end (the end of its input) long before
                     # the end of the night: not the night that was asked for. Tried again, as a night that failed
@@ -959,7 +962,7 @@ def problems(v, now=None):
         out.append(("error", "%s: tonight's night does not start, tried again every few minutes: %s" % (who, v["error"]),
                     "sched-try|@%s" % v["runner"]))
     last = (v.get("history") or [])[-1:] or [{}]
-    if last[0].get("outcome") in ("skipped", "failed") and "no night" not in str(last[0].get("detail")) \
+    if last[0].get("outcome") in ("skipped", "failed", "disk full") and "no night" not in str(last[0].get("detail")) \
             and now - (last[0].get("ended") or 0) < 86400:
         out.append(("warn", "%s: the night of %s was %s: %s" % (who, last[0].get("date"), "not recorded" if last[0]["outcome"] == "skipped"
                     else "not recorded to its end", last[0].get("detail") or "no reason noted"), "sched-skip|%s@%s" % (last[0].get("date"), v["runner"])))

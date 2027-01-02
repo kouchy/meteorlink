@@ -1228,6 +1228,11 @@ def test_campaign_previews(tmp):
         q = {"camera": east, "night": "2026-12-29", "folder": opened, "duration_min": 5, "fmdt_off": True}
         full, why = launch.plan_of(q)
         assert full is not None and "keep" not in full, (full, why)
+        # when the disk is full: the recording waits for room (nothing in the plan), or the night stops; nothing else
+        assert "disk_full" not in full and "disk_full" not in launch.plan_of(dict(q, disk_full="pause"))[0]
+        assert launch.plan_of(dict(q, disk_full="stop"))[0]["disk_full"] == "stop"
+        plan, why = launch.plan_of(dict(q, disk_full="delete"), unattended=True)
+        assert plan is None and "pause or stop" in why, (plan, why)
         plan, why = launch.plan_of(dict(q, keep="meteors"))
         assert plan is None and "Meteors only needs the detection" in why, (plan, why)
         plan, why = launch.plan_of(dict(q, keep="meteors"), unattended=True)

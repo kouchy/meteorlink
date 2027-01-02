@@ -46,7 +46,7 @@ function until(v, now, s) {   // when the night that records ends, as its runner
   return ` until <b>${hm(t)}</b> ${esc(tzLabel(t))}`;
 }
 const HIST = {finished: ['ok', '●', 'recorded'], failed: ['error', '✕', 'not recorded to its end'], interrupted: ['error', '✕', 'interrupted'],
-  refused: ['error', '✕', 'refused'], skipped: ['warn', '–', 'not recorded']};
+  refused: ['error', '✕', 'refused'], 'disk full': ['error', '✕', 'stopped before its end'], skipped: ['warn', '–', 'not recorded']};
 function histText(v) {
   const h = (v.history || []).filter(e => e.outcome || e.done);
   if (!h.length) return '<span class="muted">—</span>';

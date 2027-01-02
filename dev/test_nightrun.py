@@ -95,7 +95,10 @@ while not st["stop"] and (end is None or time.time() < end):
             os.close(fd); fd = -1
     n += 1
     if n % 10 == 0:
-        log("grabbed=%d gaps=0 err=0 overflow=0 | disk: written=%d (10.0 fps) free=100.0GB pool_free=10/10" % (n, n))
+        # FAKE_DRIVER_DISK: a file that holds what the line says of the disk ("PAUSED ", "DISABLED ", or nothing)
+        says = os.environ.get("FAKE_DRIVER_DISK")
+        says = open(says).read() if says and os.path.exists(says) else ""
+        log("grabbed=%d gaps=0 err=0 overflow=0 | disk: written=%d (10.0 fps) %sfree=%.1fGB pool_free=10/10" % (n, n, says, 1.0 if says else 100.0))
     time.sleep(0.1)
 if fd >= 0:
     os.close(fd)
@@ -221,6 +224,118 @@ def test_stopped(tmp):
     assert r["status"] == "finished" and r["outcome"] == "stopped from Campaign" and r["ended_by"] == "stop", r
     # a second start of the same plan does nothing
     assert start(state).wait(10) == 0 and run_of(state)["launch"] == r["launch"]
+
+
+def test_disk_full(tmp):
+    """The disk is full (the status lines of the driver say PAUSED): the night goes on, or stops when Start asked for it."""
+    def night(name, disk, **plan):
+        sub = os.path.join(tmp, name)
+        os.makedirs(sub)
+        state, out, _ = setup(sub, **plan)
+        says = os.path.join(sub, "disk")
+        with open(says, "w") as f:
+            f.write(disk)
+        return state, out, says, start(state, {"FAKE_DRIVER_DISK": says})
+
+    def log_of(out):
+        return open(os.path.join(out, "acquisition", "night_runner.log")).read()
+    a = night("stop", "PAUSED ", disk_full="stop", disk_full_s=6)
+    b = night("pause", "PAUSED ", disk_full_s=6)                          # not asked: the recording waits for room
+    c = night("error", "DISABLED ", disk_full="stop", disk_full_s=6)      # an error of the disk is not a full disk
+    t0 = time.time()
+    wait_for(lambda: run_of(a[0]).get("disk_full_at"), what="the time the night would stop at")
+    assert a[3].wait(60) == 0
+    r = run_of(a[0])
+    assert time.time() - t0 >= 6 and r["status"] == "finished" and r["ended_by"] == "disk" and r["outcome"] == "its disk was full", r
+    assert r["error_id"] == "disk-%s" % r["launch"] and "its disk was full" in r["error"] and "disk_full_at" not in r and r["rc"] == 0, r
+    assert "the night stops in 0.1 min" in log_of(a[1]) and "(II) done" in open(os.path.join(a[1], "acquisition", "acquisition.log")).read()
+    assert start(a[0]).wait(10) == 0 and run_of(a[0])["launch"] == r["launch"]   # over: the same plan starts nothing
+    time.sleep(6)
+    for s in (b, c):
+        assert s[3].poll() is None and run_of(s[0])["status"] == "running" and "disk_full_at" not in run_of(s[0]), run_of(s[0])
+        ask_stop(s[0], s[3])
+    for s in (b, c):
+        assert s[3].wait(30) == 0 and run_of(s[0])["ended_by"] == "stop" and not run_of(s[0]).get("error_id"), run_of(s[0])
+    # room is made in time: the night goes on; what the log said before this launch counts for nothing
+    state, out, _ = setup(os.path.join(tmp, "again"), disk_full="stop", disk_full_s=12)
+    os.makedirs(os.path.join(out, "acquisition"))
+    with open(os.path.join(out, "acquisition", "acquisition.log"), "w") as f:
+        f.write("[2026-12-20T00:00:00Z] grabbed=9 gaps=0 err=0 overflow=0 | disk: written=9 (1.0 fps) PAUSED free=1.0GB pool_free=10/10\n")
+    says = os.path.join(tmp, "disk2")
+    pr = start(state, {"FAKE_DRIVER_DISK": says})
+    wait_for(lambda: run_of(state).get("status") == "running", what="running")
+    assert "the disk is full" not in log_of(out), log_of(out)
+    with open(says, "w") as f:
+        f.write("PAUSED ")
+    wait_for(lambda: run_of(state).get("disk_full_at"), what="the pause seen")
+    os.remove(says)
+    wait_for(lambda: "disk_full_at" not in run_of(state), what="the pause over")
+    time.sleep(12)
+    assert pr.poll() is None and "the night goes on" in log_of(out) and run_of(state)["status"] == "running", run_of(state)
+    ask_stop(state, pr)
+    assert pr.wait(30) == 0 and run_of(state)["ended_by"] == "stop", run_of(state)
+
+
+def test_disk_full_count(tmp):
+    """When a paused recording stops the night: the count, line by line, with a clock of its own."""
+    def runner(name, **plan):
+        state, out, _ = setup(os.path.join(tmp, name), disk_full="stop", **plan)
+        os.makedirs(os.path.join(out, "acquisition"))
+        r = nightrun.Runner(state)
+        r.say, r.log = (lambda m: None), open(os.path.join(out, "acquisition", "acquisition.log"), "a", buffering=1)
+        return r, out
+
+    def line(r, says="PAUSED ", free=5.0, end="\n"):
+        r.log.write("[2026-12-20T00:00:00Z] grabbed=9 gaps=0 err=0 overflow=0 | disk: written=9 (1.0 fps) %sfree=%.1fGB pool_free=10/10%s" % (says, free, end))
+
+    def paused(r, out, t0, t1, **kw):   # a line every 10 s: when it says stop
+        for t in range(t0, t1, 10):
+            line(r, **kw)
+            if r.disk_full(out, t):
+                return t
+    r, out = runner("a")
+    assert paused(r, out, 1000, 3000) == 1600
+    r, out = runner("b")   # the camera is silent for 20 min, room is made meanwhile: the first line is of before
+    assert paused(r, out, 1000, 1300) is None and not r.disk_full(out, 2500)
+    line(r)
+    assert not r.disk_full(out, 2510) and paused(r, out, 2520, 4000) == 3110
+    r, out = runner("c")   # room was made, the driver did not look yet
+    assert paused(r, out, 1000, 1600) is None and r.run.get("disk_full_at")
+    line(r, free=300.0)
+    assert not r.disk_full(out, 1600) and "disk_full_at" not in r.run
+    r, out = runner("d", min_free_gb=0.5)   # its own limit; a free space that is not told; what is not a pause
+    assert paused(r, out, 1000, 3000, free=1.6) is None and paused(r, out, 3000, 5000, free=-1.0) is None
+    assert paused(r, out, 5000, 7000, says="", free=1.0) is None and paused(r, out, 7000, 9000, says="DISABLED ", free=1.0) is None
+    assert paused(r, out, 9000, 11000, free=1.4) == 9600
+    r, out = runner("e", keep={"mode": "meteors", "buffer_s": 1800.0})   # the keeper makes room as the buffer gets old
+    assert paused(r, out, 1000, 9000) == 1000 + 1800 + 600
+    r, out = runner("f")   # a line cut in two is read once whole
+    line(r, end="")
+    assert not r.disk_full(out, 1000) and r.full_since is None
+    r.log.write("\n")
+    assert not r.disk_full(out, 1010) and r.full_since == 1010
+    r.plan.pop("disk_full")
+    assert paused(r, out, 1020, 3000) is None
+
+
+def test_stop_during_the_disk_stop(tmp):
+    """The night stops for its full disk and its driver is slow to end: a shutdown or a Stop does not cut it, Force does."""
+    state, out, _ = setup(tmp, disk_full="stop", disk_full_s=1)
+    says = os.path.join(tmp, "disk")
+    with open(says, "w") as f:
+        f.write("PAUSED ")
+    pr = start(state, {"FAKE_DRIVER_DISK": says, "FAKE_DRIVER": "ignore-term"})
+    wait_for(lambda: run_of(state).get("status") == "stopping", what="the stop for the full disk")
+    pr.send_signal(signal.SIGTERM)   # (a shutdown)
+    time.sleep(2)
+    nightrun.write_json(nightrun.files(state)["stop"], {"plan_id": "p1", "t": time.time(), "force": False})   # (Campaign sends no signal then)
+    time.sleep(2)
+    assert pr.poll() is None and run_of(state)["status"] == "stopping" and run_of(state)["pids"]["driver"], run_of(state)
+    nightrun.write_json(nightrun.files(state)["stop"], {"plan_id": "p1", "t": time.time(), "force": True})
+    pr.send_signal(signal.SIGTERM)
+    assert pr.wait(30) == 0
+    r = run_of(state)
+    assert r["status"] == "finished" and r["ended_by"] == "stop" and not r.get("error_id"), r
 
 
 def test_driver_fails(tmp):
@@ -1853,7 +1968,7 @@ def test_time_log_off(tmp):
     assert os.path.exists(os.path.join(out, "time", "chrony_%s.csv" % run_of(state)["launch"]))
 
 
-TESTS = [test_to_its_end, test_two_cameras, test_stopped, test_driver_fails, test_driver_ends_by_itself,
+TESTS = [test_to_its_end, test_two_cameras, test_stopped, test_disk_full, test_disk_full_count, test_stop_during_the_disk_stop, test_driver_fails, test_driver_ends_by_itself,
          test_stop_while_the_night_ends_by_itself, test_clock_not_synchronized, test_resume_with_a_clock_back_in_time,
          test_end_comes_while_waiting_for_the_clock, test_launch_named_again_once_the_clock_is_set, test_driver_refuses, test_missing_driver, test_fmdt_crash_loop,
          test_fmdt_live_and_pause, test_runner_crash_resumes, test_reboot, test_reboot_waits_for_disk_and_camera,

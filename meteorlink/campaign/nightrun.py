@@ -23,7 +23,8 @@ What it runs, all in the folder of the night (docs/users/night-layout.md):
                            what the best source that is only watched says of the clock;
                            and the GPS: gpspipe -w > time/gps_<launch>.json (gpsd), started again if it ends
 
-Outcome of a night (run.json "status"): finished (its end, the end of the input, or stopped), refused (the driver or a
+Outcome of a night (run.json "status"): finished (its end, the end of the input, stopped, or the disk full for
+DISK_FULL_S when Start asked for it: plan["disk_full"] = "stop"), refused (the driver or a
 check refused to start: nothing recorded), failed (the driver stopped while recording, or the machine restarted and the
 night was not to be restarted): Campaign shows a failure as an error of its notification centre until it is
 acknowledged. A driver that fails is never started again by itself.
@@ -89,6 +90,11 @@ LEFT_TRIES, LEFT_AGAIN_S = 6, 300   # the buffers earlier nights of the camera l
 CORES_S = 5                # how often the cores taken by the cameras are looked at (cores.py)
 DRIVER_UP_S = 8            # the driver has lived this long: the night is "running" (a refusal comes before)
 SIGNAL_AFTER_S = 5         # SIGUSR1 to a driver only once it has lived this long (its handlers installed)
+DISK_LOOK_S = 5            # how often the status lines of the driver are read, for a night that is to stop on a full disk
+DISK_FULL_S = 600          # such a night stops once its recording was paused that long without a break (plan "disk_full_s": another
+                           # time, for the tests; no field of Start sets it), and the buffer more when it keeps the meteors only:
+                           # its keeper makes room by itself as the buffer gets old
+DISK_SILENT_S = 35         # no status line for that long (one every 10 s as a rule): the count starts again
 STOP_KILL_S = 240          # a driver still there this long after SIGTERM is killed (a camera stuck on USB)
 PACK_SAID_S = 120           # at its end the runner waits this long for the packing it hands over to say that it writes
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # the copy of MeteorLink
@@ -375,6 +381,10 @@ class Runner:
         self.clock_next = 0.0
         self.term = False          # SIGTERM / SIGINT received
         self.ended = False         # the end of the night came: the driver was asked to stop by this runner
+        self.full = False          # the disk stayed full: the driver was asked to stop by this runner (Start: stop the night)
+        self.full_since = None     # since when (time.monotonic()) the driver says that its recording is paused
+        self.full_seen = 0.0       # when its last status line was read
+        self.log_at, self.log_next = 0, 0.0   # how far its log was read for it; when it is next
         self.born = None           # the clock and time.monotonic() when the name of this launch was taken (name_again)
         self.early = []            # what was said before night_runner.log was open (say)
         self.end_passed = False    # ... while a resume waited for the clock: nothing is started (clock(), main())
@@ -427,6 +437,51 @@ class Runner:
     def end(self):
         """The end of the night, as it is now: Monitor may move it, both ways, while the night runs."""
         return night_end(self.plan, self.f["end"])[0]
+
+    def disk_full(self, out, now):
+        """Whether the night is to stop because its disk is full: asked in Start (plan["disk_full"] = "stop"), and the
+        status lines of this launch have all said PAUSED for DISK_FULL_S (disk_full_limit). A silence (a camera that
+        gives no frame) starts the count again: the line after it may say a pause that is over. So may any line once
+        room was made, as the driver asks for it every 10 s only: the free space the line says is looked at too. DISABLED
+        (an error of the disk) is not a full disk. When it would stop is in run.json (disk_full_at), for Monitor."""
+        if self.plan.get("disk_full") != "stop" or now < self.log_next:
+            return False
+        self.log_next = now + DISK_LOOK_S
+        from meteorlink.campaign.acqlog import STATUS_RE
+        try:
+            with open(os.path.join(out, "acquisition", "acquisition.log"), "rb") as f:
+                f.seek(self.log_at)
+                data = f.read(1 << 20)
+        except OSError:
+            return False
+        whole = data.rfind(b"\n") + 1
+        self.log_at += whole if whole or len(data) < 1 << 20 else len(data)
+        said = [(m.group("disabled"), float(m.group("free_gb"))) for m in map(STATUS_RE.match, data[:whole].decode(errors="replace").split("\n")) if m]
+        if not said:
+            return False
+        keep = self.plan.get("min_free_gb")
+        keep = 20.0 if keep in (None, "") else float(keep)
+        back = keep + max(1.0, 0.1 * keep)   # (what the drivers start again with; a free space not told, below 0, is no full disk)
+        full = [s == "PAUSED " and 0 <= free < back for s, free in said]
+        if not all(full) or now - self.full_seen > DISK_SILENT_S:
+            self.full_since = None
+        self.full_seen = now
+        limit = self.disk_full_limit()
+        if not full[-1]:
+            if self.run.pop("disk_full_at", None):
+                self.say("(II) room was made, or the recording is no longer paused: the night goes on")
+                self.save()
+            return False
+        if self.full_since is None:
+            self.full_since = now
+            self.say("(WW) the disk is full, the recording is paused: the night stops in %g min if it still is" % (limit / 60))
+            self.save(disk_full_at=iso(time.time() + limit))
+        return now - self.full_since >= limit
+
+    def disk_full_limit(self):
+        keep = self.plan.get("keep") if isinstance(self.plan.get("keep"), dict) else {}
+        more = keep.get("buffer_s") if keep.get("mode") == launches.METEORS else 0
+        return float(self.plan.get("disk_full_s") or DISK_FULL_S) + (more if isinstance(more, (int, float)) else 0)
 
     # --- deciding what to do -------------------------------------------------------------------------------------
     def decide(self):
@@ -1167,6 +1222,7 @@ class Runner:
             os.fsync(log.fileno())
         except OSError:
             pass
+        self.log_at = log.tell()   # (disk_full(): only what this driver says)
         self.say("(II) camera driver: %s" % " ".join(cmd))
         env = dict(os.environ, **(p["driver"].get("env") or {}))
         env.pop(cores.ENV, None)
@@ -1735,6 +1791,7 @@ class Runner:
         self.run.update(launch=launch, boot_id=boot_id(), resumes=resumed, out=out)
         self.run.pop("waiting", None)   # of a launch that ended while it waited
         self.run.pop("clock_wrong", None)
+        self.run.pop("disk_full_at", None)
         self.run["launches"] = self.run.get("launches", []) + [launch]
         self.run.pop("fmdt", None)
         self.run.pop("keeper", None)   # (of the launch before: this one has no keeper yet)
@@ -1911,6 +1968,13 @@ class Runner:
                 self.stopping = True
                 self.driver.send_signal(signal.SIGTERM)
                 self.save(status="stopping")
+            if stop_sent is None and self.disk_full(out, now):
+                self.full = True
+                self.say("(EE) the disk of the night is full, and stayed so: the night is stopped, as chosen in Start")
+                stop_sent = now
+                self.stopping = True
+                self.driver.send_signal(signal.SIGTERM)
+                self.save(status="stopping")
             if stop_sent is not None and (self.force or now - stop_sent >= STOP_KILL_S):
                 self.say("(EE) the camera driver %s: killed" % ("did not stop %d s after SIGTERM" % STOP_KILL_S
                                                                if not self.force else "is stopped by force (asked again)"))
@@ -2034,7 +2098,7 @@ class Runner:
         t_driver = iso(time.time()) if self.driver else None   # when the driver ended (FMDT ends after it)
         self.stopping = True   # from now on a SIGTERM forces (nothing left to stop cleanly)
         self.stop_removing()
-        for k in ("waiting", "clock_wrong"):   # of a resume stopped while it waited: the night waits for nothing any more
+        for k in ("waiting", "clock_wrong", "disk_full_at"):   # of a resume stopped while it waited: the night waits for nothing any more
             self.run.pop(k, None)
         by_us = getattr(self, "stopped_by_us", self.term)   # decided when the driver ended: a signal later changes nothing
         try:
@@ -2099,8 +2163,8 @@ class Runner:
         self.end_keeper(out, quick=self.term and not stop_asked, drain=bool(self.ended) and not stop.get("force"))
         self.end_encoder(out, quick=self.term and not stop_asked)
         asked = stop_asked and (by_us or rc == EXIT_OK)   # a stop after a failure of the driver hides nothing
-        if asked and self.ended and not stop.get("force"):   # asked while the night ended at its end time (noted by
-            asked = False                                    # Campaign without a signal): it ended by its end time
+        if asked and (self.ended or self.full) and not stop.get("force"):   # asked while the night ended at its end time,
+            asked = False   # or for its full disk (noted by Campaign without a signal): that is what ended it
         try:   # never in the way of the status of the night
             if not (self.term and not stop_asked):   # not during a shutdown: the runs left are packed at the resume, or by hand
                 self.hand_over_packing(out)
@@ -2119,21 +2183,25 @@ class Runner:
         except Exception as e:   # noqa: BLE001 (a timeout of systemd-run, anything)
             self.say("(WW) per-frame logs of FMDT not handed over (%s): python3 tools/logz.py pack-night '%s'" % (e, out))
         fm = dict(self.run.get("fmdt") or {}, state="ended" if self.run.get("fmdt", {}).get("state") != "off" else "off")
-        ended = self.ended
-        if by_us and not stop_asked and not ended:
+        ended, full = self.ended, self.full and not asked
+        if by_us and not stop_asked and not ended and not full:
             # SIGTERM that Campaign did not ask for: the machine shuts down, or systemd stops the unit
             self.say("(WW) stopped by the system (shutdown?): the night may be resumed at the next start")
             self.save(status="interrupted", fmdt=fm)
             return 0
-        if rc in (EXIT_OK,) or asked or ended:
-            why = ("stopped from Campaign" if asked else "its end time" + ("" if rc == EXIT_OK else
-                   " (the camera driver did not end cleanly: exit code %s)" % rc) if ended else "the end of the input of the camera")
+        if rc in (EXIT_OK,) or asked or ended or full:
+            bad = "" if rc == EXIT_OK else " (the camera driver did not end cleanly: exit code %s)" % rc
+            why = ("stopped from Campaign" if asked else "its end time" + bad if ended else "its disk was full" + bad if full else
+                   "the end of the input of the camera")
             self.say("(II) night finished: %s" % why)
-            # ended_by: "stop" (Campaign), "time" (its end time), "driver" (the driver ended by itself, exit code 0: the
+            # ended_by: "stop" (Campaign), "time" (its end time), "disk" (full, and Start asked to stop then), "driver" (the driver ended by itself, exit code 0: the
             # end of its input). The scheduler of the nights reads it: the last one, before the end of the night, is not
             # the night that was asked for
             self.save(status="finished", ended=iso(time.time()), outcome=why, rc=rc, fmdt=fm,
-                      ended_by="stop" if asked else "time" if ended else "driver", driver_ended=t_driver)
+                      ended_by="stop" if asked else "time" if ended else "disk" if full else "driver", driver_ended=t_driver,
+                      # (nobody asked for this end now: told by Monitor as a failure is, until it is acknowledged)
+                      **({"error": "its disk was full (Start, 2 Destination: when the disk is full, stop the night)%s"
+                                   % (". What was recorded is whole" if rc == EXIT_OK else bad), "error_id": "disk-%s" % launch} if full else {}))
             return 0
         tail = last_errors(os.path.join(out, "acquisition", "acquisition.log"))
         what = ("refused to start" if rc == EXIT_REFUSED else "failed while recording" if rc == EXIT_FAILED else
@@ -2147,9 +2215,9 @@ class Runner:
         return 0
 
     def _on_term(self, signum, frame):
-        stop = read_json(self.f["stop"], {}) if self.ended and not self.term else None
+        stop = read_json(self.f["stop"], {}) if (self.ended or self.full) and not self.term else None
         if stop is not None and not (isinstance(stop, dict) and stop.get("force")):
-            pass   # already stopping at the end of the night: a Stop or a shutdown meanwhile must not cut it short
+            pass   # already stopping at the end of the night, or for its full disk: a Stop or a shutdown meanwhile must not cut it short
         elif self.term or getattr(self, "stopping", False):   # a stop already sent
             self.force = True   # asked again while stopping: Campaign's "Force the stop"
         self.term = True

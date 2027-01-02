@@ -403,6 +403,26 @@ def test_early_end():
     check("the driver ended by itself in the evening and the scheduler comes back after dawn: the evening is not said recorded",
           e["done"] and e["outcome"] == "failed" and "by itself" in e["detail"] and nightrun.iso(n13["start"] + 1801) in e["detail"]
           and len(m.starts) == 1, e)
+    # the disk stayed full and the night stopped, as asked in Start: the evening is over, the next one is recorded
+    m = Machine()
+    sc = program("early-d2", m, first="2026-12-13", last="2026-12-14")
+    m.t = n13["start"] + 1
+    sc.step()
+    m.t += 1800
+    m.ends(outcome="its disk was full", by="disk")
+    sc.step()
+    sc = schedule.Scheduler("early-d2", m, m.now)
+    for _ in range(4):
+        m.t += 600
+        sc.step()
+    e = schedule.notes("early-d2")["history"]["2026-12-13"]
+    check("the night stopped for its full disk: the evening is over and says so, not tried again", e["done"] is True and e["outcome"] == "disk full"
+          and e["detail"] == "its disk was full" and len(m.starts) == 1, e)
+    pr = schedule.problems({"runner": "early-d2", "camera_name": "cam", "active": True, "scheduler_alive": True, "status": "waiting", "history": [dict(e, date="2026-12-13")]}, m.t)
+    check("... and the schedule warns of it for a day", [x[0] for x in pr] == ["warn"] and "not recorded to its end: its disk was full" in pr[0][1], pr)
+    m.t = twilight.night(dt.date(2026, 12, 14), 48.85, 2.35)["start"] + 1
+    sc.step()
+    check("... and the next evening is recorded", len(m.starts) == 2 and m.starts[1][1]["night"] == "2026-12-14", m.starts)
     # the driver ends four minutes before dawn, FMDT three minutes after it: judged by when the driver ended
     m = Machine()
     sc = program("early-e", m, first="2026-12-13")
@@ -825,6 +845,21 @@ def test_clock():
               [g[:2] for g in mine] == [want] and (not wrong or ("choose Manual as the time source and set the time" in mine[0][2]
                                                                 and ("its schedule starts the night of this evening again" in mine[0][2]) is scheduled
                                                                 and ("and start the night again" in mine[0][2]) is not scheduled)), got)
+    def said_of(acq=None, **night):   # a full disk: the recording is paused, then the night stopped for it
+        got = []
+        status.camera_alerts(m.t, View(night=View(night, runner="cam-x", camera_name="cam", events=[], fmdt_enabled=True), acq=View(acq or {}), disk=View(),
+                                       _procs=View(run_night=True, acq=True), _run=View(), _plan=View()), False, lambda level, msg, key=None: got.append((level, key, msg)))
+        return got
+    line = {"raw_paused": True, "raw_disabled": True, "gaps": 0, "overflow": 0, "pool_free": 10, "pool": 10, "fmdt": "on"}
+    acq = {"last": line, "age_s": 1, "gaps_5min": 0, "overflow_5min": 0, "err_5min": 0, "dropped_5min": 0}
+    for at in (None, "2026-12-14T02:31:40Z"):
+        g = [x for x in said_of(acq, running=True, status="running", disk_full_at=at) if x[1] == "rawpaused@cam-x"]
+        check("the recording is paused: %s" % ("the alert says when the night stops" if at else "the usual alert"), len(g) == 1 and g[0][0] == "error"
+              and ("by 02:31 UTC, the night stops" in g[0][2]) is bool(at), g)
+    g = said_of(running=False, status="finished", ended_by="disk", error="its disk was full", error_id="cam-x/disk-1")
+    check("the night stopped for its full disk: an error until it is acknowledged, as a failure", [x[:2] for x in g] == [("error", "night-failed|cam-x/disk-1")]
+          and "THE NIGHT STOPPED: its disk was full" in g[0][2], g)
+    check("... a night that finished otherwise: none", said_of(running=False, status="finished", ended_by="time", error=None, error_id=None) == [])
     wrong = {"synchronized": False, "at": 1.8e9, "wrong": True, "long": True}
     pr = schedule.problems(dict(v, waiting="no position: the GPS has no fix and none is typed (Machine > Site)", clock=wrong), 0)
     check("a clock that is wrong and no position: both are said", sorted(x[2] for x in pr) == ["sched-clock|@x", "sched-wait|@x"], pr)

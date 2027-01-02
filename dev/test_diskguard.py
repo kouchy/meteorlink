@@ -22,6 +22,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "drivers", "common"))
 import mldriver  # noqa: E402
 
+LOG = mldriver.log   # (the benches put theirs in its place)
+
 FAILS, N = [], [0]
 FB = 64
 
@@ -179,11 +181,31 @@ def test_errors(base):
         b.end()
 
 
+def test_log():
+    """The log is on the disk of the night: a line that finds no room ends nothing; any other error is told as before."""
+    class Full:
+        def __init__(self, err): self.err = err
+        def write(self, s): pass
+        def flush(self): raise OSError(self.err, "x")
+    real, got = sys.stderr, []
+    for err in (errno.ENOSPC, errno.EPIPE):
+        sys.stderr = Full(err)
+        try:
+            LOG("(II) a line")
+            got.append("goes on")
+        except OSError:
+            got.append("raised")
+        finally:
+            sys.stderr = real
+    check("a line of the log on a disk with no room at all does not end the driver; another error does", got == ["goes on", "raised"], got)
+
+
 def main():
     base = tempfile.mkdtemp(prefix="ml-diskguard-")
     try:
         test_pause(base)
         test_errors(base)
+        test_log()
     finally:
         shutil.rmtree(base, ignore_errors=True)
     print("%d checks, %d failed" % (N[0], len(FAILS)))

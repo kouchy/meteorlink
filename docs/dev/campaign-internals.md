@@ -198,7 +198,8 @@ carries them (`schedules` in `/api/status`), and what is wrong with them as aler
   lasts, every 5 minutes for the first six tries, then every 15 minutes. A night that fails while recording is tried
   again the same way. So is a night whose driver ended by itself with status 0 (the end of its input) more than two
   minutes before the end of the night: the runner says how a night finished (`ended_by` in `run.json`: `stop`,
-  `time` or `driver`, and `driver_ended`, when the driver did), and only the first two close the evening. **Stop
+  `time`, `disk` or `driver`, and `driver_ended`, when the driver did), and all but the last close the evening (`disk`: full, and
+  Start asked to stop then). **Stop
   night** asked while a night ends by itself (the dashboard then writes `stop.json` without a signal) closes the
   evening too. Between two tries there is no night to stop: cancelling the schedule is what ends the tries.
 - **The clock** is looked at before each start, by the rule of the runner, so that no night is started to be

@@ -944,7 +944,7 @@ def camera_alerts(now, b, many, alert0):
         alert("error", "Meteors only: NOTHING IS REMOVED now (%s): the night is recorded in full and the disk fills at the rate of "
               "the camera" % (kr.get("off") and "the keeper stopped: %s" % kr["off"] or "the conditions of the mode do not hold, see the log of the night"),
               key="keep-off")
-    if night.get("status") in ("failed", "refused") and night.get("error_id"):   # an error until acknowledged, then a reminder
+    if (night.get("status") in ("failed", "refused") or night.get("ended_by") == "disk") and night.get("error_id"):   # an error until acknowledged, then a reminder
         alert("warn" if night["error_id"] in acked else "error", "THE NIGHT STOPPED: %s" % night.get("error"),
               key="night-failed|" + night["error_id"])
     if night.get("runner_lost"):
@@ -990,7 +990,8 @@ def camera_alerts(now, b, many, alert0):
             if acq["err_5min"] > 0:
                 alert("warn", "grab errors: +%d in the last 5 min" % acq["err_5min"], key="graberr")
             if last.get("raw_paused"):
-                alert("error", "RAW RECORDING PAUSED: the disk is full; FMDT only. It starts again when there is room", key="rawpaused")
+                alert("error", "RAW RECORDING PAUSED: the disk is full; FMDT only. It starts again when there is room%s"
+                      % ("; if there is none by %s UTC, the night stops" % night["disk_full_at"][11:16] if night.get("disk_full_at") else ""), key="rawpaused")
             elif last["raw_disabled"]:
                 alert("error", "RAW RECORDING DISABLED (disk full or write error), FMDT only")
             if last["pool_free"] < 0.5 * last["pool"]:

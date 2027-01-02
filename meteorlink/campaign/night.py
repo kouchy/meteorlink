@@ -119,7 +119,7 @@ def night_of(rid, plan, run):
             night_started=tag_time((run.get("launches") or [None])[0]) or plan.get("created"),
             until=plan.get("until"), duration_min=plan.get("duration_min"), launch=run.get("launch"),
             resumes=run.get("resumes", 0), events=(run.get("events") or [])[-5:], error=run.get("error"),
-            error_id=error_id(rid, run.get("error_id")), waiting=run.get("waiting"), runner_lost=runner_lost(run),
+            error_id=error_id(rid, run.get("error_id")), waiting=run.get("waiting"), ended_by=run.get("ended_by"), disk_full_at=run.get("disk_full_at"), runner_lost=runner_lost(run),
             clock_wrong=run.get("clock_wrong") is True,   # resumed, it waits for a clock that went back in time
             driver=(plan.get("driver") or {}).get("name"), camera=plan.get("camera_label") or plan.get("camera"),
             camera_name=plan.get("camera_name"),

@@ -108,8 +108,12 @@ _LOG_LOCK = threading.Lock()
 def log(msg):
     """One line of acquisition.log: '[YYYY-mm-ddTHH:MM:SSZ] (II|WW|EE) text', or a status line (see Status)."""
     with _LOG_LOCK:
-        sys.stderr.write("[%s] %s\n" % (iso_now(), msg))
-        sys.stderr.flush()
+        try:
+            sys.stderr.write("[%s] %s\n" % (iso_now(), msg))
+            sys.stderr.flush()
+        except OSError as e:
+            if not no_room(e):   # (the log is on the disk of the night: full, it must not end the acquisition. What could
+                raise            # not be written is kept by sys.stderr, and written with a next line once there is room)
 
 
 # ------------------------------------------------------------------------------------------------------------------ #

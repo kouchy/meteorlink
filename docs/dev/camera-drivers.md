@@ -674,7 +674,7 @@ Campaign parses two kinds of lines (`meteorlink/campaign/acqlog.py`):
 - A **status line**, every `--status-s` seconds while frames come: `grabbed` frames received, `gaps` frames the camera
   lost (from `Hardware_BlockID`), `err` frames received broken, `overflow` frames lost because the RAM queue was full,
   `written` frames written, the write rate, `DISABLED ` when segments are no longer written (an error of the disk: until the end of the launch), `PAUSED ` when
-  they are not written for now (the disk is full: until there is room), `free` GB on the disk of
+  they are not written for now (the disk is full: until there is room; a night asked to stop on a full disk ends once every line said so, with a free space under the limit, for 10 minutes), `free` GB on the disk of
   `--out`, `pool_free/pool` free places in the RAM queue; with an FMDT feed, `fmdt: on|OFF sent dropped queue
   black[(auto)] [noise]`. Counters count from the start of `acquire`. Campaign expects one every 10 s: with none for
   35 s it raises the error *no status line for N s (camera lost? acquisition stuck?)*. A frame that got no place
@@ -1089,7 +1089,7 @@ atomically (`<state>/night/`: the one runner of before, still read):
 | File | Written by | What |
 |---|---|---|
 | `plan.json` | Campaign, at the start | the night to record ([its keys](#the-keys-of-the-plan)) |
-| `run.json` | the runner | its state: `plan_id`, `status` (`starting`, `running`, `stopping`, `finished`, `refused`, `failed`, `interrupted`), `boot_id`, `launch` and `launches`, the `pids` (runner, driver, FMDT, GPS), `waiting`, `end`, `error` and `error_id`, `events` (resumed after a crash or a reboot), `fmdt` (`state`, `run`, `params`, `quick_failures`) |
+| `run.json` | the runner | its state: `plan_id`, `status` (`starting`, `running`, `stopping`, `finished`, `refused`, `failed`, `interrupted`), `boot_id`, `launch` and `launches`, the `pids` (runner, driver, FMDT, GPS), `waiting`, `end`, `ended_by`, `disk_full_at` (when a paused recording would stop the night), `error` and `error_id` (of a failure, or of a night `finished` for its full disk), `events` (resumed after a crash or a reboot), `fmdt` (`state`, `run`, `params`, `quick_failures`) |
 | `stop.json` | Campaign (Stop) | the night is to end; with SIGTERM to the runner |
 | `fmdt_live.json`, `fmdt_paused` | Campaign (Monitor) | new FMDT values, FMDT stopped; with SIGUSR1 to the runner |
 | `end_override.json` | Campaign (Monitor) | another end of the night, earlier or later: the runner reads it all along |
@@ -1120,7 +1120,7 @@ driver has lived 8 s, then `running`: a driver that refuses at once makes the st
   ([Campaign: how it works](campaign-internals.md#fmdt-writes-no-clip-of-the-meteors)).
 - **The driver** ends with status 0 at its end time: the night is `finished`. Status 1 within its first 8 s of the first
   launch: `refused`. Any other end that nobody asked for (status 1 or 2 later, a crash, a signal): `failed`, with the last `(EE)` lines of
-  its log as the error. After a Stop or at the end time the night is `finished` whatever the status; at the end time
+  its log as the error. After a Stop, at the end time or when the runner stops it for a full disk, the night is `finished` whatever the status; but for a Stop
   the outcome gives the exit code. A driver that ends by itself with status 0 before the end time (the end of its
   input: a file played to its end) gives a night `finished` too, `ended_by: driver` in `run.json`; under a schedule
   (*Multiple nights*) that night is started again while the night lasts, as one that failed (`driver_ended` in `run.json` is when the driver ended: FMDT ends after it). The runner never starts a failed driver again; Campaign raises **THE NIGHT STOPPED** as an
@@ -1175,6 +1175,7 @@ packing of the per-frame logs, the time log.
 | `until` / `duration_min` | the planned end |
 | `settings`, `compress` | the settings of the camera, the codec |
 | `segment_s`, `min_free_gb`, `ram_mb`, `compress_level` | when the start gave them |
+| `disk_full` | `stop` when the night is to stop on a full disk; absent: the recording waits for room |
 | `cores` | the choice of Machine, Processor, at the start |
 | `mount` | the mount point of the disk of the night: the runner waits for it after a reboot |
 | `force`, `restart_after_reboot` | two choices of the start: record even when the clock is not synchronized; resume after a reboot |

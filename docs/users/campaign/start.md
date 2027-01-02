@@ -68,6 +68,19 @@ of a schedule carries the one typed when the schedule was made.
 **Keep free on the disk (GB).** Under this free space (20 GB when the field is empty), the cameras stop writing their
 frames; the detection goes on, and the recording starts again by itself when room is made.
 
+**When the disk is full.** What the night does under that free space:
+
+- **pause the recording** (the default): as above, until room is made or the night ends;
+- **stop the night**: the night ends once the recording was paused for 10 minutes without a break. The camera and the
+  detection stop, the files written stay, and Monitor raises **THE NIGHT STOPPED**. The night does not start again by
+  itself, even if room is made. With **Multiple nights** the next evening is tried: make room before it, or it stops too.
+  With [Meteors only](#keep-the-full-recording-or-the-meteors-only) the wait is the buffer and 10 minutes, as the images
+  that get old make room by themselves; the night then keeps its buffer, as after a Stop, until the next start of this camera.
+
+The night reads its own log to know that it is paused, on that same disk: with 0 GB to keep free and nothing left at all, it may wait instead of stopping.
+
+Neither choice deletes anything to make room. The old events chosen in *3 Keep* are compressed between the nights only.
+
 **Custom output folder.** For a try, or a recording that is not a night. It replaces the night: while it holds
 something, the **Night** list is grey. With **Multiple nights** it is grey itself: a schedule records each night in the
 folder of its evening. It is for one camera only: with several camera tabs, Start asks you to clear it.
@@ -255,7 +268,7 @@ any meteor. The tile **Keeper** of Monitor says when one runs.
   night is over, those no second look could read (two tries failed, or none can be started) are removed too.
 
 When the night **reaches its end**, what is left of the buffer is emptied in the same way, a few minutes after the
-end. A night that ends otherwise (stopped by hand, a camera that failed, the machine shut down) **keeps its
+end. A night that ends otherwise (stopped by hand, a camera that failed, a disk that stayed full, the machine shut down) **keeps its
 buffer**. Monitor then lists it under **Buffer left**, with the button **Remove what is left**
 ([Watch the night](watch.md)); the log of the night also gives the command that empties it (not after a power cut,
 where nothing could be written), and a night started again in the same folder that reaches its end empties it too.

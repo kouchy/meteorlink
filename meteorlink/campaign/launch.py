@@ -175,6 +175,9 @@ def plan_of(p, unattended=False):
     rec, err = recording_options(p, m.get("ram_mb"))
     if err:
         return None, err
+    full = str(p.get("disk_full") or "pause")   # once the disk is full: the recording waits for room, or the night stops
+    if full not in ("pause", "stop"):
+        return None, "when the disk is full: pause or stop"
     campaign, err = layout.campaign_name(p.get("campaign"))
     if err:
         return None, err
@@ -212,7 +215,7 @@ def plan_of(p, unattended=False):
             "folders_cfg": {"config": os.path.abspath(config_path()), "base": CFG.get("base") or None},
             "simulated": bool(cam.get("simulated", m["simulated"])), "restart_after_reboot": bool(p.get("restart_after_reboot")),
             "fmdt": fm, "rate_gb_h": drivers.rate_gb_h(d, settings, cam)}
-    plan.update(rec)
+    plan.update(rec, **({"disk_full": full} if full == "stop" else {}))
     keep, err = keepmode.asked(p)   # Keep: the whole recording, or the meteors only (a keeper that removes)
     if err:
         return None, err
@@ -476,7 +479,7 @@ def defaults():
                       "known": codec.known()},
             "ageing": ageing.offers(),
             "last": dict({k: plan.get(k) for k in ("settings", "compress", "restart_after_reboot",
-                                                   "segment_s", "min_free_gb", "ram_mb", "campaign")},
+                                                   "segment_s", "min_free_gb", "disk_full", "ram_mb", "campaign")},
                          keep_margin_s=(plan.get("keep") or {}).get("margin_s") if keepmode.by_start(plan) else None,
                          keep_buffer_min=(plan.get("keep") or {}).get("buffer_s", 0) / 60.0 if keepmode.by_start(plan) else None,
                          time_log=plan.get("time_log", plan.get("gps_log")),
