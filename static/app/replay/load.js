@@ -43,7 +43,7 @@ export async function rLoadInfo(reset) {
   if (reset) for (const c of [$('#r_img'), $('#r_tl')]) c.width = c.width;   // (emptied: the image comes a moment later, or never)
   if (I.error && reset) {   // nothing of the source of before stays in the place of the one that cannot be opened
     rWait('info', false); rWait('gt', false);
-    rList(); gtBar();
+    rList(); gtBar(); up.timelineDrawn();
   }
   if (I.error) { $('#r_info').classList.add('err'); $('#r_info').textContent = 'error: ' + I.error; if (reset && !I.offline) notify('error', 'This night cannot be opened: ' + I.error); return; }
   if (I.delta) {

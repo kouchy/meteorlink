@@ -5,6 +5,7 @@
 // (app/download.js), MeteorLink Catalog its Download menu.
 
 import {$, fmtDur} from '../base/core.js';
+import {store} from '../base/theme.js';
 import {GT} from './groundtruth.js';
 import {markedRange, videoMost} from './marks.js';
 import {R, rFps, rGoneIn, rHolesIn, rWhere} from './source.js';
@@ -49,9 +50,22 @@ export function videoRange(from = null, around = 1) {   // from: 'marks', 'objec
   return [a, b];
 }
 
-// the part of the image around the object: its first and last positions with a margin, 4:3, inside the image
-export function videoCrop(o) {
+// the margin around an object, in pixels on the four sides, as it was typed last in this browser (Download, the clips); null: none, the
+// part of the image is chosen by videoCrop
+export const MARGIN_MAX = 2000;
+export const cropMargin = () => { const s = store('crop_margin'); return s && /^\d+$/.test(s) ? Math.min(MARGIN_MAX, +s) : null; };
+export function cropMarginSet(v) { store('crop_margin', /^\d+$/.test(v.trim()) ? String(Math.min(MARGIN_MAX, +v)) : ''); document.dispatchEvent(new CustomEvent('crop-margin')); }   // (told to the document: the other field shows it)
+
+// the part of the image around the object, inside the image: from its first to its last position with the margin m on each side (32 pixels at
+// least); no m: a margin of 80, then made 4:3. As crop_of (meteorlink/recording/clips.py)
+export function videoCrop(o, m0 = null) {
   const W = R.info.w, H = R.info.h;
+  if (m0 != null) {
+    const side = (p, q, S) => { const c = (p + q) / 2, half = Math.max(Math.abs(p - q) + 2 * m0, 32) / 2, lo = Math.max(0, Math.min(S - 32, Math.floor(c - half)));
+      return [lo, Math.min(S, Math.max(lo + 32, Math.ceil(c + half))) - lo]; };
+    const [x, w] = side(o.xbeg, o.xend, W), [y, h] = side(o.ybeg, o.yend, H);
+    return [x, y, w, h];
+  }
   const m = 80, x0 = Math.min(o.xbeg, o.xend) - m, x1 = Math.max(o.xbeg, o.xend) + m, y0 = Math.min(o.ybeg, o.yend) - m, y1 = Math.max(o.ybeg, o.yend) + m;
   let w = Math.max(x1 - x0, (y1 - y0) * 4 / 3, 320), h = w * 3 / 4;   // 320 wide at least: a short object still has its sky
   if (w > W) { w = W; h = Math.min(H, w * 3 / 4); }
@@ -61,8 +75,8 @@ export function videoCrop(o) {
 }
 
 // the query of /api/replay/video.mp4: the source, the frames, the display settings of Image, the part, the speed
-export function videoParams(a, b, part, speed, ov = [], gen = R.info.gen) {   // gen: the state of the night a and b were chosen in
-  const o = part === 'object' ? videoObject() : null, c = o ? videoCrop(o) : null;
+export function videoParams(a, b, part, speed, ov = [], gen = R.info.gen, margin = null) {   // gen: the state of the night a and b were chosen in; margin: of videoCrop
+  const o = part === 'object' ? videoObject() : null, c = o ? videoCrop(o, margin) : null;
   const p = new URLSearchParams({...rWhere(), a, b, gain: $('#r_gain').value, stretch: $('#r_stretch').value, auto: $('#r_auto').checked ? '1' : '0',
                                  speed, scale: String(c ? videoScale(c[2], c[3]) : videoScale(R.info.w, R.info.h))});
   if (c) { p.set('x', c[0]); p.set('y', c[1]); p.set('w', c[2]); p.set('h', c[3]); }

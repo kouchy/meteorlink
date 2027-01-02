@@ -51,8 +51,16 @@ def span(night, idx, g0, g1):
     return a, z[0] - 1 if z else b
 
 
-def crop_of(box, W, H):
-    """The part of the image around an object: box = its first and last points (x0, y0, x1, y1). As videoCrop of the page."""
+def crop_of(box, W, H, margin=None):
+    """The part of the image around an object: box = its first and last points (x0, y0, x1, y1). margin: pixels on each side
+    (32 wide and high at least); None: 80, then made 4:3, 320 wide at least. As videoCrop of the page."""
+    if margin is not None:
+        def side(p, q, size):
+            c, half = (p + q) / 2, max(abs(p - q) + 2 * margin, 32) / 2
+            lo = max(0, min(size - 32, math.floor(c - half)))
+            return lo, min(size, max(lo + 32, math.ceil(c + half))) - lo
+        (x, w), (y, h) = side(box[0], box[2], W), side(box[1], box[3], H)
+        return [x, y, w, h]
     m = 80
     x0, x1, y0, y1 = min(box[0], box[2]) - m, max(box[0], box[2]) + m, min(box[1], box[3]) - m, max(box[1], box[3]) + m
     w = max(x1 - x0, (y1 - y0) * 4 / 3, 320)
@@ -67,7 +75,7 @@ def crop_of(box, W, H):
 
 
 def settings(q, W, H):
-    """(settings of video.make, overlays) of a request: part, box, ov."""
+    """(settings of video.make, overlays) of a request: part, box, margin, ov."""
     one = lambda k, d="": (q.get(k) or [d])[0]
     part = one("part", "whole")
     try:
@@ -86,9 +94,14 @@ def settings(q, W, H):
             box = []
         if len(box) != 4 or not all(math.isfinite(v) and abs(v) < 1e6 for v in box):
             raise video.VideoError("this object has no position: it is shown in the whole image")
-        s["crop"] = crop_of(box, W, H)
+        margin = one("margin")
+        if margin and not (margin.isascii() and margin.isdigit() and int(margin[:6]) <= 2000):
+            raise video.VideoError("margin: 0 to 2000 pixels")
+        s["crop"] = crop_of(box, W, H, int(margin) if margin else None)
         W, H = s["crop"][2:]
     s["scale"] = next((f for f in range(1, 9) if W // f <= WIDE), 8)
+    while s["scale"] > 1 and min(W, H) // s["scale"] < 16:   # (a long and thin part: no side under what video.plan takes)
+        s["scale"] -= 1
     return s, ov
 
 

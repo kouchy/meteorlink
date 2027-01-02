@@ -8,7 +8,12 @@ import {download} from './replay/video.js';
 
 const API = '/api/replay/';
 const kept = () => { try { const v = JSON.parse(store('making') || '[]'); return Array.isArray(v) ? v.filter(x => x && typeof x.id === 'string' && typeof x.what === 'string') : []; } catch (e) { return []; } };
-const keep = (id, what) => store('making', JSON.stringify([...kept().filter(x => x.id !== id), ...(what ? [{id, what}] : [])].slice(-12)));
+// file: what was asked (fileOf), to know it again; `making-changed` is told to the document each time one begins or ends
+const keep = (id, what, file) => { store('making', JSON.stringify([...kept().filter(x => x.id !== id), ...(what ? [{id, what, file}] : [])].slice(-12))); document.dispatchEvent(new CustomEvent('making-changed')); };
+// (gen is left out: it changes with each frame of a night that records, the file asked is the same)
+const fileOf = (kind, query) => { const q = new URLSearchParams(query); q.delete('gen'); q.sort(); return kind + '?' + q; };
+const HERE = new Set();   // those this page follows: another tab downloads its own, and may be closed
+export const isMaking = (kind, query) => { const f = fileOf(kind, query); return kept().some(x => x.file === f && HERE.has(x.id)); };
 const span = s => s < 90 ? `${Math.max(1, Math.round(s))} s` : fmtDur(s);
 
 function bar(what, j) {
@@ -23,6 +28,7 @@ const stop = id => fetch(API + 'unmake?id=' + id).catch(() => {});
 
 // Follows one until its download starts. asked: by this page, now. Gives {} once it is downloaded, {stopped}, or {error}
 async function follow(id, what, asked = false) {
+  HERE.add(id);
   const line = Object.assign(document.createElement('div'), {className: 'dl-job', innerHTML: '<div class="mk"></div><button class="btn small mkstop" type="button">Stop</button>'});
   line.querySelector('.mkstop').onclick = e => { e.target.disabled = true; stop(id).then(() => { e.target.disabled = false; }); };
   $('#dl_jobs').append(line);
@@ -45,7 +51,7 @@ async function follow(id, what, asked = false) {
       const at = $('#toasts'); at.style.top = Math.max(8, Math.round($('header').getBoundingClientRect().bottom + 8)) + 'px'; at.prepend(box);
     }
   };
-  const over = r => { keep(id); shut = true; if (box) box.remove(); line.remove(); return r; };
+  const over = r => { HERE.delete(id); keep(id); shut = true; if (box) box.remove(); line.remove(); return r; };
   for (;;) {
     const r = await fetch(API + 'making?id=' + id).catch(() => null), j = r && r.ok ? await r.json().catch(() => null) : null;
     if (!j) { if (++lost > 900) return over({error: 'no answer from the machine'}); await new Promise(w => setTimeout(w, 2000)); continue; }
@@ -65,7 +71,7 @@ async function follow(id, what, asked = false) {
 export async function making(kind, query, what) {
   const r = await fetch(`${API}make?kind=${kind}&${query}`, {headers: {'X-MeteorLink': '1'}}).catch(() => null), j = r ? await r.json().catch(() => ({})) : {};
   if (!(r && r.ok && j.id)) return j.error || 'no answer from the machine';
-  keep(j.id, what);
+  HERE.add(j.id); keep(j.id, what, fileOf(kind, query));
   follow(j.id, what, true).then(x => { if (x.error) notify('error', `${what}: ${x.error}`, 10000); });
   return '';
 }

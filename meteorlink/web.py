@@ -649,7 +649,7 @@ class Handler(BaseHTTPRequestHandler):
                 shutil.rmtree(folder, ignore_errors=True)
 
     def get_replay_clip(self, q):
-        """/api/replay/clip.mp4?folder=&g0=&g1=[&gen=][&part=object&box=x0,y0,x1,y1][&ov=gt,fmdt,time][&dl=1]: the clip of an object
+        """/api/replay/clip.mp4?folder=&g0=&g1=[&gen=][&part=object&box=x0,y0,x1,y1[&margin=]][&ov=gt,fmdt,time][&dl=1]: the clip of an object
         (review.clip_plan, clips.py), made once then kept. Waits for the one being made; dl=1: as a file to save."""
         if (self.headers.get("Sec-Fetch-Site") or "") == "cross-site":
             return self.send_json(403, {"error": "from another site"})

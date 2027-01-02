@@ -3,6 +3,7 @@ import {rLoadInfo} from './replay/load.js';
 import {rLoadSources, rSelect, rSrcValue} from './replay/groundtruth.js';
 import {rSeek} from './replay/overlays.js';
 import {R, rLeadOf, rTotal} from './replay/source.js';
+import {cropMargin, cropMarginSet} from './replay/video.js';
 import {tabFromHash} from './shell.js';
 import {loadDefaults} from './start/form.js';
 
@@ -18,7 +19,7 @@ function url(c, more = {}) {
   const ov = [['#clipGt', 'gt'], ['#clipFmdt', 'fmdt'], ['#clipTime', 'time']].filter(([s]) => $(s).checked).map(x => x[1]).join(',');
   const p = new URLSearchParams({folder: c.f, g0: c.a, g1: c.b, ...more});
   if (c.gen) p.set('gen', c.gen);
-  if (c.box && $('#clipObj').checked) { p.set('part', 'object'); p.set('box', c.box.join(',')); }
+  if (c.box && $('#clipObj').checked) { p.set('part', 'object'); p.set('box', c.box.join(',')); if (cropMargin() != null) p.set('margin', cropMargin()); }
   if (ov) p.set('ov', ov);
   return '/api/replay/clip.mp4?' + p;
 }
@@ -33,6 +34,7 @@ function show() {
   $('#clipTitle').textContent = `${c.n}  (${CLIP.i + 1}/${CLIP.list.length})`;
   $('#clipNote').textContent = 'loading… (the first time it is made from the frames: a few seconds)';
   $('#clipObj').disabled = !c.box;
+  $('#clipCropL').hidden = !c.box || !$('#clipObj').checked; $('#clipCrop').value = cropMargin() ?? '';   // (the one of Download)
   $('#clipDl').href = url(c, {dl: 1});
   $('#clipOrig').hidden = !c.o; $('#clipOrig').href = c.o ? '/api/clip?fmt=orig&path=' + encodeURIComponent(c.o) : '#';
   v.pause(); v.removeAttribute('src'); v.load();
@@ -85,6 +87,7 @@ export function init() {
   });
   $('#clipSpeed').onchange = () => { $('#clipVideo').playbackRate = parseFloat($('#clipSpeed').value); };
   for (const s of ['#clipObj', '#clipGt', '#clipFmdt', '#clipTime']) $(s).onchange = () => { $(s).blur(); show(); };
+  $('#clipCrop').onchange = () => { cropMarginSet($('#clipCrop').value); $('#clipCrop').blur(); show(); };
   $('#clipPrev').onclick = () => clipOpen(CLIP.list, CLIP.i - 1);
   $('#clipNext').onclick = () => clipOpen(CLIP.list, CLIP.i + 1);
   $('#clipView').onclick = () => toViewer(cur());
@@ -95,7 +98,7 @@ export function init() {
   };
   $('#clipModal').addEventListener('click', e => { if (e.target === $('#clipModal')) clipClose(); });
   document.addEventListener('keydown', e => {   // while the player is open, its keys win over the tabs' keys
-    if ($('#clipModal').hidden) return;
+    if ($('#clipModal').hidden || (e.target === $('#clipCrop') && e.key !== 'Escape')) return;
     const k = {Escape: () => { if (!clipIsFs()) clipClose(); }, x: () => clipClose(), ArrowLeft: () => CLIP.i > 0 && $('#clipPrev').click(),
       ArrowRight: () => CLIP.i < CLIP.list.length - 1 && $('#clipNext').click(), f: () => $('#clipFull').click(),
       ' ': () => { const v = $('#clipVideo'); v.paused ? v.play() : v.pause(); }}[e.key];

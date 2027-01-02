@@ -463,7 +463,7 @@ button.btn.primary.kflash { background: var(--accent); border-color: var(--accen
 #dl_bar .dl-v { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-3); min-height: var(--ctl-h); min-width: 0; }
 #dl_bar .dl-u { color: var(--text-muted); font-size: var(--fs-sm); margin: 0 calc(-1 * var(--sp-1)); }
 #dl_bar .dl-v > .cb { min-height: var(--ctl-h); gap: var(--sp-1); } #dl_bar .dl-v > .cb input { margin-left: 0; } #dl_bar #dl_from { width: 100%; }
-#dl_bar .dl-v input[type="number"] { width: 6.5rem; appearance: textfield; -moz-appearance: textfield; } #dl_bar #dl_around { width: 4rem; }
+#dl_bar .dl-v input[type="number"] { width: 6.5rem; appearance: textfield; -moz-appearance: textfield; } #dl_bar #dl_around { width: 4rem; } #dl_bar #dl_crop { width: 4.6rem; margin: 0 var(--sp-1); }
 #dl_bar .dl-v input[type="number"]::-webkit-inner-spin-button { display: none; }
 #dl_bar .dl-what { display: flex; flex-wrap: wrap; gap: 0 var(--sp-3); margin: var(--sp-1) 0 0; font-size: var(--fs-sm); color: var(--text); } #dl_bar .dl-what .mono { color: var(--text-muted); }
 #dl_bar .dl-what b { color: var(--text-strong); font-variant-numeric: tabular-nums; }
@@ -481,6 +481,9 @@ button.btn.primary.kflash { background: var(--accent); border-color: var(--accen
 #dl_bar .dl-foot .note { flex: 1 1 16rem; min-width: 0; white-space: normal; }
 #dl_note.warn { color: var(--warn); font-weight: 600; } #dl_note.long { color: var(--warn); }
 #dl_bar .dl-job { display: flex; align-items: center; gap: var(--sp-3); } #dl_bar .dl-job .mk { flex: 1 1 auto; min-width: 0; }
+/* (the bar as long as the line, whatever is said under it) */
+#dl_bar .dl-job .loadbar { flex-direction: column; align-items: stretch; gap: var(--sp-1); font-variant-numeric: tabular-nums; } #dl_bar .dl-job .track { flex: none; }
+#dl_bar #dl_go { min-width: 12.5rem; justify-content: center; }
 .toast.making .loadbar { flex-wrap: wrap; margin: 0 0 var(--sp-2); } .toast.making .track { flex: 0 0 100%; order: 2; }
 #tl_bar .tl-marks { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin-left: var(--sp-2); }
 #tl_bar .tl-marks .btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-strong); }

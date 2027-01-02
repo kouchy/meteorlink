@@ -1020,7 +1020,7 @@ CLIP_CACHE = lambda: os.path.join(STATE_DIR, "clip_cache")
 
 def clip_plan(q):
     """(path, name, what makes it) of the clip of an object of a night: folder, g0, g1 (its first and last frames), gen; part = whole
-    or object (with box = x0,y0,x1,y1), ov = what is drawn. The path may be there already. VideoError: what cannot be shown."""
+    or object (with box = x0,y0,x1,y1, and margin), ov = what is drawn. The path may be there already. VideoError: what cannot be shown."""
     folder = q.get("folder", [""])[0]
     if not video.available():
         raise video.VideoError("no clip on this machine: ffmpeg is not installed")

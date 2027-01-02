@@ -34,6 +34,9 @@ What changed for someone who uses MeteorLink or writes a camera driver for it. T
 - **Monitor lists the last meteors again**, with the way to each in the Viewer.
 - **Viewer: two marks in the timeline choose what you download**: **Start** and **End** (keys `i` and `o`), dragged to adjust them.
   The video, the frames and the metadata are of that passage, and the timeline warns of a passage too long, or cut by a stop.
+- **Around the object: the margin is yours**, in pixels on the four sides, for a video (Download) and for the clips of Monitor and of the Viewer.
+- **Viewer: the same file is not asked twice**: the button of Download waits while that very file is being made, and another one may be asked. The bar that says how far it
+  is takes the whole line, its words under it.
 - **Viewer: Download is greyed while another night is opened**, as the other blocks: it could still be clicked with the selection of the night before.
 - **Metadata and labels: each object has both numberings**: its number in the passage (`index`) beside its name in the night and its `id`, and its frames in the night
   (`night_first`, `night_last`) beside those counted from the start of the passage.

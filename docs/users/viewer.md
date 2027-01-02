@@ -260,7 +260,7 @@ Then choose what you want of it:
 
 Under them, a line says what it will be: how many frames, about how large, how long it takes to make. When it cannot be made, the line says why.
 
-A video and a ZIP are made by the machine first: a bar shows how far it is, with **Stop**, and the download starts by itself. You may go on
+A video and a ZIP are made by the machine first: a bar shows how far it is, with **Stop**, and the download starts by itself. Meanwhile the button waits for that very file; change something and you may ask for another one, which is made next. You may go on
 with the Viewer meanwhile, ask another one, or look at another tab: a bubble at the top right then shows the bar. You may even close the page: the
 same browser finds it again when you open it, for a day, unless Campaign was started again meanwhile.
 
@@ -272,6 +272,10 @@ the camera does.
 
 Choose the whole image or the part around the object, the speed (that of the night, or slowed ×½, ×¼), and what is drawn over it: nothing,
 unless you tick the labels, the detections of FMDT or the UTC time. What is drawn hides the pixels under it.
+
+**Margin** (Campaign), beside *around the object*: how many pixels are kept on each of its four sides, from where it begins to where it ends; the part is 32 pixels wide and high at
+least, and stops at the edges of the image. Empty,
+the page chooses: 80 pixels, made wider to a 4:3 image. The clips have the same field, and the same value.
 
 - **How long**: in Campaign, an operator (everybody in open mode) may take as much as the disks of the machine have room for
   ([where it is made](#where-a-download-is-made)). An observer, and a

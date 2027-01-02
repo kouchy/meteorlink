@@ -71,6 +71,18 @@ def test_look():
     C = clips.crop_of
     check("the part around an object: 4:3, 320 wide at least, inside the image", C([900, 600, 950, 620], 1920, 1200) == [765, 490, 320, 240]
           and C([0, 0, 10, 10], 1920, 1200)[:2] == [0, 0] and C([1919, 1199, 1900, 1190], 1920, 1200) == [1600, 960, 320, 240], C([900, 600, 950, 620], 1920, 1200))
+    check("... with a margin typed: that many pixels on the four sides, no more", C([900, 600, 950, 620], 1920, 1200, 30) == [870, 570, 110, 80] and C([950, 620, 900, 600], 1920, 1200, 30) == [870, 570, 110, 80])
+    check("... cut at the sides of the image, 32 pixels at least", C([10, 5, 40, 9], 1920, 1200, 100) == [0, 0, 140, 109] and C([500, 500, 500, 500], 1920, 1200, 0) == [484, 484, 32, 32]
+          and C([1919, 1199, 1919, 1199], 1920, 1200, 0) == [1888, 1168, 32, 32])
+    odd = [(W, H, b, m, C(b, W, H, m)) for W, H in ((1920, 1200), (64, 48)) for b in ([0, 0, W, H], [-500, 5, 9999, 9], [W - 1, 1, W, H], [9999, 9999, 9999, 9999]) for m in (0, 7, 2000)
+           if not (lambda c: c[0] >= 0 and c[1] >= 0 and c[2] >= 32 and c[3] >= 32 and c[0] + c[2] <= W and c[1] + c[3] <= H)(C(b, W, H, m))]
+    check("... always", not odd, odd)
+    ask = {"part": ["object"], "box": ["900,600,950,620"]}
+    check("... asked of a clip; what is not a margin is refused", clips.settings(dict(ask, margin=["30"]), 1920, 1200)[0]["crop"] == [870, 570, 110, 80]
+          and clips.settings(dict(ask, margin=[""]), 1920, 1200)[0]["crop"] == [765, 490, 320, 240]
+          and all("margin" in said(lambda: clips.settings(dict(ask, margin=[v]), 1920, 1200)) for v in ("-5", "x", "2001", "1e3", "99999999")))
+    s = clips.settings({"part": ["object"], "box": ["100,500,3500,501"], "margin": ["0"]}, 4096, 3000)[0]
+    check("... a long and thin part is not reduced under 16 pixels", s["crop"][2] == 3400 and s["crop"][3] // s["scale"] >= 16, s)
     bad = [(W, H, b, C(b, W, H)) for W, H in ((1920, 1200), (64, 48), (2048, 1536), (640, 2000)) for b in ([0, 0, W, H], [W, 0, 0, H], [-500, 5, 9999, 9], [W / 2, 1, W / 2, H])
            if not (lambda c: c[0] >= 0 and c[1] >= 0 and c[2] > 15 and c[3] > 15 and c[0] + c[2] <= W and c[1] + c[3] <= H)(C(b, W, H))]
     check("... always", not bad, bad)

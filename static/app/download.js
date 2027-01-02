@@ -5,20 +5,20 @@
 
 import {$, DEF, esc, fmtDur, notify} from './base/core.js';
 import {store} from './base/theme.js';
-import {making} from './making.js';
+import {isMaking, making} from './making.js';
 import {GT, gtKey, gtName, gtOf} from './replay/groundtruth.js';
 import {markedRange, marksPut, videoMost} from './replay/marks.js';
 import {dockAdd, foldAdd, foldSet} from './replay/panels.js';
 import {R, rDurOf, rFps, rRecorded, rTotal, rUtcOf, rWaiting, rWhere, utcStr} from './replay/source.js';
 import {codecOffered, codecPicked, drawCodec, notThis} from './start/codec.js';
-import {download, VIDEO_OVERLAYS, VIDEO_SPEEDS, videoCheck, videoNote, videoObject, videoParams, videoRange, videoSize, videoWhy} from './replay/video.js';
+import {cropMargin, cropMarginSet, download, MARGIN_MAX, VIDEO_OVERLAYS, VIDEO_SPEEDS, videoCheck, videoNote, videoObject, videoParams, videoRange, videoSize, videoWhy} from './replay/video.js';
 
 const TABS = [['video', 'Video', 'To look at and to show: the frames as they are shown, in MP4'], ['frames', 'Frames', 'To measure and to keep: the frames themselves, in a ZIP'],
   ['labels', 'Labels', 'What the objects are: the ground truth'], ['meta', 'Metadata', 'What is known of the passage: times, camera, objects']];
 const FORMATS = [['bin', 'Raw (.bin)', 'A session folder: the frames one after the other, read by meteorlink.recording.formats.open_session'],
   ['binz', 'Compressed (.binz)', 'The same, compressed without loss'], ['fits', 'FITS cube', 'One cube of 16 bits a pixel and the times of its frames, for astropy, ds9...'],
   ['mkv', 'Video (.mkv)', 'A session folder too, its frames encoded in gray as the codec of a night does: their values, not what the page shows; compared one by one with what was recorded']];
-const D = {from: 'frame', object: '', track: null, marks: '', range: null, drawn: '', seq: 0, t: 0, ok: false, place: '', placeAt: 0, wrong: false};   // track: the one that was selected; wrong: what was typed is not a passage
+const D = {from: 'frame', object: '', track: null, marks: '', range: null, drawn: '', seq: 0, t: 0, ok: false, place: '', placeAt: 0, wrong: false, asking: false};   // track: the one that was selected; wrong: what was typed is not a passage
 const AROUND_MAX = 600;
 const around = () => { const s = store('dl_around'), v = s === null || s === '' ? 1 : +s; return v >= 0 && v <= AROUND_MAX ? v : 1; };   // (of this browser; one second when never chosen)
 const tab = () => TABS.some(t => t[0] === store('dl_tab')) ? store('dl_tab') : 'video';
@@ -43,7 +43,7 @@ const html = () => `
       <span class="seg dl-tabs" role="tablist" aria-label="What to download">${TABS.map(([k, t, h]) => `<button type="button" role="tab" id="dl_t_${k}" data-dl="${k}" title="${h}">${t}</button>`).join('')}</span>
       <div class="dl-pane" data-pane="video">
         <p class="note" title="With the gain, the levels and the curve of Image">MP4 of the frames as shown: to look at, not to measure.</p>
-        ${row('Area', radios('dl_part', [['whole', 'whole image', 'The whole image'], ['object', 'around the object', 'A part of the image around the object selected']], 'whole'))}
+        ${row('Area', radios('dl_part', [['whole', 'whole image', 'The whole image'], ['object', 'around the object', 'A part of the image around the object selected']], 'whole') + `<label class="cb" id="dl_cropL" title="Pixels kept on each side of the object (top, bottom, left, right), from its first to its last position. Empty: 80, made wider to 4:3">margin <input type="number" id="dl_crop" min="0" max="${MARGIN_MAX}" step="10" placeholder="auto" inputmode="numeric"> px</label>`)}
         ${row('Codec', radios('dl_vcodec', [['h264', 'H.264', 'Played everywhere'], ['h265', 'H.265', 'About 3 times smaller, 4 times as long to make. The faintest meteors lose up to a quarter of their light, and some browsers and players do not read it']], store('dl_vcodec') === 'h265' ? 'h265' : 'h264'))}
         ${row('Speed', `<select id="dl_speed">${VIDEO_SPEEDS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>`, 'for="dl_speed"')}
         ${row('Overlay', VIDEO_OVERLAYS.map(([v, t, h]) => `<label class="cb" title="${esc(h)}"><input type="checkbox" name="dl_ov" value="${v}"> ${t}</label>`).join(''))}
@@ -91,7 +91,11 @@ function follow() {   // the last one chosen: an object that was selected, marks
 }
 // At each drawing of the timeline (hooks.js timelineDrawn): all that changes a selection draws it again
 export function downloadShow() {
-  if (!$('#dl_bar') || !R.info || !rRecorded() || !rTotal() || rWaiting.info) return;   // (another night is being opened: what is held is of the one before)
+  if (!$('#dl_bar') || rWaiting.info) return;   // (another night is being opened: what is held is of the one before)
+  if (!R.info || !rRecorded() || !rTotal()) {   // (one that could not be opened, or without a frame: nothing of the one before stays)
+    if (D.range) { D.range = null; D.drawn = ''; for (const s of ['#dl_what', '#dl_when', '#dl_sum']) $(s).textContent = ''; say('No frame is shown.', true); }
+    return;
+  }
   follow();
   const k_ = GT.data ? GT.data.entries : null;
   const moving = D.from === 'frame' && (R.playing || R.follow);   // (the frame shown changes all the time: said, not followed)
@@ -137,7 +141,7 @@ function mkvShow() {   // the lists of the codec, as in Start
   el.value = L.includes(v) ? v : L.includes(DEF.codec.speed) ? DEF.codec.speed : L[0]; $('#dl_codecSpeedL').hidden = L.length < 2;
 }
 const frames = () => { const fmt = val('dl_fmt') || 'bin'; return passage(fmt === 'mkv' ? {fmt, quality: mkv(), speed: $('#dl_codecSpeed').value} : {fmt}); };
-const video = () => { const p = videoParams(...D.range, val('dl_part') || 'whole', $('#dl_speed').value, [...document.querySelectorAll('#dl_bar input[name="dl_ov"]:checked')].map(x => x.value));
+const video = () => { const p = videoParams(...D.range, val('dl_part') || 'whole', $('#dl_speed').value, [...document.querySelectorAll('#dl_bar input[name="dl_ov"]:checked')].map(x => x.value), R.info.gen, cropMargin());
   if (val('dl_vcodec') === 'h265') p.set('codec', 'h265'); return p; };
 function passage(more) {
   const p = new URLSearchParams({...rWhere(), a: D.range[0], b: D.range[1], ...more});
@@ -148,17 +152,23 @@ function passage(more) {
 function say(text, why = false, long = false) {   // why: it cannot be made, and that is why
   const n = $('#dl_note'), go = $('#dl_go');
   n.textContent = text; n.classList.toggle('warn', !!why); n.classList.toggle('long', long);
-  go.disabled = !!why; go.title = why ? text : ''; D.ok = !why;
+  go.title = why ? text : ''; D.ok = !why; goShow();
+}
+const GO = {video: 'Download the video', frames: 'Download the frames', labels: 'Download the labels', meta: 'Download the metadata'};
+function goShow() {   // the button: not to be asked again while this very file is being made; any other may be, it waits for its turn
+  const k = tab(), go = $('#dl_go'), on = !!(R.info && D.range) && (k === 'video' ? isMaking('video', video()) : k === 'frames' && isMaking('zip', frames()));
+  go.disabled = !D.ok || on || D.asking; go.textContent = on ? 'Being made…' : GO[k];
+  if (on) go.title = 'This file is being made: it is downloaded when it is ready. Change something to ask for another one'; else if (D.ok) go.title = '';
 }
 function later() { clearTimeout(D.t); D.t = setTimeout(check, 250); }
 async function check() {   // what it would be: asked once the block is in sight
   clearTimeout(D.t);
   const k = tab(), my = ++D.seq, [a, b] = D.range || [0, 0];
-  $('#dl_bar').dataset.tab = k; mkvShow(); store('dl_vcodec', val('dl_vcodec'));
+  $('#dl_bar').dataset.tab = k; $('#dl_cropL').hidden = val('dl_part') !== 'object'; mkvShow(); store('dl_vcodec', val('dl_vcodec'));
   for (const t of document.querySelectorAll('[data-dl]')) { const on = t.dataset.dl === k; t.setAttribute('aria-pressed', String(on)); t.setAttribute('aria-selected', String(on)); }
   for (const p of document.querySelectorAll('#dl_bar [data-pane]')) p.hidden = p.dataset.pane !== k;
   $('.dl-place').hidden = !['frames', 'meta'].includes(k);
-  $('#dl_go').textContent = {video: 'Download the video', frames: 'Download the frames', labels: 'Download the labels', meta: 'Download the metadata'}[k];
+  goShow();
   if (!R.info || !D.range || rWaiting.info || !$('#dl_note').offsetParent) return;
   if (!$('.dl-place').hidden && $('#dl_place').disabled && performance.now() - D.placeAt > 60e3) placeKnown();   // (its GPS may have begun since)
   const all = k === 'labels' && val('dl_lab') === 'night';
@@ -191,16 +201,17 @@ async function check() {   // what it would be: asked once the block is in sight
     (long ? '. It is large: you may close the page meanwhile; a camera that records goes first.' : ''), false, long);
 }
 async function go() {
-  if (!D.ok || rWaiting.info) return;
+  if (!D.ok || rWaiting.info || !R.info || !D.range || D.asking) return;
   const k = tab(), n = D.range[1] - D.range[0] + 1, of = D.from === 'object' ? objName().split(' · ')[0] : `${n.toLocaleString('en')} frames`;
   if (k === 'labels') return download('/api/replay/labels.json?' + (val('dl_lab') === 'night' ? new URLSearchParams(rWhere()) : passage({})));
   if (k === 'meta') { const p = video(); if ($('#dl_place').checked) p.set('place', '1'); return download('/api/replay/passage.json?' + p); }
-  const b = $('#dl_go'), my = D.seq; b.disabled = true;
-  const why = k === 'video' ? await making('video', video(), `Video, ${of}`) : await making('zip', frames(), `Frames, ${of}`);
+  const b = $('#dl_go'), my = D.seq; D.asking = b.disabled = true;
+  let why = '';
+  try { why = k === 'video' ? await making('video', video(), `Video, ${of}`) : await making('zip', frames(), `Frames, ${of}`); } finally { D.asking = false; }
   if (!why) foldSet('dl', false);
   else if (my === D.seq) { say(why, true); clearTimeout(D.t); D.t = setTimeout(check, 8000); }   // (looked at again: a place may have been freed)
   else notify('error', why, 10000);
-  if (D.ok) b.disabled = false;   // (what was asked of it meanwhile may have refused)
+  goShow();   // (what was asked of it meanwhile may have refused)
 }
 
 // What runs once when the page starts: main.js calls the init() of every file, in a fixed order.
@@ -215,6 +226,10 @@ export function init() {
     const v = e.target.value === '' ? 1 : +e.target.value;
     store('dl_around', String(Math.max(0, Math.min(AROUND_MAX, v || 0)))); e.target.value = around(); D.drawn = ''; downloadShow();
   };
+  const crop = () => { $('#dl_crop').value = cropMargin() ?? ''; }; crop();
+  $('#dl_crop').onchange = e => cropMarginSet(e.target.value);
+  document.addEventListener('crop-margin', () => { crop(); later(); });   // (typed here, or beside a clip, or in another tab)
+  addEventListener('storage', e => { if (e.key === 'crop_margin') { crop(); later(); } });
   for (const what of ['Name', 'Bits', 'Loss']) $('#dl_codec' + what).onchange = () => {
     const q = codecPicked({Name: 'name', Bits: 'bits', Loss: 'loss'}[what], mkv(), pix(), 'dl_codec');
     if (q !== 'raw') store('dl_mkv', q);
@@ -233,6 +248,7 @@ export function init() {
   for (const s of ['#r_gain', '#r_stretch', '#r_auto']) $(s).addEventListener('change', later);
   new MutationObserver(() => { if (!bar.classList.contains('folded')) later(); }).observe(bar, {attributes: true, attributeFilter: ['class']});
   new IntersectionObserver(L => { if (L.some(x => x.isIntersecting)) later(); }).observe($('#dl_go'));   // (in sight again: the tab opened, the block scrolled)
+  document.addEventListener('making-changed', goShow);
   $('#dl_go').onclick = () => go().catch(e => notify('error', 'Download: ' + e.message));
   check();
 }

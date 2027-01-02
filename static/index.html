@@ -703,6 +703,7 @@
     </div>
     <div class="row" style="margin:0; gap:16px; flex-wrap:wrap">
       <label class="cb" title="A part of the image around the object, at full size"><input type="checkbox" id="clipObj"> around the meteor</label>
+      <label class="cb" id="clipCropL" title="Pixels kept on each side of the meteor (top, bottom, left, right), from its first to its last position. Empty: 80, made wider to 4:3" hidden>margin <input type="number" id="clipCrop" min="0" max="2000" step="10" placeholder="auto" inputmode="numeric" style="width:5rem"> px</label>
       <span class="note">Drawn over it:</span>
       <label class="cb"><input type="checkbox" id="clipGt"> labels</label>
       <label class="cb"><input type="checkbox" id="clipFmdt"> FMDT</label>
